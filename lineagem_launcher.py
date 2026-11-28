@@ -6371,7 +6371,8 @@ SLEEP_SKIP_HUMAN = 300               # 사람이 이 안에 누른 클라는 재
 # 🏝📅 과거섬·스케줄은 마지막 클라를 누른 **직후**에 끝난다 — 그 클라들은 퍼플 녹화(과거섬은 약 77분)가
 #    막 시작된 참이라, 그때 절전 단추를 누르면 녹화가 엇나간다 (2026-11-27 #13 이 녹화 48초 만에 재워졌다).
 #    🚫 이 둘 뒤에는 재우지 않는다 — 녹화가 알아서 사냥(AUTO)까지 간다.
-SLEEP_AFTER_SKIP = ("절전", "영웅", "각성", "변신확정", "계정", "접속", "과거섬", "스케줄")
+SLEEP_AFTER_SKIP = ("절전", "영웅", "각성", "변신확정", "계정", "접속", "과거섬", "스케줄",
+                    "아지트")   # 🏠 아지트는 사냥 보낸 그 클라만 스스로 재운다
 # 🩹 **작업이 끝나면 깨어 있는 클라의 십자가를 보고 복구한다** (2026-11-28 사용자:
 #    *"실행하면은 절전해제되니까 복구 뜨니까 너가 스스로 복구를 좀 해줬으면 정말 좋겠어"* ·
 #    *"악몽의섬이나 이게 다 돌고 런처가 안돌고잇으면 너가 복구를 해줬으면"*)
@@ -6382,7 +6383,28 @@ SLEEP_AFTER_SKIP = ("절전", "영웅", "각성", "변신확정", "계정", "접
 #    🚫 녹화가 도는 과거섬·스케줄 · 창을 띄워둔 작업(영웅템·각성·변신확정) 뒤에는 하지 않는다
 #    끄려면 FIX_AFTER_RUN = False
 FIX_AFTER_RUN = True
-FIX_AFTER_SKIP = ("복구", "절전", "과거섬", "스케줄", "영웅", "각성", "변신확정")
+FIX_AFTER_SKIP = ("복구", "절전", "과거섬", "스케줄", "영웅", "각성", "변신확정", "아지트")
+
+# 🏠 **아지트에 오래 있는 캐릭을 깨워 사냥 보낸다** (2026-11-29 사용자)
+#    *"아지트에 있는 캐릭들 … 50분에서 1시간 되면 절전해제하고 사냥을 보내줄 수 있어?
+#     그전에 십자가가 보이면 복구를 시켜주고 사냥을 보내주고 · 무료복구를 다 썼으면
+#     사냥을 보내지 말아줘 · 다른 창이 떠 있으면 esc 를 누르고 지도를 클릭"* ·
+#    *"십자가 없으면 그냥 사냥 보내 · 버튼 만들지 마 그냥 너가 해놔"*
+#  📏 판정 — 이름 칸 **통째로** 대조(`click_templates/ajit_place.png`)하고 **시계가 없어야** 한다.
+#     '아지트' 는 세 글자라 해적섬 그림과 0.91 까지 붙는다 → 사냥터에는 시계가 있으므로 그것으로 가른다.
+#     실측 2026-11-29 16클라: 아지트 4개 1.000 · 다른 장소 12개 0.48~0.68.
+#  ⚠ '실행은 사용자가 시킬 때만'(2026-08-10)의 **사용자가 직접 요청한 예외**다.
+AJIT_ON         = True
+AJIT_TICK_MS    = 20000          # 틱 (시각만 본다 — 부하 0)
+AJIT_SCAN_SEC   = 180            # 16클라 장소 확인 간격 (한 바퀴 약 1초 · 백그라운드)
+AJIT_WAIT       = (50 * 60, 60 * 60)   # 아지트에서 처음 본 뒤 이만큼 (클라마다 새로 뽑는다)
+AJIT_MATCH      = 0.94
+AJIT_CLOCK_MAX  = 30             # 시계(초록·주황) 점이 이보다 많으면 사냥터다
+AJIT_REDO_SEC   = 20 * 60        # 보냈는데 아직 아지트면 이만큼 뒤 다시 센다
+AJIT_FIX_TRY    = 2              # 복구를 걸어보는 횟수 (그래도 십자가가 남으면 그날은 둔다)
+AJIT_FIX_MAX    = 8 * 60         # 복구를 기다리는 최대 시간
+AJIT_DAY_HOUR   = 5              # 무료 복구가 다시 차는 시각 — 그 뒤 💎 슬롯을 다시 본다
+AJIT_STOP_QUIET = 10 * 60        # ■ 멈춤 뒤 이만큼은 시작하지 않는다
 FIX_AFTER_MAX = 20 * 60            # 복구가 이보다 오래 걸리면 기다리지 않고 넘어간다
 SLEEP_VERIFY = 3.0                   # 누른 뒤 절전 화면이 뜨기를 기다리는 시간
 CSCR_LANES = 8                  # 2026-11-23 사용자: "8개씩 하자 부하가 걸리지 않도록"
@@ -10976,6 +10998,7 @@ class App(tk.Tk):
         self.after(3000, self._minauto_tick)
         # 💧 물약 0개 상시 감시 — 사냥 도중에 떨어지는 것을 잡는다 (2026-10-13)
         self.after(20000, self._p0_watch_tick)
+        self.after(45000, self._ajit_tick)         # 🏠 아지트 → 사냥 (2026-11-29)
         self.after(40000, self._mail_tick)          # 📬 우편 자동받기
         # 🪟 창이 틀어지면 스스로 맞춘다 (재부팅 대응 — 2026-11-04 사용자 요청)
         self._grid_auto_start()
@@ -39406,7 +39429,7 @@ class App(tk.Tk):
             self._set_btn("btn_dc_run", state="normal", bg="#6c3483", text="▶  실행")
             self._set_btn("btn_dc_stop", state="disabled")
 
-    def _dcs_clear(self, anc, tag, first=False):
+    def _dcs_clear(self, anc, tag, first=False, who="던전충전"):
         """🚪 가방이 안 열려 있을 때 — 떠 있는 다른 창을 **ESC 로 닫는다** → ESC 를 눌렀나.
 
         ESC 를 누를 때마다 '게임을 종료 하시겠습니까?' 가 떴나 본다.
@@ -39424,11 +39447,11 @@ class App(tk.Tk):
                     _b = grab_window(anc)
                     if dcs_hud_seen(_b) is True:
                         if n:
-                            click_log(f"[던전충전] {tag} 🚪 떠 있던 창 {n}개를 ESC 로 닫았다")
+                            click_log(f"[{who}] {tag} 🚪 떠 있던 창 {n}개를 ESC 로 닫았다")
                         return n > 0
                     try:
                         if find_sleep_img("dc", anc)[0] is not None:
-                            click_log(f"[던전충전] {tag} 😴 절전 화면이다 — ESC 를 누르지 않는다")
+                            click_log(f"[{who}] {tag} 😴 절전 화면이다 — ESC 를 누르지 않는다")
                             return n > 0
                     except Exception:
                         pass
@@ -39439,7 +39462,7 @@ class App(tk.Tk):
                         pass
                     nap(random.uniform(0.15, 0.25))
                     if self._client_is_front(anc) is not True:
-                        click_log(f"[던전충전] {tag} 🚪 그 창을 맨 앞으로 못 올려 ESC 를 누르지 않는다")
+                        click_log(f"[{who}] {tag} 🚪 그 창을 맨 앞으로 못 올려 ESC 를 누르지 않는다")
                         return n > 0
                 press_esc(1)
                 n += 1
@@ -39449,16 +39472,16 @@ class App(tk.Tk):
                     press_esc(1)            # 종료창 취소
                     nap(random.uniform(0.35, 0.55))
                     if n > 1:
-                        click_log(f"[던전충전] {tag} 🚪 열려 있던 창 {n - 1}개를 ESC 로 닫았다 "
+                        click_log(f"[{who}] {tag} 🚪 열려 있던 창 {n - 1}개를 ESC 로 닫았다 "
                                   f"(종료창 {sc:.2f} 은 취소)")
                     if fix_quit_open(anc)[0]:
                         press_esc(1)
                         nap(random.uniform(0.35, 0.55))
                     return True
-            click_log(f"[던전충전] {tag} 🚪 ESC 를 {n}번 눌렀는데 종료창이 안 떴다 — 그대로 가방을 연다")
+            click_log(f"[{who}] {tag} 🚪 ESC 를 {n}번 눌렀는데 종료창이 안 떴다 — 그대로 가방을 연다")
             return n > 0
         except Exception as e:
-            click_log(f"[던전충전] {tag} 🚪 창 닫기 건너뜀: {e}")
+            click_log(f"[{who}] {tag} 🚪 창 닫기 건너뜀: {e}")
             return False
 
     def _dcs_slot(self, si):
@@ -43849,6 +43872,299 @@ class App(tk.Tk):
         except Exception:
             pass
         return ""
+
+    # ── 🏠 아지트 → 50~60분 뒤 깨워 사냥 (2026-11-29 사용자) ─────────────────
+    def _ajit_path(self):
+        return os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "ajit.json")
+
+    def _ajit_load(self):
+        if getattr(self, "_ajit", None) is None:
+            try:
+                with open(self._ajit_path(), encoding="utf-8") as f:
+                    d = json.load(f) or {}
+                self._ajit = {int(k): dict(v) for k, v in (d.get("slots") or {}).items()}
+            except Exception:
+                self._ajit = {}
+        return self._ajit
+
+    def _ajit_save(self):
+        try:
+            p = self._ajit_path()
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"slots": {str(k): v for k, v in self._ajit_load().items()}},
+                          f, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _ajit_day():
+        import datetime
+        return (datetime.datetime.now()
+                - datetime.timedelta(hours=AJIT_DAY_HOUR)).date().isoformat()
+
+    def _ajit_tpl(self):
+        p = os.path.join(IMG_DIR, "ajit_place.png")
+        try:
+            m = os.path.getmtime(p)
+        except Exception:
+            return None
+        c = getattr(self, "_ajit_tc", None)
+        if c and c[0] == m:
+            return c[1]
+        import cv2, numpy as np
+        t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+        self._ajit_tc = (m, t)
+        return t
+
+    def _ajit_look(self, anc):
+        """🏠 그 클라가 **아지트에 있나** → (True/False/None 못봄, 점수, 시계점)."""
+        try:
+            import cv2
+            import lineagem_island as _isl
+            t = self._ajit_tpl()
+            if t is None or not anc:
+                return None, -1.0, -1
+            big = grab_window(anc)
+            if big is None:
+                return None, -1.0, -1
+            cut = _isl.place_nogreen(_isl.place_crop(big))
+            if cut.shape[0] < t.shape[0] or cut.shape[1] < t.shape[1]:
+                return None, -1.0, -1
+            v = float(cv2.matchTemplate(cut, t, cv2.TM_CCOEFF_NORMED).max())
+            ck = _isl.place_clock(big)
+            return (v >= AJIT_MATCH and ck < AJIT_CLOCK_MAX), v, ck
+        except Exception:
+            return None, -1.0, -1
+
+    def _ajit_scan(self):
+        """16클라를 찍어 아지트에 있는 클라를 적는다 (백그라운드 · 클릭 0)."""
+        try:
+            import datetime
+            rects = self._client_rects_by_slot() or []
+            st = self._ajit_load()
+            now = time.time()
+            ch = False
+            day = self._ajit_day()
+            for si, rc in enumerate(rects[:16]):
+                if not rc:
+                    continue
+                l, t, r, b = rc[:4]
+                ok, v, ck = self._ajit_look(((l + r) // 2, (t + b) // 2))
+                if ok is None:
+                    continue
+                s = st.get(si)
+                k = s.get("st") if s else None
+                if ok:
+                    new = (s is None
+                           or (k == "done" and now - float(s.get("tdone") or 0) > AJIT_REDO_SEC)
+                           or (k in ("paid", "fail") and s.get("day") != day))
+                    if new:
+                        need = random.uniform(*AJIT_WAIT)
+                        at = datetime.datetime.fromtimestamp(now + need)
+                        st[si] = {"st": "wait", "t0": now, "need": need}
+                        ch = True
+                        click_log(f"[아지트] 🏠 #{si + 1:02d} 아지트에 있다 (일치도 {v:.2f}"
+                                  f" · 시계 {ck}) → {at:%H:%M} 쯤 깨워 사냥 보낸다"
+                                  + (" (다시 센다)" if k else ""))
+                elif s is not None and k not in ("fix", "fixq", "go"):
+                    del st[si]
+                    ch = True
+                    if k == "wait":
+                        click_log(f"[아지트] 🏠 #{si + 1:02d} 아지트를 벗어났다 → 잊는다")
+            self._ajit_seen_at = time.time()
+            if ch:
+                self._ajit_save()
+        except Exception as e:
+            try:
+                click_log(f"[아지트] ⚠ 확인 오류 {e!r}")
+            except Exception:
+                pass
+        finally:
+            self._ajit_scanning = False
+
+    def _ajit_why(self):
+        """지금 시작하면 안 되는 이유 (없으면 빈 글)."""
+        try:
+            if time.time() - float(_STOP_AT[0] or 0) < AJIT_STOP_QUIET:
+                return "■ 멈춤 직후"
+            if self._is_busy():
+                return "다른 작업이 도는 중"
+            if self._island_running():
+                return "섬/던전 실행기가 도는 중"
+            if self._fix_chain_on():
+                return "복구가 도는 중"
+            if getattr(self, "_task_queue", None) or getattr(self, "_night_queue", None):
+                return "대기열이 남아 있다"
+            if self._human_busy():
+                return "사람이 컴퓨터를 쓰는 중"
+        except Exception as e:
+            return f"확인 오류 {e!r}"
+        return ""
+
+    def _ajit_tick(self):
+        nxt = AJIT_TICK_MS
+        try:
+            if AJIT_ON:
+                now = time.time()
+                job = getattr(self, "_ajit_job_on", False)
+                if (not job and not getattr(self, "_ajit_scanning", False)
+                        and now - float(getattr(self, "_ajit_seen_at", 0) or 0) >= AJIT_SCAN_SEC):
+                    self._ajit_scanning = True
+                    threading.Thread(target=self._ajit_scan, daemon=True).start()
+                st = self._ajit_load()
+                fixing = False
+                for si, s in list(st.items()):
+                    k = s.get("st")
+                    if k == "fixq" and not job:
+                        # 🩹 복구를 건다 — 그 클라만 (목록에 올리고 ▶ 전부 복구와 같은 길)
+                        fixing = True
+                        if self._is_busy() or self._fix_chain_on():
+                            nxt = 3000
+                            break
+                        w = set(int(x) for x in self._warn_load())
+                        w.add(si + 1)
+                        self._warn_save(sorted(w))
+                        try:
+                            self._warn_refresh()
+                        except Exception:
+                            pass
+                        s.update(st="fix", tfix=now, idle=0)
+                        self._ajit_save()
+                        click_log(f"[아지트] 🩹 #{si + 1:02d} 십자가가 있다 → 무료 복구를 건다 "
+                                  f"({s.get('ftry', 1)}번째)")
+                        self._fix_all_go(auto=True, only=[si + 1], skip_paid=True)
+                        nxt = 3000
+                        break
+                    if k == "fix":
+                        fixing = True
+                        nxt = 3000
+                        el = now - float(s.get("tfix") or now)
+                        if el < 10:
+                            break
+                        s["idle"] = (int(s.get("idle") or 0) + 1) if self._dawn_fix_idle() else 0
+                        if s["idle"] >= 2 or el > AJIT_FIX_MAX:
+                            if (si + 1) in self._fix_paid_load():
+                                s.update(st="paid", day=self._ajit_day())
+                                click_log(f"[아지트] 💎 #{si + 1:02d} 무료 복구가 없다 → "
+                                          f"**사냥 보내지 않고** 아지트에 둔다")
+                            elif (si + 1) in set(int(x) for x in self._warn_load()):
+                                s.update(st="wait", t0=now - float(s.get("need") or 0))
+                                click_log(f"[아지트] ⚠ #{si + 1:02d} 복구 뒤에도 십자가가 남았다 "
+                                          f"→ 다시 본다")
+                            else:
+                                s.update(st="hunt")
+                                click_log(f"[아지트] 🩹 #{si + 1:02d} 복구 끝 → 사냥 보낸다")
+                            self._ajit_save()
+                        break
+                if not job and not fixing:
+                    due = [si for si, s in st.items()
+                           if s.get("st") == "hunt"
+                           or (s.get("st") == "wait"
+                               and now - float(s.get("t0") or now) >= float(s.get("need") or 0))]
+                    if due:
+                        why = self._ajit_why()
+                        if why:
+                            if getattr(self, "_ajit_why_last", "") != why:
+                                self._ajit_why_last = why
+                                click_log(f"[아지트] 🕐 보낼 클라 {[x + 1 for x in sorted(due)]} — "
+                                          f"{why} → 끝나면 한다")
+                        else:
+                            self._ajit_why_last = ""
+                            hunt = [x for x in due if st[x].get("st") == "hunt"]
+                            si = random.choice(hunt or due)
+                            self._ajit_job_on = True
+                            self._busy_task = "아지트"
+                            threading.Thread(target=self._run_task,
+                                             args=("아지트", self._ajit_job, si),
+                                             daemon=True).start()
+        except Exception as e:
+            try:
+                click_log(f"[아지트] ⚠ 틱 오류 {e!r}")
+            except Exception:
+                pass
+        self.after(nxt, self._ajit_tick)
+
+    def _ajit_job(self, si):
+        """🏠 한 클라 — 깨우기 → 십자가 → (복구) → 가린 창 ESC → 사냥 → 재우기."""
+        tag = f"#{si + 1:02d}"
+        st = self._ajit_load()
+        s = st.get(si)
+        try:
+            if s is None:
+                return
+            hs = self.cfg.get("hunt_slots") or []
+            h = hs[si] if si < len(hs) else {}
+            if not any(c for c in (h.get("coords") or [])):
+                s.update(st="fail", day=self._ajit_day())
+                click_log(f"[아지트] ⚠ {tag} 사냥 좌표가 없다 → 보내지 않는다")
+                return
+            name = h.get("name") or tag
+            anc = self._sched_anchor(si) or self._hunt_anchor(si, h)
+            if not anc:
+                click_log(f"[아지트] ⚠ {tag} 어느 클라인지 모른다 → 다음에")
+                s["t0"] = time.time() - float(s.get("need") or 0) + 120
+                return
+            self._start_pause()
+            ok, v, ck = self._ajit_look(anc)
+            if ok is False:
+                st.pop(si, None)
+                click_log(f"[아지트] 🏠 {tag} 이미 아지트가 아니다 (일치도 {v:.2f}) → 그만")
+                return
+            hunt = s.get("st") == "hunt"
+            s["st"] = "go"
+            self._wake_hard("ajit", anc, name, si)
+            if self._stop_flag:
+                s["st"] = "hunt" if hunt else "wait"
+                return
+            nap(random.uniform(1.2, 1.8))
+            # 🩹 십자가 — 연속 FIX_SEE_ADD 번 보여야 있다고 본다 (오탐 보호)
+            cross = 0
+            for _i in range(FIX_SEE_ADD):
+                hit = self._check_hits(only={si + 1})
+                if hit is None or (si + 1) not in hit:
+                    break
+                cross += 1
+                nap(random.uniform(0.4, 0.7))
+            if cross >= FIX_SEE_ADD:
+                if (si + 1) in self._fix_paid_load():
+                    s.update(st="paid", day=self._ajit_day())
+                    click_log(f"[아지트] 💎 {tag} 십자가가 있는데 무료 복구가 없다(💎) → "
+                              f"**사냥 보내지 않고** 아지트에 둔다")
+                    self._sleep_one(si, "아지트")
+                    return
+                if int(s.get("ftry") or 0) >= AJIT_FIX_TRY:
+                    s.update(st="fail", day=self._ajit_day())
+                    click_log(f"[아지트] ⚠ {tag} 복구를 {AJIT_FIX_TRY}번 걸어도 십자가가 남는다 "
+                              f"→ 오늘은 사냥 보내지 않는다")
+                    self._sleep_one(si, "아지트")
+                    return
+                s.update(st="fixq", ftry=int(s.get("ftry") or 0) + 1)
+                return
+            # 🚪 다른 창이 가리고 있으면 ESC (오른쪽 위 '스킬' 단추가 안 보일 때만)
+            self._dcs_clear(anc, tag, first=True, who="아지트")
+            if self._stop_flag:
+                s["st"] = "hunt"
+                return
+            click_log(f"[아지트] ⚔ {tag} {name} 사냥 보낸다"
+                      + (" (복구 뒤)" if hunt else " (십자가 없음)"))
+            self._hunt_stop = False
+            self._run_hunt(only=si)
+            s.update(st="done", tdone=time.time())
+            nap(random.uniform(12, 18))
+            ok2, v2, _c = self._ajit_look(anc)
+            if ok2:
+                click_log(f"[아지트] ⚠ {tag} 사냥을 보냈는데 아직 아지트다 (일치도 {v2:.2f})")
+            else:
+                click_log(f"[아지트] ✅ {tag} 아지트를 떠났다")
+            self._sleep_one(si, "아지트")
+        finally:
+            if s is not None and s.get("st") == "go":
+                s["st"] = "wait"
+            self._ajit_job_on = False
+            self._ajit_seen_at = 0
+            self._ajit_save()
 
     def _dawn_fix_idle(self):
         """복구 사슬이 전부 끝났나 — 준비·대기열·잠금·바퀴·확인이 전부 멈췄다."""
