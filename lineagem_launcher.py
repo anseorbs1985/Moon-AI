@@ -609,6 +609,8 @@ RUNE_MAX      = (275, 209)                  # [Max]
 #   📏 2026-11-29 — 2 는 두 화면에서 0점 차이로 같다 · 8·6 과 3점 · 1 과 7점
 RUNE_HOLD_BOX = (374, 188, 388, 197)
 RUNE_HOLD_1   = "000000000000000000000000000000000010000000010001100000000000001000000000000010000000010000100000000000000000000000000000000000"
+RUNE_HOLD_8   = "000000000000000000000000000000000110000000010001010000000000011000000000000101000000010001010000000000000000000000000000000000"
+RUNE_HOLD_7   = ""        # 아직 모름 — 7개 화면이 나오면 채운다 (그 전엔 7개는 취소)
 RUNE_HOLD_2   = "000000000000000000000000000000000110000000010001010000000000001000000000000100000000010001000000000000000000000000000000000000"
 RUNE_STEP     = (0.40, 0.65)
 INV_CHOICE_N    = 3                   # 한 번 열 때 이 창을 몇 번까지 처리하나 (끝없이 돌지 않게)
@@ -6048,6 +6050,30 @@ def rune_plan(n):
         q[nm] = min(2, left)
         left -= q[nm]
     return [(nm, q[nm]) for nm in RUNE_ORDER if q.get(nm)]
+
+
+RUNE_PLANS = {
+    8: [("성장", 2), ("힘", 2), ("지식", 2), ("민첩", 2)],
+    7: [("성장", 1), ("힘", 2), ("지식", 2), ("민첩", 2)],
+}
+
+
+def rune_hold_n(big):
+    """'보유 수량' 이 **7 또는 8 로 똑똑히** 보이면 그 수 · 아니면 None (못 읽음 · 다른 개수)."""
+    try:
+        kx, ky = _inv_k(big)
+        if abs(kx - 1) > 0.01 or abs(ky - 1) > 0.01:
+            return None
+        x0, y0, x1, y1 = RUNE_HOLD_BOX
+        a = big[y0:y1, x0:x1, 2]
+        m = "".join("1" if v > 150 else "0" for v in a.ravel())
+        if RUNE_HOLD_8 and m == RUNE_HOLD_8:
+            return 8
+        if RUNE_HOLD_7 and m == RUNE_HOLD_7:
+            return 7
+        return None
+    except Exception:
+        return None
 
 
 def rune_hold_small(big):
@@ -36094,6 +36120,11 @@ class App(tk.Tk):
                     else:
                         _sg = stick[0]
                         stick = None
+                        if _sg == RUNE_GRP and getattr(self, "_inv_rune", None):
+                            _p = self._inv_shot(big, tag, "rune_lost")
+                            click_log(f"[아이템정리] ⚠ {tag} 📚 나눌 차례가 남았는데 ("
+                                      + " · ".join(f"{a} {q}" for a, q in self._inv_rune)
+                                      + f") 룬 상자를 **그 자리에서 못 찾았다** · 화면 {_p}")
                         if _sg in rank and pick is not None and rank[_sg] == pick and not capped:
                             fam_done.add(pick)
                             click_log(f"[아이템정리] {tag} 🥇 {'/'.join(fams[pick])} 를 **다 먹었다** — "
@@ -36155,6 +36186,12 @@ class App(tk.Tk):
                     r = self._inv_after(anc, tag, P, before, cx, cy)
                     if r == "stop":
                         return done
+                    if r == "skip":
+                        skip.add(g)
+                        stick = None
+                        click_log(f"[아이템정리] {tag} ⏭ {g} 는 이 클라에서 더 열지 않는다")
+                        nap(random.uniform(*INV_GAP))
+                        continue
                     if r == "same":
                         fails[g] = fails.get(g, 0) + 1
                         click_log(f"[아이템정리] {tag} ⚠ {g} 를 두 번 눌렀는데 아무 변화가 없다 ({fails[g]}번째)")
@@ -37133,13 +37170,13 @@ class App(tk.Tk):
         return "ok"
 
     def _inv_rune_pick(self, anc, tag, P, b, cx, cy):
-        """📚 룬 선택 상자 고르는 창 → 'ok'(모두 확인 눌렀다) · 'cancel' · 'stop'.
+        """📚 룬 선택 상자 고르는 창 → 'ok'(모두 확인 눌렀다) · 'cancel' · 'skip'(이 클라에서 더 안 연다) · 'stop'.
 
-        🚫 **개수를 세려고 [+1] 을 여러 번 누르지 않는다** (2026-11-29 사용자: *"성장의 룬을 왜 계속 클릭하냐"*).
-        차례: **지식 2 → 민첩 2 → 힘 2 → 남은 것 전부 성장([Max])**
-          → 8개 2·2·2·2 · 7개 성장 1 · 9개 이상은 성장이 나머지.
-        '보유 수량' 이 처음에 **1·2 로 똑똑히** 보이면 → 성장 [Max] (사용자: 1~2개는 성장만).
-        한 번 열 때 누르는 것: 룬 1번 + ([+1] 1번 또는 [Max] 1번) + [모두 확인]."""
+        2026-11-29 사용자 — **7개·8개만** 나눈다. 나머지 개수는 까지 않는다.
+          8개  성장 2 → 힘 2 → 지식 2 → 민첩 2
+          7개  성장 1 → 힘 2 → 지식 2 → 민첩 2
+        개수는 처음 열 때 '보유 수량' 숫자로 **정확히** 읽어야 한다. 못 읽으면 [취소] — 아무것도 안 받는다.
+        🚫 개수를 세려고 [+1] 을 여러 번 누르지 않는다. 한 번 열 때: 룬 1번 + ([+1] 1번 또는 0번) + [모두 확인]."""
 
         def nap_s():
             nap(random.uniform(*RUNE_STEP))
@@ -37147,7 +37184,7 @@ class App(tk.Tk):
         def choice_up(img):
             return img is not None and inv_win_score(img, "inv_choice", INV_CHOICE_BOX) >= INV_WIN_MATCH
 
-        def cancel(why, img=None):
+        def cancel(why, img=None, res="cancel"):
             p = self._inv_shot(img if img is not None else b, tag, "rune_cancel")
             click_log(f"[아이템정리] 🚫 {tag} 📚 룬 선택 상자 — {why} → **[취소]** (아무것도 받지 않는다) · 화면 {p}")
             b3 = grab_window(anc)
@@ -37156,20 +37193,21 @@ class App(tk.Tk):
                     return "stop"
                 click_at(*P(RUNE_CANCEL))
                 nap(random.uniform(*INV_SHUT_NAP))
-            return "cancel"
+            return res
 
         kd = rune_kinds(b)
         if kd is None:
             return cancel("네 칸을 **색으로 못 가렸다** (칸이 바뀌었거나 다른 창)")
         plan = getattr(self, "_inv_rune", None)
         if not plan:
-            n = rune_hold_small(b)
-            if n:
-                plan = [("성장", "max")]
-                click_log(f"[아이템정리] {tag} 📚 룬 선택 상자 **{n}개** → 성장의 룬만")
-            else:
-                plan = [("지식", 2), ("민첩", 2), ("힘", 2), ("성장", "max")]
-                click_log(f"[아이템정리] {tag} 📚 룬 선택 상자 (3개 이상) → 지식 2 · 민첩 2 · 힘 2 · 성장 나머지")
+            n = rune_hold_n(b)
+            if n not in RUNE_PLANS:
+                self._inv_rune = None
+                return cancel("상자가 **7개·8개가 아니다** (또는 개수를 못 읽었다) — 7·8개만 까기로 했다",
+                              b, "skip")
+            plan = RUNE_PLANS[n]
+            click_log(f"[아이템정리] {tag} 📚 룬 선택 상자 **{n}개** → "
+                      + " · ".join(f"{a} {q}" for a, q in plan))
             self._inv_rune = list(plan)
         nm, q = self._inv_rune[0]
         # ① 룬 칸 — 한 번 누르고, 버튼이 안 켜졌을 때만 한 번 더
@@ -37184,16 +37222,13 @@ class App(tk.Tk):
                 break
         if not rune_btn_on(b1):
             return cancel(f"{nm}의 룬을 눌렀는데 [모두 확인] 이 안 켜졌다", b1)
-        # ② 개수 — [Max] 1번 또는 [+1] 1번 (반복하지 않는다)
-        if not self._inv_hand_wait(tag):
-            return "stop"
-        if q == "max":
-            click_at(*P(RUNE_MAX))
-            what = f"{nm}의 룬 남은 것 전부 (Max)"
-        else:
+        # ② 개수 — 고르면 1개다. 2개면 [+1] 을 **한 번만**
+        if q >= 2:
+            if not self._inv_hand_wait(tag):
+                return "stop"
             click_at(*P(RUNE_PLUS1))
-            what = f"{nm}의 룬 {q}개"
-        nap_s()
+            nap_s()
+        what = f"{nm}의 룬 {q}개"
         cur = grab_window(anc)
         self._inv_rune.pop(0)
         return self._inv_rune_ok(anc, tag, P, cur if cur is not None else b1, what)
@@ -37289,6 +37324,8 @@ class App(tk.Tk):
                         return "stop"
                     if _rr == "cancel":
                         return "same"
+                    if _rr == "skip":
+                        return "skip"
                     nap(random.uniform(0.45, 0.70))
                     continue
                 _coin = self._inv_coin_pick(anc, tag, P, b)    # 🪙 명예 코인 Choice 면 초록 칸만
