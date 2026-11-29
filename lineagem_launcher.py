@@ -213,6 +213,14 @@ DIAG_SHARE = ("dragon",)
 # 🚫 복구 진단 업로드는 **기본 꺼짐**이다 (`coords.json` 의 `fix_diag_on`).
 #    켜면 복구가 끝날 때마다 저장소에 올린다 — 내가 로컬을 봐야 할 때만 켠다.
 FIX_DIAG_COOL = 180                  # 켰을 때 올리는 간격(초)
+# 📡 **아이템정리 — 로컬에서 이상이 있으면 그 기록을 스스로 올린다** (2026-11-29 사용자:
+#    *"로컬에서 이상이 있으면 자동으로 너가 좀 받아서 했으면"*). 메인은 `git pull` 뒤 diag/ 를 읽는다.
+#    이상 = 그 판 기록에 🚫·⚠·'못 찾'·'모르는'·'건너뛴 것' 이 있다. ■ 멈춤으로 끝난 판은 안 올린다.
+#    올리는 것: diag/<컴퓨터>_item.txt (그 판 기록 · 코드 지문 · 그림 장수) + 그 판에 남은 멈춘 화면 3장.
+#    끄려면 coords.json 의 "item_diag_on": false
+ITEM_DIAG_ON   = True
+ITEM_DIAG_COOL = 120
+ITEM_DIAG_MARK = ("🚫", "⚠", "못 찾", "모르는", "건너뛴 것")
 
 EXTRA_GAPS = {"dragon": DRAGON_EXTRA, "knight": KNIGHT_EXTRA}
 
@@ -35775,6 +35783,69 @@ class App(tk.Tk):
         return done
 
     def _inv_run(self, slot_idx=None):
+        """🎴 아이템정리 — 몸통을 돌리고, 로컬에서 이상이 있었으면 그 기록을 올린다."""
+        _t0 = time.time()
+        try:
+            return self._inv_run_body(slot_idx)
+        finally:
+            try:
+                self._inv_diag_maybe(_t0)
+            except Exception:
+                pass
+
+    def _inv_diag_maybe(self, t0):
+        """📡 이 판에 이상이 있었으면 (로컬만) 기록과 멈춘 화면을 저장소 diag/ 로 올린다."""
+        if not ITEM_DIAG_ON or self.cfg.get("item_diag_on") is False:
+            return
+        if load_local().get("is_main"):
+            return                                  # 메인은 읽는 쪽이다
+        if self._item_stop:
+            return                                  # ■ 멈춤으로 끝난 판은 올리지 않는다
+        if time.time() - getattr(self, "_item_diag_at", 0) < ITEM_DIAG_COOL:
+            return
+        try:
+            with open(CLICK_LOG, encoding="utf-8", errors="replace") as f:
+                lines = [x.rstrip() for x in f][-3000:]
+        except Exception:
+            return
+        st = None
+        for i in range(len(lines) - 1, -1, -1):
+            if "[아이템정리] 🎴 시작" in lines[i]:
+                st = i
+                break
+        if st is None:
+            return
+        run = [x for x in lines[st:] if "아이템정리" in x or "item [" in x or "[item]" in x]
+        bad = [x for x in run if any(m in x for m in ITEM_DIAG_MARK)]
+        if not bad:
+            return
+        self._item_diag_at = time.time()
+        shots = []
+        try:
+            dd = os.path.join(IMG_DIR, "_inv")
+            fs = [os.path.join(dd, n) for n in os.listdir(dd) if n.endswith(".png")]
+            fs = [p for p in fs if os.path.getmtime(p) >= t0 - 2]
+            fs.sort(key=os.path.getmtime, reverse=True)
+            for k, p in enumerate(fs[:3]):
+                tag = os.path.splitext(os.path.basename(p))[0].split("_", 2)[-1]
+                shots.append((p, "%d_%s" % (k + 1, tag)))
+        except Exception:
+            pass
+        try:
+            import socket, datetime as _dt
+            L = ["=== 진단 아이템정리 ===",
+                 "컴퓨터: " + socket.gethostname(),
+                 "시각: " + _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                 "코드 지문: " + str(code_stamp()),
+                 "가방 그림: %d장" % len(inv_items()),
+                 "이상 줄: %d개 · 멈춘 화면: %s" % (len(bad), ", ".join(t for _, t in shots) or "없음"),
+                 "", "[이상 줄]"] + bad + ["", "[이번 판 기록]"] + run[-400:]
+        except Exception:
+            return
+        click_log(f"[아이템정리] 📡 이상이 있어 기록을 올린다 (이상 줄 {len(bad)}개 · 화면 {len(shots)}장)")
+        threading.Thread(target=share_diag, args=("item", L, shots), daemon=True).start()
+
+    def _inv_run_body(self, slot_idx=None):
         """🎴 가방을 열어 등록한 카드·상자를 깐다 (아이템정리 슬롯 = 그 클라)."""
         slots = self.cfg.get("item_slots", [])
         if slot_idx is not None:
