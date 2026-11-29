@@ -6052,14 +6052,17 @@ def rune_plan(n):
     return [(nm, q[nm]) for nm in RUNE_ORDER if q.get(nm)]
 
 
-RUNE_PLANS = {
-    8: [("성장", 2), ("힘", 2), ("지식", 2), ("민첩", 2)],
-    7: [("성장", 1), ("힘", 2), ("지식", 2), ("민첩", 2)],
-}
+# 📚 **남은 개수만 보고** 이번에 무엇을 받을지 정한다 (2026-11-29 — 중간에 끊겨도 이어서 할 수 있게)
+#   8 → 성장 2 → 6 → 힘 2 → 4 → 지식 2 → 2 → 민첩 2 → 0
+#   7 → 성장 1 → 6 → …           = 8개 2·2·2·2 / 7개 성장 1 · 나머지 2·2·2 (사용자 규칙 그대로)
+#   이 밖의 개수(5·3·1·9 이상)·못 읽음 → 까지 않는다
+RUNE_STEP_BY_N = {8: ("성장", 2), 7: ("성장", 1), 6: ("힘", 2), 4: ("지식", 2), 2: ("민첩", 2)}
+RUNE_HOLD_6   = "000000000000000000000000000000000110000000010001000000000000011000000000000101000000010001000000000000000000000000000000000000"
+RUNE_HOLD_4   = "000000000000000000000000000000000010000000010000100000000000010000000000000111000000010000000000000000000000000000000000000000"
 
 
 def rune_hold_n(big):
-    """'보유 수량' 이 **7 또는 8 로 똑똑히** 보이면 그 수 · 아니면 None (못 읽음 · 다른 개수)."""
+    """'보유 수량' 숫자를 **점 모양 그대로** 맞춰 읽는다 — 8·7·6·4·2·1 · 아니면 None."""
     try:
         kx, ky = _inv_k(big)
         if abs(kx - 1) > 0.01 or abs(ky - 1) > 0.01:
@@ -6067,10 +6070,10 @@ def rune_hold_n(big):
         x0, y0, x1, y1 = RUNE_HOLD_BOX
         a = big[y0:y1, x0:x1, 2]
         m = "".join("1" if v > 150 else "0" for v in a.ravel())
-        if RUNE_HOLD_8 and m == RUNE_HOLD_8:
-            return 8
-        if RUNE_HOLD_7 and m == RUNE_HOLD_7:
-            return 7
+        for n, mm in ((8, RUNE_HOLD_8), (7, RUNE_HOLD_7), (6, RUNE_HOLD_6),
+                      (4, RUNE_HOLD_4), (2, RUNE_HOLD_2), (1, RUNE_HOLD_1)):
+            if mm and m == mm:
+                return n
         return None
     except Exception:
         return None
@@ -37172,10 +37175,9 @@ class App(tk.Tk):
     def _inv_rune_pick(self, anc, tag, P, b, cx, cy):
         """📚 룬 선택 상자 고르는 창 → 'ok'(모두 확인 눌렀다) · 'cancel' · 'skip'(이 클라에서 더 안 연다) · 'stop'.
 
-        2026-11-29 사용자 — **7개·8개만** 나눈다. 나머지 개수는 까지 않는다.
-          8개  성장 2 → 힘 2 → 지식 2 → 민첩 2
-          7개  성장 1 → 힘 2 → 지식 2 → 민첩 2
-        개수는 처음 열 때 '보유 수량' 숫자로 **정확히** 읽어야 한다. 못 읽으면 [취소] — 아무것도 안 받는다.
+        2026-11-29 사용자 — 8개면 성장2·힘2·지식2·민첩2 · 7개면 성장1·나머지 2씩. 그 밖은 까지 않는다.
+        **열 때마다 남은 개수를 다시 읽어** 그 차례만 받는다 (RUNE_STEP_BY_N) —
+        중간에 끊겨 6·4·2 개가 남아 있어도 이어서 한다. 못 읽으면 [취소] — 아무것도 안 받는다.
         🚫 개수를 세려고 [+1] 을 여러 번 누르지 않는다. 한 번 열 때: 룬 1번 + ([+1] 1번 또는 0번) + [모두 확인]."""
 
         def nap_s():
@@ -37198,18 +37200,13 @@ class App(tk.Tk):
         kd = rune_kinds(b)
         if kd is None:
             return cancel("네 칸을 **색으로 못 가렸다** (칸이 바뀌었거나 다른 창)")
-        plan = getattr(self, "_inv_rune", None)
-        if not plan:
-            n = rune_hold_n(b)
-            if n not in RUNE_PLANS:
-                self._inv_rune = None
-                return cancel("상자가 **7개·8개가 아니다** (또는 개수를 못 읽었다) — 7·8개만 까기로 했다",
-                              b, "skip")
-            plan = RUNE_PLANS[n]
-            click_log(f"[아이템정리] {tag} 📚 룬 선택 상자 **{n}개** → "
-                      + " · ".join(f"{a} {q}" for a, q in plan))
-            self._inv_rune = list(plan)
-        nm, q = self._inv_rune[0]
+        n = rune_hold_n(b)
+        if n not in RUNE_STEP_BY_N:
+            self._inv_rune = None
+            return cancel(f"남은 상자가 **{n if n else '못 읽음'}** — 8→6→4→2 / 7→6 차례에 없는 개수라 까지 않는다",
+                          b, "skip")
+        nm, q = RUNE_STEP_BY_N[n]
+        click_log(f"[아이템정리] {tag} 📚 룬 선택 상자 **{n}개 남음** → 이번엔 {nm}의 룬 {q}개")
         # ① 룬 칸 — 한 번 누르고, 버튼이 안 켜졌을 때만 한 번 더
         b1 = None
         for _t in range(2):
@@ -37230,7 +37227,7 @@ class App(tk.Tk):
             nap_s()
         what = f"{nm}의 룬 {q}개"
         cur = grab_window(anc)
-        self._inv_rune.pop(0)
+        self._inv_rune = [("남은 상자", n - q)] if n - q > 0 else None   # 못 찾으면 화면을 남기려고
         return self._inv_rune_ok(anc, tag, P, cur if cur is not None else b1, what)
 
     def _inv_rune_ok(self, anc, tag, P, img, what):
