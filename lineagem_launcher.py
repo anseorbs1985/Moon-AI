@@ -589,6 +589,23 @@ INV_PATIENT     = {"holy_water": 6}   # 종류 → '변화 없음' 이 몇 번�
 INV_PATIENT_NAP = (1.4, 2.4)          # 그 종류가 안 먹어졌으면 이만큼 더 쉬고 다시
 INV_TIDY_N      = 3                   # 🧹 끝날 때 ≡ 메뉴·가방이 남았으면 몇 번까지 닫나
 INV_TIDY_NAP    = (0.6, 1.0)          # 그 전에 화면이 가라앉기를 (닫히는 중인 창을 또 보지 않게)
+# 📚 **룬 선택 상자 (이벤트)** — 2026-11-29 사용자 #03 녹화
+#    상자 두 번 → 「원하는 보상을 선택해 주세요.」(네 칸: 성장·힘·민첩·지식의 룬) → 룬 칸 → [+1] → [모두 확인]
+#    나누는 법 (사용자): 8개 → 2·2·2·2 · 7개 → 성장 1 · 힘 2 · 민첩 2 · 지식 2 · 1~2개 → 성장만
+#    🚫 개수를 숫자로 읽지 않는다 — 고르는 창에서 [+1] 을 눌러 **몇 번까지 늘어나나**로 센다
+#       (그 작은 숫자는 1·2·4·6·8 모양밖에 못 모아 잘못 읽을 수 있다).
+RUNE_ON       = True
+RUNE_GRP      = "rune_choice"
+RUNE_ORDER    = ("성장", "힘", "민첩", "지식")   # 여는 차례
+RUNE_SLOTS_X  = (185, 222, 260, 297)        # 네 칸 가로 (546x307) — 칸 순서는 **색으로** 다시 확인한다
+RUNE_SLOT_Y   = 160
+RUNE_PLUS1    = (184, 212)                  # [+1]
+RUNE_CANCEL   = (235, 234)                  # [취소]
+RUNE_BTN_BOX  = (272, 226, 350, 243)        # [모두 확인 (n)] 글자
+RUNE_BTN_CHG  = 6        # 그 글자 칸에서 바뀐 점이 이만큼 넘으면 숫자가 바뀌었다 (📏 1→2 17점 · 그대로 0)
+RUNE_BTN_ON   = 60       # 파란 점이 이만큼 넘으면 버튼이 켜졌다 (📏 켜짐 194~196 · 꺼짐 0)
+RUNE_PROBE    = 8        # [+1] 을 최대 몇 번 눌러 세나 (8번 다 늘면 9개 이상)
+RUNE_STEP     = (0.40, 0.65)
 INV_CHOICE_N    = 3                   # 한 번 열 때 이 창을 몇 번까지 처리하나 (끝없이 돌지 않게)
 # 🪙 명예 코인 Choice 상자 — **늘 명예 코인 상자만** 고른다 (2026-11-26 사용자 #04 녹화:
 #    *"명예코인을 선택해서 까면 되는데"* · *"항상 명예코인으로만 바꿔야해 다른걸로 바꾸면안된다"* ·
@@ -6009,6 +6026,83 @@ def inv_win_score(big, name, box):
         except Exception:
             continue
     return best
+
+
+def rune_plan(n):
+    """📚 룬 선택 상자 n개를 어떻게 나눌까 → [(룬, 개수), ...] (여는 차례).
+    1~2개 → 성장만 · 8개 → 2·2·2·2 · 7개 → 성장 1 · 나머지 2 (모자라면 **성장부터** 줄인다).
+    8개를 넘으면 이번에 8개만 나누고, 남은 것은 다음 판에 다시 센다."""
+    n = int(n)
+    if n <= 0:
+        return []
+    if n <= 2:
+        return [("성장", n)]
+    left = min(n, 8)
+    q = {}
+    for nm in reversed(RUNE_ORDER):               # 지식 → 민첩 → 힘 → 성장 차례로 2개씩 채운다
+        q[nm] = min(2, left)
+        left -= q[nm]
+    return [(nm, q[nm]) for nm in RUNE_ORDER if q.get(nm)]
+
+
+def rune_kinds(big):
+    """📚 고르는 창의 네 칸이 어느 룬인지 **색으로** → {룬: 칸 가로(546 기준)} · 못 가리면 None.
+    📏 2026-11-29 #03 — 성장 B150 G155 R38 · 힘 B94 G97 R150 · 민첩 B74 G130 R97 · 지식 B146 G103 R117"""
+    try:
+        kx, ky = _inv_k(big)
+        out = {}
+        for x in RUNE_SLOTS_X:
+            X, Y = int(x * kx), int(RUNE_SLOT_Y * ky)
+            h = max(4, int(8 * kx))
+            c = big[Y - h:Y + h, X - h:X + h].reshape(-1, 3).astype(float).mean(0)
+            B, G, R = float(c[0]), float(c[1]), float(c[2])
+            if R < 0.5 * min(G, B) and abs(G - B) < 30:
+                nm = "성장"
+            elif R > G + 30 and R > B + 30:
+                nm = "힘"
+            elif G > R + 20 and G > B + 30:
+                nm = "민첩"
+            elif B > G + 25 and R > G + 5:
+                nm = "지식"
+            else:
+                return None
+            if nm in out:
+                return None
+            out[nm] = x
+        return out if len(out) == 4 else None
+    except Exception:
+        return None
+
+
+def rune_btn(big):
+    """[모두 확인 (n)] 글자 칸 (비교용)."""
+    try:
+        kx, ky = _inv_k(big)
+        x0, y0, x1, y1 = RUNE_BTN_BOX
+        return big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(int)
+    except Exception:
+        return None
+
+
+def rune_btn_on(big):
+    """[모두 확인] 이 파랗게 켜졌나 (룬을 하나라도 골랐나)."""
+    a = rune_btn(big)
+    if a is None or not a.size:
+        return False
+    try:
+        kx, ky = _inv_k(big)
+        B, R = a[..., 0], a[..., 2]
+        return int(((B > R + 40) & (B > 100)).sum()) >= RUNE_BTN_ON * kx * ky
+    except Exception:
+        return False
+
+
+def rune_btn_changed(a, b):
+    """[모두 확인 (n)] 의 숫자가 바뀌었나."""
+    if a is None or b is None or a.shape != b.shape:
+        return False
+    import numpy as np
+    return int((np.abs(a - b).max(2) > 40).sum()) >= RUNE_BTN_CHG
 
 
 def inv_ok_find(big):
@@ -35685,6 +35779,7 @@ class App(tk.Tk):
             return L + int(rel[0] * kx), T + int(rel[1] * ky)
         anc = (L + W // 2, T + H // 2)
         self._inv_anc = anc                  # 🪟 누르기 전마다 이 클라가 맨 앞인지 본다
+        self._inv_rune = None                # 📚 룬 선택 상자 — 이 클라에서 남은 차례 (처음 열 때 센다)
         name = win32gui.GetWindowText(hw) or tag
         self.status.set(f"🎴 {tag} {name} 가방 정리 중...")
         click_log(f"[아이템정리] ▶ {tag} [{name}]")
@@ -37014,6 +37109,156 @@ class App(tk.Tk):
                   f"이름표 {v:.2f}")
         return "ok"
 
+    def _inv_rune_pick(self, anc, tag, P, b, cx, cy):
+        """📚 룬 선택 상자 고르는 창 → 'ok'(모두 확인 눌렀다) · 'cancel' · 'stop'.
+
+        처음 열 때 [+1] 을 눌러 **몇 개인지 센다** → `rune_plan` 으로 나눌 차례를 정하고,
+        여는 때마다 그 차례의 룬을 골라 그 개수만큼 담아 [모두 확인].
+        🚫 칸을 색으로 못 가리거나 버튼이 안 켜지면 **[취소]** 하고 아무것도 받지 않는다."""
+
+        def nap_s():
+            nap(random.uniform(*RUNE_STEP))
+
+        def shot(img, why):
+            return self._inv_shot(img if img is not None else b, tag, "rune_" + why)
+
+        def choice_up(img):
+            return img is not None and inv_win_score(img, "inv_choice", INV_CHOICE_BOX) >= INV_WIN_MATCH
+
+        def cancel(why, img=None):
+            p = shot(img, "cancel")
+            click_log(f"[아이템정리] 🚫 {tag} 📚 룬 선택 상자 — {why} → **[취소]** (아무것도 받지 않는다) · 화면 {p}")
+            b3 = grab_window(anc)
+            if choice_up(b3):
+                if not self._inv_hand_wait(tag):
+                    return "stop"
+                click_at(*P(RUNE_CANCEL))
+                nap(random.uniform(*INV_SHUT_NAP))
+            return "cancel"
+
+        def pick(img, nm):
+            """그 룬을 하나 고른다 → (켜진 화면) · 못 켰으면 None."""
+            kd = rune_kinds(img)
+            if kd is None:
+                return None
+            for _t in range(2):
+                if not self._inv_hand_wait(tag):
+                    return "stop"
+                click_at(*P((kd[nm], RUNE_SLOT_Y)))
+                nap_s()
+                b2 = grab_window(anc)
+                if rune_btn_on(b2):
+                    return b2
+            return None
+
+        def plus(img):
+            """[+1] → 숫자가 늘었나 (True/False) · 'stop'."""
+            prev = rune_btn(img)
+            for _t in range(2):
+                if not self._inv_hand_wait(tag):
+                    return "stop", img
+                click_at(*P(RUNE_PLUS1))
+                nap_s()
+                b2 = grab_window(anc)
+                if rune_btn_changed(prev, rune_btn(b2)):
+                    return True, b2
+                nap(random.uniform(0.25, 0.40))            # 늦게 그려질 수 있다 — 한 번 더 본다
+                b3 = grab_window(anc)
+                if rune_btn_changed(prev, rune_btn(b3)):
+                    return True, b3
+                img = b3 if b3 is not None else img
+            return False, img
+
+        if rune_kinds(b) is None:
+            return cancel("네 칸을 **색으로 못 가렸다** (칸이 바뀌었거나 다른 창)")
+        plan = getattr(self, "_inv_rune", None)
+        if not plan:
+            # ① 몇 개인지 센다 — 성장의 룬을 고르고 [+1] 이 몇 번까지 먹나
+            b1 = pick(b, "성장")
+            if isinstance(b1, str):
+                return "stop"
+            if b1 is None:
+                return cancel("성장의 룬을 눌렀는데 [모두 확인] 이 안 켜졌다")
+            c = 0
+            cur = b1
+            for _i in range(RUNE_PROBE):
+                ok, cur = plus(cur)
+                if ok == "stop":
+                    return "stop"
+                if not ok:
+                    break
+                c += 1
+            n = c + 1
+            plan = rune_plan(n)
+            click_log(f"[아이템정리] {tag} 📚 룬 선택 상자 **{n}{'개 이상' if c >= RUNE_PROBE else '개'}** "
+                      f"([+1] 이 {c}번 먹었다) → 나누기 "
+                      + " · ".join(f"{nm} {q}" for nm, q in plan))
+            if len(plan) == 1 and plan[0][0] == "성장" and plan[0][1] == n:
+                # 1~2개 — 지금 담긴 그대로(성장 n개)가 맞다
+                self._inv_rune = []
+                return self._inv_rune_ok(anc, tag, P, cur, f"성장의 룬 {n}개 (전부)")
+            # 지금 담긴 것은 센 것뿐 — 취소하고 다시 연다
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            click_at(*P(RUNE_CANCEL))
+            nap(random.uniform(*INV_SHUT_NAP))
+            t0 = time.time()
+            while time.time() - t0 < 3.0 and choice_up(grab_window(anc)):
+                nap(random.uniform(0.15, 0.25))
+            self._inv_rune = list(plan)
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            L, T = P((0, 0))
+            self._inv_dbl(L + cx, T + cy)
+            t0, b = time.time(), None
+            while time.time() - t0 < INV_DLG_WAIT:
+                nap(INV_POLL)
+                b = grab_window(anc)
+                if choice_up(b):
+                    break
+            if not choice_up(b):
+                click_log(f"[아이템정리] {tag} 📚 센 뒤 다시 열었는데 고르는 창이 안 떴다 — 다음에 이어서 한다")
+                return "cancel"
+            nap(random.uniform(*INV_SEE_NAP))
+            if rune_kinds(b) is None:
+                return cancel("다시 연 창의 네 칸을 색으로 못 가렸다", b)
+        # ② 이번 차례
+        nm, q = self._inv_rune[0]
+        b1 = pick(b, nm)
+        if isinstance(b1, str):
+            return "stop"
+        if b1 is None:
+            return cancel(f"{nm}의 룬을 눌렀는데 [모두 확인] 이 안 켜졌다")
+        got = 1
+        cur = b1
+        while got < q:
+            ok, cur = plus(cur)
+            if ok == "stop":
+                return "stop"
+            if not ok:
+                break                                    # 더 안 늘면 남은 상자가 그만큼뿐이다
+            got += 1
+        self._inv_rune.pop(0)
+        return self._inv_rune_ok(anc, tag, P, cur, f"{nm}의 룬 {got}개"
+                                 + (f" (정한 것 {q}개 — 상자가 모자랐다)" if got < q else ""))
+
+    def _inv_rune_ok(self, anc, tag, P, img, what):
+        """📚 [모두 확인] — 그림으로 찾아 누른다."""
+        b2 = grab_window(anc)
+        x, y, v = inv_ok_find(b2 if b2 is not None else img)
+        if x is None:
+            p = self._inv_shot(b2 if b2 is not None else img, tag, "rune_nook")
+            click_log(f"[아이템정리] 🚫 {tag} 📚 [모두 확인] 을 못 찾았다 ({v:.2f}) — 아무것도 누르지 않고 멈춘다 · 화면 {p}")
+            return "stop"
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        L, T = P((0, 0))
+        click_at(L + x, T + y)
+        left = getattr(self, "_inv_rune", None) or []
+        click_log(f"[아이템정리] {tag} 📚 ✅ {what} → 모두 확인 ({v:.2f})"
+                  + (" · 남은 차례 " + " · ".join(f"{n} {q}" for n, q in left) if left else ""))
+        return "ok"
+
     def _inv_after(self, anc, tag, P, before, cx, cy):
         """두 번 누른 뒤 → 'result' · 'qty' · 'choice' · 'open' · 'same' · 'stop'."""
         import numpy as np
@@ -37082,6 +37327,14 @@ class App(tk.Tk):
                 nap(random.uniform(*INV_SEE_NAP))
                 if not self._inv_hand_wait(tag):
                     return "stop"
+                if RUNE_ON and getattr(self, "_inv_last_grp", None) == RUNE_GRP:
+                    _rr = self._inv_rune_pick(anc, tag, P, b, cx, cy)   # 📚 룬 선택 상자
+                    if _rr == "stop":
+                        return "stop"
+                    if _rr == "cancel":
+                        return "same"
+                    nap(random.uniform(0.45, 0.70))
+                    continue
                 _coin = self._inv_coin_pick(anc, tag, P, b)    # 🪙 명예 코인 Choice 면 초록 칸만
                 if _coin == "stop":
                     return "stop"

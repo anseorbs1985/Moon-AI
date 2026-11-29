@@ -222,6 +222,9 @@
   ],
   "card_blue3": [
    "v16"
+  ],
+  "rune_choice": [
+   "now03 룬 선택 상자 (이벤트)"
   ]
  },
  "from": "#04 aaoo / #03 고주파 2026-11-19",
@@ -247,7 +250,8 @@
  "min": {
   "chest_silver": 0.84,
   "melt_legs": 0.93,
-  "melt_elm": 0.93
+  "melt_elm": 0.93,
+  "rune_choice": 0.85
  },
  "first": [
   [
@@ -273,6 +277,10 @@
   "honor_box": [
    0,
    -1
+  ],
+  "rune_choice": [
+   1,
+   -10
   ]
  }
 }
