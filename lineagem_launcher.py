@@ -4409,7 +4409,18 @@ IMG_CLICK_OFFS = {("dragon", 4): [(0, 0), (8, 0), (-6, 0), (4, 0)]}
 #    🚫 IMG_CLICK_OFFS 는 **546 창에서 실측**한 것이라(2026-11-06 — 왼쪽 퀘스트
 #       패널이 마름모를 덮어 +8px 오른쪽을 눌러야 했다) **보정하지 않는다.**
 IMG_PX_BASE_W = 491
-IMG_NEAR_X  = {("dragon", 4): (140, 300)}     # 창내 x 가 이 안이면 '가깝다' (491 기준)
+IMG_NEAR_X  = {("dragon", 4): (140, 300)}
+# 🚶 **먼 마름모는 방향키로 다가간 뒤 누른다** (2026-11-29 사용자: *"용던고고 던전 올라가는거 왜케 실패를
+#    많이하냐 좀더 확실히"*). 📏 11-26~29 실패 대부분이 '좌표5 멀어서 포기' — 마름모가 창 안 x 92~141,
+#    즉 **왼쪽 퀘스트 판 밑**에 떠 있어 누르면 퀘스트 판이 그 클릭을 먹었다(누른 자리 사진으로 확인).
+#    → 누르기 전에 그쪽으로 걸어가(WASD) 마름모를 화면 가운데 쪽으로 끌어온 뒤, 가까운 자리 규칙으로 누른다.
+#    단계마다 다시 찾으므로 걷는 속도(APPROACH_PXPS)가 틀려도 맞춰진다. 못 다가가면 예전처럼 한 번 누른다.
+APPROACH_FAR    = {("dragon", 4)}
+APPROACH_STEPS  = 4              # 걷고 다시 보는 횟수
+APPROACH_PXPS   = 110.0          # 491 창 기준 초당 걷는 픽셀 (어림)
+APPROACH_SEC    = (0.25, 1.0)    # 한 번 걸을 때 누르는 시간
+APPROACH_SETTLE = (0.45, 0.70)   # 걸은 뒤 화면이 멈추기를 기다린다
+APPROACH_CY     = 0.46           # 캐릭터가 서는 세로 자리 (창 높이 비율)     # 창내 x 가 이 안이면 '가깝다' (491 기준)
 # 🧍 **먼 자리는 한 번 보고 끝낸다** (2026-11-10 사용자: *"멀리 있으면 안
 #    들어가는 거 아니까 상관없어 · **가까운 것은 100%만** 넣어주면 되"*)
 #    🚨 2026-10-21 에는 '걸어갈 시간을 준다' 며 3.0~8.0초 × 4번 = **최대 21.5초**를
@@ -24737,6 +24748,88 @@ class App(tk.Tk):
         self._open_dot_preview(f"{title} #{idx+1:02d} {name}", dots,
                                rereg_fn=rereg, save_fn=_save)
 
+    def _approach_far(self, fkey, j, pt, nm, sc0=0.0):
+        """🚶 마름모가 멀면 그쪽으로 **방향키로 걸어가** 가까운 자리로 끌어온다 (2026-11-29).
+
+        → (x, y, 점수, 아직_먼가) · None(못 했다 — 예전처럼 그 자리를 한 번 누른다) · "lost"(놓쳤다).
+        🚫 그 클라가 **맨 앞이 아니면 키를 보내지 않는다** (키는 맨 앞 창으로 간다)."""
+        ix, iy, sc = pt[0], pt[1], sc0
+        nx = IMG_NEAR_X.get((fkey, j))
+        if not nx:
+            return None
+        W, A, S, D = 0x11, 0x1E, 0x1F, 0x20
+        stop_nm = f"_{fkey}_stop"
+        for step in range(APPROACH_STEPS + 1):
+            rc = client_rect_at(ix, iy)
+            if not rc:
+                return None
+            ww, wh = max(1, rc[2] - rc[0]), max(1, rc[3] - rc[1])
+            k = ww / float(IMG_PX_BASE_W)
+            lo, hi = nx[0] * k, nx[1] * k
+            relx, rely = ix - rc[0], iy - rc[1]
+            if lo <= relx < hi:
+                if step:
+                    click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 {step}번 걸어 **가까워졌다** "
+                              f"(창내 x {int(relx)} · 일치도 {sc:.2f}) → 가까운 자리 규칙으로 누른다")
+                return (ix, iy, sc, False)
+            if step >= APPROACH_STEPS or getattr(self, stop_nm, False):
+                break
+            left = relx < lo
+            need = ((lo + (hi - lo) * 0.2) - relx) if left else (relx - (hi - (hi - lo) * 0.2))
+            keys = [A if left else D]
+            dy = rely - wh * APPROACH_CY
+            if abs(dy) > 0.6 * abs(relx - ww / 2.0):
+                keys.append(W if dy < 0 else S)
+            sec = need / (APPROACH_PXPS * k)
+            sec = min(APPROACH_SEC[1], max(APPROACH_SEC[0], sec)) * random.uniform(0.9, 1.1)
+            try:
+                if stop_nm in ("_dragon_stop",) or fkey in self.CLICK_GUARD:
+                    self._wait_user_free(stop_nm)
+            except Exception:
+                pass
+            front = None
+            for _t in range(2):
+                try:
+                    self._focus_client_at((ix, iy))
+                except Exception:
+                    pass
+                nap(random.uniform(0.25, 0.4))
+                front = self._client_is_front((ix, iy))
+                if front is not False:
+                    break
+            if front is False:
+                click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 그 창을 앞으로 못 올려 **걷지 않는다** "
+                          f"(키는 맨 앞 창으로 간다) → 그 자리를 그대로 누른다")
+                return None
+            click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 마름모가 멀다 (창내 x {int(relx)}, 가까운 범위 "
+                      f"{int(lo)}~{int(hi)}) → {'←' if left else '→'}"
+                      f"{'↑' if W in keys else ('↓' if S in keys else '')} {sec:.2f}초 걷는다 "
+                      f"({step+1}/{APPROACH_STEPS})")
+            for sc_ in keys:
+                self._send_key_input_cp(sc_, 0x0008)
+            try:
+                t0 = time.time()
+                while time.time() - t0 < sec and not getattr(self, stop_nm, False):
+                    time.sleep(0.01)
+            finally:
+                for sc_ in keys:
+                    self._send_key_input_cp(sc_, 0x0008 | 0x0002)
+            nap(random.uniform(*APPROACH_SETTLE))
+            got = None
+            for _t in range(3):
+                fx, fy, fs = find_image(fkey, j, (ix, iy))
+                if fx is not None:
+                    got = (fx, fy, fs)
+                    break
+                nap(random.uniform(0.4, 0.6))
+            if not got:
+                click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 걸은 뒤 마름모를 **못 찾았다** → 누르지 않고 중단")
+                return "lost"
+            ix, iy, sc = got
+        click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 {APPROACH_STEPS}번 걸어도 아직 멀다 "
+                  f"(창내 x {int(ix - (client_rect_at(ix, iy) or (0,))[0])}) → 예전처럼 한 번 누른다")
+        return (ix, iy, sc, True)
+
     @staticmethod
     def _send_key_input_cp(scan, flags):
         # 게임 클라이언트가 못 씹는 저수준 SendInput 키 전송 (스캔코드/유니코드 공용)
@@ -26255,6 +26348,17 @@ class App(tk.Tk):
                                           f" × 창 {_ww0}px) — 걸어갈 시간을 더 준다")
                 except Exception:
                     _far = False
+                if _far and (fkey, j) in APPROACH_FAR:
+                    _ap = self._approach_far(fkey, j, (ix, iy), nm, sc)
+                    if _ap == "lost":
+                        save_miss_shot(fkey, j, (ix, iy))
+                        self.status.set(f"🚶 [{nm}] 좌표{j+1} 다가가다 마름모를 놓쳤다 — 이 슬롯 중단")
+                        self._note(fkey, nm, f"좌표{j+1} 🚶 다가가다 마름모를 놓침 → 중단")
+                        return "이미지없음"
+                    if _ap:
+                        ix, iy, sc, _far = _ap
+                        _ic, _iy0 = ix, iy
+                        coord = (ix + _offs[0][0], iy + _offs[0][1])
                 _img_hit = True
                 _done.add((fkey, _slot_id))   # 그림 클릭은 이 슬롯에서 한 번만
         self._click_log(fkey, j, coord, slot, "클릭")
