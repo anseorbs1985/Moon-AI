@@ -44114,7 +44114,7 @@ class App(tk.Tk):
                 return
             hunt = s.get("st") == "hunt"
             s["st"] = "go"
-            self._wake_hard("ajit", anc, name, si)
+            self._wake_hard("ajit", anc, name, si + 1)   # 🔢 1부터 (다른 런처와 같다)
             if self._stop_flag:
                 s["st"] = "hunt" if hunt else "wait"
                 return
