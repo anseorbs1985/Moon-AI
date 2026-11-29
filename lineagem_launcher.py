@@ -6061,6 +6061,47 @@ RUNE_HOLD_6   = "000000000000000000000000000000000110000000010001000000000000011
 RUNE_HOLD_4   = "000000000000000000000000000000000010000000010000100000000000010000000000000111000000010000000000000000000000000000000000000000"
 
 
+# 📚 연 뒤 그 칸은 **금색으로 골라진 채 '사용' 글자**가 덮여 그림 점수가 0.78 로 떨어진다
+#   (2026-11-29 #07 — 8→6 뒤 상자를 '못 찾았다' 로 끝냈다). 그 **같은 칸**만 느슨하게 다시 본다.
+#   📏 금색 칸 0.782~0.785 · 다른 아이템 칸은 이 칸 자리 비교라 해당 없음
+RUNE_GOLD_MATCH = 0.70
+
+
+def rune_cell_score(big, cx, cy):
+    """룬 상자 그림을 **그 칸 자리(±4px)** 에서만 대 본다 → 최고 점수 (못 재면 -1)."""
+    try:
+        import cv2
+        kx, ky = _inv_k(big)
+        if abs(kx - 1) > 0.01 or abs(ky - 1) > 0.01:
+            return -1.0
+        t = _inv_tpl_rune()
+        if t is None:
+            return -1.0
+        th, tw = t.shape[:2]
+        tx, ty = int(cx) - 13, int(cy) - 2
+        x0, y0 = max(0, tx - 4), max(0, ty - 4)
+        reg = big[y0:ty + th + 4, x0:tx + tw + 4]
+        if reg.shape[0] < th or reg.shape[1] < tw:
+            return -1.0
+        return float(cv2.matchTemplate(reg, t, cv2.TM_CCOEFF_NORMED).max())
+    except Exception:
+        return -1.0
+
+
+_RUNE_TPL = [None]
+
+
+def _inv_tpl_rune():
+    if _RUNE_TPL[0] is None:
+        try:
+            import cv2, numpy as np
+            p = os.path.join(IMG_DIR, "inv_rune_choice_1.png")
+            _RUNE_TPL[0] = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+        except Exception:
+            return None
+    return _RUNE_TPL[0]
+
+
 def rune_hold_n(big):
     """'보유 수량' 숫자를 **점 모양 그대로** 맞춰 읽는다 — 8·7·6·4·2·1 · 아니면 None."""
     try:
@@ -36118,6 +36159,13 @@ class App(tk.Tk):
                     _kx = big.shape[1] / float(INV_BASE_W)
                     _same = [h for h in hits if h[2] == stick[0] and abs(h[1] - stick[1]) < 14 * _kx
                              and abs(h[0] - stick[2]) < 24 * _kx]
+                    if (not _same and stick[0] == RUNE_GRP and getattr(self, "_inv_rune", None)):
+                        # 📚 남은 상자가 있는데 금색 '사용' 칸이라 안 잡혔다 — 그 칸만 느슨하게 다시 본다
+                        _rs = rune_cell_score(big, stick[1], stick[2])
+                        if _rs >= RUNE_GOLD_MATCH:
+                            _same = [(stick[2], stick[1], RUNE_GRP, _rs, 0.0)]
+                            click_log(f"[아이템정리] {tag} 📚 골라진(금색) 룬 상자 칸을 다시 잡았다 "
+                                      f"(그 칸 일치도 {_rs:.2f}) — 이어서 연다")
                     if _same:
                         hits = _same + [h for h in hits if h not in _same]
                     else:
