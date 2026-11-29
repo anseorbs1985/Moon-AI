@@ -6590,6 +6590,14 @@ SLEEP_AFTER_SKIP = ("절전", "영웅", "각성", "변신확정", "계정", "접
 #    🚫 녹화가 도는 과거섬·스케줄 · 창을 띄워둔 작업(영웅템·각성·변신확정) 뒤에는 하지 않는다
 #    끄려면 FIX_AFTER_RUN = False
 FIX_AFTER_RUN = True
+# 🎬 **녹화가 도는 클라는 건드리지 않는다** (2026-11-29 사용자: *"스케줄을 누르면 절전모드로 돌아가는
+#    순간에 절전모드로 되어버려서 스케줄이 완료가 되더라도 중간에 씹힌다"*).
+#    스케줄은 마지막 줄(녹화)을 누르는 **순간** 끝난다 — 그런데 퍼플 녹화는 그 뒤로 계속 돈다
+#    (서비스타임 161초 · 과거섬 4,660초). 그 사이 **다른 작업이 끝나면** '절전 돌려놓기'·'끝난 뒤 복구'
+#    가 그 클라를 재우거나 눌러 녹화가 거기서 씹혔다.
+#    → 녹화 줄을 누르면 그 클라에 '녹화 중' 표시를 남기고(`_rec_mark`), 그 시간 동안은
+#      재우지도(`_sleep_one`) 복구하지도(`_fix_after_run`) 않는다.  🚫 이 확인을 빼지 말 것.
+REC_GUARD_SEC = {"sched": 161 + 45, "past": 4660 + 300}   # 녹화 길이 + 여유 (초)
 FIX_AFTER_SKIP = ("복구", "절전", "과거섬", "스케줄", "영웅", "각성", "변신확정", "아지트")
 
 # 🏠 **아지트에 오래 있는 캐릭을 깨워 사냥 보낸다** (2026-11-29 사용자)
@@ -23936,6 +23944,30 @@ class App(tk.Tk):
             pass
 
     def _row_click(self, fkey, coord, name="", si=None, click_fn=None):
+        """🎬 녹화 줄을 누른다 — 눌렀으면 그 클라에 **'녹화 중'** 표시를 남긴다 (2026-11-29)."""
+        ok = self._row_click_do(fkey, coord, name, si, click_fn)
+        if ok and si is not None:
+            self._rec_mark(fkey, si)
+        return ok
+
+    def _rec_mark(self, fkey, si):
+        sec = REC_GUARD_SEC.get(fkey, 0)
+        if sec <= 0:
+            return
+        d = getattr(self, "_rec_until", None)
+        if d is None:
+            d = self._rec_until = {}
+        d[int(si)] = max(d.get(int(si), 0.0), time.time() + sec)
+
+    def _rec_busy(self, si):
+        """🎬 그 클라(si — 0부터)에서 녹화가 아직 돌고 있나 → 남은 초 (없으면 0)."""
+        try:
+            left = (getattr(self, "_rec_until", None) or {}).get(int(si), 0.0) - time.time()
+            return left if left > 0 else 0
+        except Exception:
+            return 0
+
+    def _row_click_do(self, fkey, coord, name="", si=None, click_fn=None):
         """🎬 **녹화 줄을 제목 그림으로 찾아** 누른다 → 눌렀으면 True.
 
         목록 순서가 바뀌어도 맞는 줄을 누른다 (2026-11-04 사용자 요청).
@@ -47905,6 +47937,8 @@ class App(tk.Tk):
         try:
             if not (SLEEP_AFTER_ON and self.cfg.get("sleep_after_on", True)):
                 return "skip"
+            if self._rec_busy(si):
+                return "rec"                # 🎬 녹화가 도는 중 — 재우면 녹화가 씹힌다
             hw = (self._client_hwnds_by_slot() or [])
             if si >= len(hw) or not hw[si]:
                 return "fail"
@@ -47996,6 +48030,12 @@ class App(tk.Tk):
                 click_log(f"[복구확인] '{name}' 끝 — 깨어 있는 클라를 셀 수 없다 → 보지 않는다")
             return False
         aw = set(int(x) for x in aw)
+        _recb = sorted(x for x in aw if self._rec_busy(x - 1))
+        if _recb:
+            aw -= set(_recb)                # 🎬 녹화가 도는 클라는 누르지 않는다
+            click_log(f"[복구확인] '{name}' 끝 — 🎬 녹화 중인 클라 {_recb} 는 건드리지 않는다")
+            if not aw:
+                return False
         t1 = time.time()
         self.after(0, lambda: self._check_scan(quiet=True, wake=False))
         while time.time() - t1 < FIX_ALL_SCAN_WAIT:
@@ -48124,6 +48164,7 @@ class App(tk.Tk):
         msg = (f"[절전] 🌙 '{name}' 끝 — 재운 클라 {sorted(out['slept'])} · 이미 자던 {len(out['asleep'])}개"
                + (f" · 창이 떠 있어 둔 {sorted(out['cover'])}" if out["cover"] else "")
                + (f" · 안 잠든 {sorted(out['nochange'])}" if out["nochange"] else "")
+               + (f" · 🎬 녹화 중이라 둔 {sorted(out['rec'])}" if out.get("rec") else "")
                + (f" · 그대로 둔 {kept}" if kept else ""))
         click_log(msg)
         if out["slept"]:
