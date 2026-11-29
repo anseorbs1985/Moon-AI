@@ -4417,7 +4417,8 @@ IMG_NEAR_X  = {("dragon", 4): (140, 300)}
 #    단계마다 다시 찾으므로 걷는 속도(APPROACH_PXPS)가 틀려도 맞춰진다. 못 다가가면 예전처럼 한 번 누른다.
 APPROACH_FAR    = {("dragon", 4)}
 APPROACH_STEPS  = 4              # 걷고 다시 보는 횟수
-APPROACH_PXPS   = 110.0          # 491 창 기준 초당 걷는 픽셀 (어림)
+APPROACH_PXPS   = 190.0          # 491 창 기준 초당 걷는 픽셀 (11-29 실측 약 230 — 조금 덜 걷게)
+APPROACH_MIN    = 0.70           # 먼 마름모가 이 점수 밑이면 **걷지 않는다** (가짜일 수 있다)
 APPROACH_SEC    = (0.25, 1.0)    # 한 번 걸을 때 누르는 시간
 APPROACH_SETTLE = (0.45, 0.70)   # 걸은 뒤 화면이 멈추기를 기다린다
 APPROACH_CY     = 0.46           # 캐릭터가 서는 세로 자리 (창 높이 비율)     # 창내 x 가 이 안이면 '가깝다' (491 기준)
@@ -10394,8 +10395,18 @@ def search_box(fkey, j, coord):
             return rc if rc else (int(coord[0]) - 250, int(coord[1]) - 250,
                                   int(coord[0]) + 250, int(coord[1]) + 250)
         if rc and all(k in a for k in ("dx", "dy", "w", "h")):
-            x0 = rc[0] + int(a["dx"]); y0 = rc[1] + int(a["dy"])
-            return (x0, y0, x0 + int(a["w"]), y0 + int(a["h"]))
+            # 📐 범위를 **찍을 때의 창 크기(bw/bh)** 가 적혀 있으면 지금 창 크기로 늘린다
+            #    (2026-11-29 — 용던고고 범위가 491 창 기준이라 546 창에서 오른쪽 46px 가 모자라
+            #     #04 의 진짜 마름모(창내 x 419)가 범위 밖이었다). 없으면 예전 그대로.
+            kx = ky = 1.0
+            try:
+                if a.get("bw") and a.get("bh"):
+                    kx = (rc[2] - rc[0]) / float(a["bw"])
+                    ky = (rc[3] - rc[1]) / float(a["bh"])
+            except Exception:
+                kx = ky = 1.0
+            x0 = rc[0] + int(round(int(a["dx"]) * kx)); y0 = rc[1] + int(round(int(a["dy"]) * ky))
+            return (x0, y0, x0 + int(round(int(a["w"]) * kx)), y0 + int(round(int(a["h"]) * ky)))
         if all(k in a for k in ("x", "y", "w", "h")):      # 창을 못 찾으면 절대좌표
             return (int(a["x"]), int(a["y"]),
                     int(a["x"]) + int(a["w"]), int(a["y"]) + int(a["h"]))
@@ -24757,6 +24768,10 @@ class App(tk.Tk):
         nx = IMG_NEAR_X.get((fkey, j))
         if not nx:
             return None
+        if sc0 < APPROACH_MIN:
+            click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 먼 자리 일치도가 낮다 ({sc0:.2f} < {APPROACH_MIN}) "
+                      f"— 가짜일 수 있어 **걷지 않는다**")
+            return None
         W, A, S, D = 0x11, 0x1E, 0x1F, 0x20
         stop_nm = f"_{fkey}_stop"
         for step in range(APPROACH_STEPS + 1):
@@ -24825,6 +24840,11 @@ class App(tk.Tk):
             if not got:
                 click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 걸은 뒤 마름모를 **못 찾았다** → 누르지 않고 중단")
                 return "lost"
+            try:
+                click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 걸은 뒤 마름모 창내 x {int(relx)} → "
+                          f"{int(got[0] - rc[0])} ({sec:.2f}초에 {int(got[0] - ix):+d}px · 일치도 {got[2]:.2f})")
+            except Exception:
+                pass
             ix, iy, sc = got
         click_log(f"{fkey} [{nm}] 좌표{j+1} 🚶 {APPROACH_STEPS}번 걸어도 아직 멀다 "
                   f"(창내 x {int(ix - (client_rect_at(ix, iy) or (0,))[0])}) → 예전처럼 한 번 누른다")
