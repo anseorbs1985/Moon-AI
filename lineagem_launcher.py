@@ -17544,25 +17544,63 @@ class App(tk.Tk):
         except Exception:
             pass
 
-    def _run_island_slot(self, idx):
+    def _dun_pin(self, name):
+        """📌 메인런처 던전 상자에서 [▶실행] 을 눌렀다 — 그 던전을 **오늘의 던전**으로 고정하고
+        슬롯판(섬/던전 미니)도 그 탭으로 맞춘다 (2026-11-30 사용자 지시).
+        다음 날 05시에 풀리면 요일 순서(`dun_today`)로 돌아간다."""
+        try:
+            import lineagem_island as _isl
+            if not _isl.dun_pin_set(name):
+                return
+            _lb = name
+            for i, (_d, lb, k, _c) in enumerate(self.DUN_TABS):
+                if (self.DUN_TAB_CARD.get(lb) or k) != name:
+                    continue
+                _lb = lb
+                if self._night_name() != name:
+                    if getattr(self, "_night_queue", None):
+                        self._dun_adv_at = time.time() + 6.0   # 대기열이 끝난 뒤에 옮긴다
+                    else:
+                        self._dun_switch(i)
+                break
+            _m = f"📌 오늘은 '{_lb}' 로 고정했다 — 섬/던전 미니도 '{_lb}' (내일 05시에 요일 순서로 돌아간다)"
+            click_log("[슬롯판] " + _m)
+            self._rep_log(_m)
+        except Exception as e:
+            try:
+                click_log(f"[슬롯판] 📌 오늘 던전 고정 실패: {e}")
+            except Exception:
+                pass
+
+    def _run_island_slot(self, idx, _pin=True):
         """해당 던전 단독창 열고 자동 실행."""
+        if _pin and idx in (0, 1, 2, 3):          # 오만·악몽·잊섬·에카 (귀환주문서·카매사오기는 아님)
+            try:
+                for _d, lb, k, _c in self.DUN_TABS:
+                    if _d == idx and lb not in self.DUN_TAB_CARD:
+                        self._dun_pin(k)
+                        break
+            except Exception:
+                pass
         if self._is_busy():
-            self._enqueue(f"섬/던전 #{idx+1:02d}", lambda: self._run_island_slot(idx)); return
+            self._enqueue(f"섬/던전 #{idx+1:02d}", lambda: self._run_island_slot(idx, False)); return
         self._island_step_back()
         proc = subprocess.Popen([r"pythonw", os.path.join(BASE, "lineagem_island.py"), str(idx), "--run"])
         self._island_proc = proc
         threading.Thread(target=self._watch_island, args=(proc,), daemon=True).start()
 
-    def _run_island_card(self, idx, card):
+    def _run_island_card(self, idx, card, _pin=True):
         """🏴 그 던전의 **ON 슬롯 전부를 그 카드로** 돌린다 (2026-11-13).
 
         던전 상자의 [🏴 해적섬 ▶실행]. 예전(`--ver`)에는 슬롯마다 해적섬 프리셋을
         걸어둔 것만 돌아서, 아무 슬롯에도 안 걸려 있으면 **아무것도 안 했다.**
         이제 악몽의섬 슬롯을 그대로 쓰고 카드만 해적섬으로 집는다.
         🚫 ⏰ 반복은 걸지 않는다 (`--norep`). 🚫 라스타바드 프리셋 슬롯은 섬 실행기가 뺀다."""
+        if _pin:
+            self._dun_pin(card)                 # 📌 오늘은 이 던전(해적섬)으로
         if self._is_busy():
             self._enqueue(f"{card}",
-                          lambda: self._run_island_card(idx, card)); return
+                          lambda: self._run_island_card(idx, card, False)); return
         self._island_step_back()
         try:
             click_log(f"[{card}] ▶ 실행 — {DUNGEONS_LABEL.get(idx, idx)} 슬롯을 "
@@ -19085,7 +19123,17 @@ class App(tk.Tk):
 
     # ── 📅 요일마다 그 날 던전 탭으로 ────────────────────────────────────
     def _day_tab_index(self, when=None):
-        """오늘(또는 준 날짜) 요일에 맞는 슬롯판 탭 번호."""
+        """오늘(또는 준 날짜) 요일에 맞는 슬롯판 탭 번호. 📌 오늘 고정한 던전이 있으면 그것."""
+        try:
+            if when is None:
+                import lineagem_island as _isl
+                _pin = _isl.dun_pin_get()
+                if _pin:
+                    for i, (_d, _lb, k, _c) in enumerate(self.DUN_TABS):
+                        if (self.DUN_TAB_CARD.get(_lb) or k) == _pin:
+                            return i
+        except Exception:
+            pass
         try:
             import datetime as _dt
             wd = (when or _dt.datetime.now()).weekday()

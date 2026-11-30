@@ -604,10 +604,54 @@ def dun_done(key, cfg=None, done=None, now=None, before=None):
         return False
 
 
+# 📌 **오늘 직접 실행한 던전은 오늘 하루 그대로** (2026-11-30 사용자 지시)
+#    *"요일별로 돌아가는 건 그대로 유지해주고, 내가 메인런처에 아침에 실행을 누르면 예를 들어
+#      에카를 실행을 누르면 요일이 달라도 에카로 유지해줄 수 있을까?"*
+#    → 메인런처 던전 상자의 [▶실행] 을 누르면 그 던전을 **오늘(05시 기준)** 의 던전으로 적는다.
+#      `dun_today` 가 이것을 **맨 먼저** 본다 (토요일 규칙보다도). 다음 날 05시에 저절로 풀린다.
+#    🚫 순서 규칙(오만 → 잊섬 → 에카 → 해적섬 · 토 악몽)은 건드리지 않는다 — 고정이 없는 날은 그대로.
+PIN_FILE = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "dun_pin.json")
+PIN_NAMES = DUN_CYCLE + (DUN_FREE,)
+
+
+def dun_pin_set(name, now=None):
+    """📌 오늘의 던전을 `name` 으로 고정한다 → True/False."""
+    if name not in PIN_NAMES:
+        return False
+    ts = now if now is not None else time.time()
+    try:
+        os.makedirs(os.path.dirname(PIN_FILE), exist_ok=True)
+        tmp = PIN_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"name": name, "day0": dun_day_start(ts), "at": ts}, f, ensure_ascii=False)
+        os.replace(tmp, PIN_FILE)
+        return True
+    except Exception:
+        return False
+
+
+def dun_pin_get(now=None):
+    """📌 오늘 고정한 던전 이름 (없거나 어제 것이면 None)."""
+    try:
+        with open(PIN_FILE, encoding="utf-8-sig") as f:
+            d = json.load(f)
+        ts = now if now is not None else time.time()
+        if (isinstance(d, dict) and d.get("name") in PIN_NAMES
+                and abs(float(d.get("day0", 0)) - dun_day_start(ts)) < 1):
+            return d["name"]
+    except Exception:
+        pass
+    return None
+
+
 def dun_today(cfg=None, now=None, day_map=None, done=None):
-    """📅 **지금 슬롯판에 보여줄 던전** 키 (위 규칙 ①②③).  모르면 그 요일 던전."""
+    """📅 **지금 슬롯판에 보여줄 던전** 키 (위 규칙 ①②③).  모르면 그 요일 던전.
+    📌 오늘 메인런처에서 직접 실행한 던전이 있으면 그것이 먼저다 (`dun_pin_get`)."""
     import datetime as _dt
     ts = now if now is not None else time.time()
+    _pin = dun_pin_get(ts)
+    if _pin:
+        return _pin
     _wd = _dt.datetime.fromtimestamp(ts).weekday()
     base = DUN_FIXED.get(_wd) or (day_map or DUN_DAY).get(_wd)
     try:
