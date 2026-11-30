@@ -657,7 +657,8 @@ INV_AUTO_SIG_BOX = (150, 60, 510, 296)   # 카드·단추 자리 — 움직이�
 INV_AUTO_MOVE    = 1.5                   # 📏 멈춘 화면 0.0~0.3 · 카드가 뒤집히는 중 4.8~124
 INV_AUTO_STALL   = (2.6, 3.8)            # 단추가 그대로인데 화면이 이만큼 안 움직이면 다시 누른다
 INV_AUTO_OK_WAIT = (0.7, 1.4)            # [모두 확인] 은 뜨고 이만큼 본 뒤 누른다
-INV_AUTO_END     = 3.0                   # 단추가 없고 화면이 이만큼 멈춰 있으면 끝 (✕)
+INV_AUTO_END     = 4.0                   # [자동 사용] 을 누른 뒤 단추가 이만큼 안 보이면 끝 (✕)
+INV_AUTO_END_PRE = 10.0                  # 누르기 전 — 카드가 뒤집히는 동안 단추가 잠깐 없다
 INV_AUTO_MAX     = 180.0                 # 한 묶음 최대
 INV_AUTO_POLL    = (0.28, 0.45)
 INV_AUTO_DBL_P   = 0.45                  # [모두 확인] 은 이 확률로 두 번 누른다 (사람처럼)
@@ -37877,13 +37878,16 @@ class App(tk.Tk):
 
     def _inv_auto_run(self, anc, tag, P):
         """🃏 「뽑기 결과」 → [모두 확인] → ☑ 자동 사용 → [자동 사용] → 단추가 사라질 때까지 본다.
-        → 'end'(끝 · ✕ 는 부르는 쪽이 누른다) · 'gone'(결과 창이 닫혔다) · 'stop'."""
-        import numpy as np
+        → 'end'(끝 · ✕ 는 부르는 쪽이 누른다) · 'gone'(결과 창이 닫혔다) · 'stop'.
+
+        ⏱ 화면이 '멈췄나' 로 기다리지 않는다 — 결과 창의 카드는 **계속 반짝여서** 영영 안 멈춘다
+        (2026-11-30 22:49 #11 — [모두 확인] 을 한 번도 안 누르고 180초를 기다렸다).
+        그 단추가 보인 지 얼마나 됐나 · 마지막으로 누른 지 얼마나 됐나 로만 본다."""
         t0 = time.time()
-        last_sig = None
-        last_move = t0
         last_click = 0.0
         none_since = None
+        cur_lab = None
+        lab_since = t0
         clicks = [0]
         presses = 0
         chk_n = 0
@@ -37923,19 +37927,18 @@ class App(tk.Tk):
                           f"({time.time() - t0:.0f}초 · 누름 {clicks[0]}번 · 본 단추 {sorted(seen)})")
                 return "gone"
             now = time.time()
-            sig = inv_auto_sig(b)
-            if sig is not None:
-                if (last_sig is None or sig.shape != last_sig.shape
-                        or float(np.abs(sig - last_sig).mean()) >= INV_AUTO_MOVE):
-                    last_move = now
-                last_sig = sig
-            idle = now - max(last_move, last_click)
             lab, lv = inv_auto_label(b)
+            if lab != cur_lab:
+                cur_lab, lab_since = lab, now
+            since = now - lab_since                       # 이 단추가 보인 지
+            after = now - last_click                      # 마지막으로 누른 지
             if lab is None:
                 if none_since is None:
                     none_since = now
-                if now - none_since >= INV_AUTO_END and idle >= INV_AUTO_END:
-                    why = "단추가 사라지고 화면이 멈췄다"
+                # 단추가 없는 것은 ① 카드가 뒤집히는 중(몇 초) ② 다 쓴 마지막 화면
+                _lim = INV_AUTO_END if presses else INV_AUTO_END_PRE
+                if now - none_since >= _lim and after >= 1.0:
+                    why = "단추가 사라졌다"
                     break
                 continue
             none_since = None
@@ -37943,25 +37946,23 @@ class App(tk.Tk):
             if lab == "stop":
                 continue                                   # 🚫 돌고 있다 — 누르지 않는다
             if lab == "ok":
-                if idle >= ok_wait:
+                if since >= ok_wait and after >= ok_wait:
                     if not press(INV_AUTO_BTN, True):
                         return "stop"
                     last_click = time.time()
                     ok_wait = random.uniform(*INV_AUTO_OK_WAIT)
                 continue
             chk = inv_auto_chk(b)
-            if lab == "reuse" or (lab == "auto" and presses == 0 and 0 <= chk < INV_AUTO_CHK_MIN and chk_n < 3):
-                # ☑ 자동 사용이 안 켜져 있다 → 체크 칸을 누른다 (같은 화면에서 세 번까지)
-                if idle >= 0.6 and chk_n < 3:
+            if (lab == "reuse" or (lab == "auto" and presses == 0 and 0 <= chk < INV_AUTO_CHK_MIN)) and chk_n < 3:
+                # ☑ 자동 사용이 안 켜져 있다 → 체크 칸을 누른다 (세 번까지)
+                if since >= 0.6 and after >= 0.8:
                     if not press(INV_AUTO_CHK, False, j=2):
                         return "stop"
                     chk_n += 1
                     last_click = time.time()
-                    continue
-                if chk_n < 3:
-                    continue
+                continue
             if lab in ("auto", "reuse"):
-                if presses == 0 or idle >= stall:
+                if (presses == 0 and since >= 0.5 and after >= 0.6) or (presses and after >= stall):
                     if not press(INV_AUTO_BTN, False):      # [자동 사용] 은 한 번만 (두 번이면 바로 꺼진다)
                         return "stop"
                     presses += 1
