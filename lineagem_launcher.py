@@ -639,6 +639,40 @@ INV_SYN_CLOSE   = (526, 19)              # 두 창 모두 오른쪽 위 ✕
 #    14번 잘 깐 뒤 한 번 정보 창이 떠 '모르는 창' 으로 멈췄다). 가방 자리에 뜬다 → ✕ 로 닫고 가방을 다시 연다.
 INV_INFO_BOX    = (370, 60, 430, 140)    # 「클래스·등급·재질·무게」 글자 — 📏 그 창 1.00 · 다른 화면 481장 ≤0.40
 INV_INFO_X      = (523, 48)              # 정보 창 ✕
+# 🃏 카드 묶음이 **두 자리(10장 이상)** 면 「뽑기 결과」 창의 **[자동 사용]** 으로 한 번에 깐다
+#    (2026-11-30 사용자 #01 녹화 — *"카드 깔게 20장 이상이면 … 다른 방식"* → *"자리수가 두자리면 자동 하고
+#    1자리숫자면 그냥 까자"* · *"넌 좀 천천히 눌러도 되는데 랜덤으로 어떨땐 더블클릭 어떨땐 원클릭"*)
+#    [모두 확인] → ☑ 자동 사용 → [자동 사용] (빨간 [자동 사용 중지] 로 바뀌며 남은 장수가 줄어든다)
+#    → 단추가 사라진 마지막 화면 → ✕. 📏 24장 약 14초 (하나씩이면 1분 넘게)
+#    🚫 빨간 [자동 사용 중지] 는 누르지 않는다 (누르면 멈춘다) · [자동 사용] 은 한 번씩만 누른다
+#    (두 번 누르면 켜졌다 바로 꺼진다). 화면이 몇 초 그대로일 때만 다시 누른다.
+INV_AUTO_ON      = True
+INV_AUTO_BTN_BOX = (400, 258, 506, 296)  # 결과 창 오른쪽 아래 단추 (모두 확인 · 재사용 · 자동 사용 · 중지)
+INV_AUTO_BTN     = (452, 275)            # 그 단추 가운데
+INV_AUTO_CHK     = (310, 275)            # ☑ 자동 사용
+INV_AUTO_CHK_BOX = (295, 265, 320, 285)
+INV_AUTO_CHK_MIN = 10                    # 📏 주황 체크 점 — 켬 22 / 끔 0
+INV_AUTO_LBL     = 0.80                  # 단추 글자 — 📏 제 단추 1.00 · 다른 화면 581장 ≤0.59
+INV_AUTO_SIG_BOX = (150, 60, 510, 296)   # 카드·단추 자리 — 움직이나 본다
+INV_AUTO_MOVE    = 1.5                   # 📏 멈춘 화면 0.0~0.3 · 카드가 뒤집히는 중 4.8~124
+INV_AUTO_STALL   = (2.6, 3.8)            # 단추가 그대로인데 화면이 이만큼 안 움직이면 다시 누른다
+INV_AUTO_OK_WAIT = (0.7, 1.4)            # [모두 확인] 은 뜨고 이만큼 본 뒤 누른다
+INV_AUTO_END     = 3.0                   # 단추가 없고 화면이 이만큼 멈춰 있으면 끝 (✕)
+INV_AUTO_MAX     = 180.0                 # 한 묶음 최대
+INV_AUTO_POLL    = (0.28, 0.45)
+INV_AUTO_DBL_P   = 0.45                  # [모두 확인] 은 이 확률로 두 번 누른다 (사람처럼)
+INV_AUTO_CLICKS  = 60                    # 한 묶음에 누르는 수 한도
+# 🧪 **퓨어 엘릭서** 선택 상자 — 두 칸(빨간 물약 ×1 · 퓨어 엘릭서 ×70) 중 **퓨어 엘릭서**를 고른다
+#    (2026-11-30 사용자 #01 녹화). 그림으로 찾고 이름표 '퓨어 엘릭서' 를 본 뒤에만 [Max] → [모두 확인]
+INV_ELX_MATCH    = 0.85                  # 📏 그 창 1.00 · 빨간 물약 칸 0.71 · 다른 화면 ≤0.74(골라진 뒤)
+INV_ELX_TIP_BOX  = (150, 120, 400, 165)  # 이름표 '퓨어 엘릭서' — 📏 1.00 · 다른 화면 ≤0.42
+# 🧺 아래 빠른 칸 **3·4번째** — 성대한 만찬의 글루슈 · 연금술사의 성장 비약 (2026-11-30 사용자 #01 녹화)
+#    가방 칸을 한 번 눌러 고르고 → 빠른 칸을 눌러 올리고 → 아래로 짧게 끌어 자동 사용을 켠다 (첫째 칸과 같은 방법).
+#    그 칸에 **남은 숫자가 있으면** 건드리지 않는다 · 가방에서 두 번 눌러 먹지 않는다
+INV_QS2_ON       = True
+INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4}
+INV_QS_STEP      = 31.6                  # 빠른 칸 사이 (546 기준) — 첫째 211 · 셋째 274 · 넷째 306
+INV_QS2_CNT_MIN  = 15                    # 📏 남은 숫자 있음 26~50 · 비었음 0~1 · 고를 때 테두리 빛 ≤9
 # 🪙 명예 코인 Choice 상자 — **늘 명예 코인 상자만** 고른다 (2026-11-26 사용자 #04 녹화:
 #    *"명예코인을 선택해서 까면 되는데"* · *"항상 명예코인으로만 바꿔야해 다른걸로 바꾸면안된다"* ·
 #    *"저 네개 위치가 바뀔때가 잇을수도잇잖아 색상을 잘 봐야해"*)
@@ -6092,6 +6126,67 @@ def inv_win_score(big, name, box):
     return best
 
 
+def inv_auto_label(big):
+    """🃏 「뽑기 결과」 오른쪽 아래 단추 → ('ok'|'reuse'|'auto'|'stop'|None, 점수)."""
+    best, lab = -1.0, None
+    for nm in ("ok", "reuse", "auto", "stop"):
+        v = inv_win_score(big, "inv_res_" + nm, INV_AUTO_BTN_BOX)
+        if v > best:
+            best, lab = v, nm
+    return (lab if best >= INV_AUTO_LBL else None), best
+
+
+def inv_auto_chk(big):
+    """☑ 자동 사용 체크 표시 (주황 점 수 · 546 기준으로 맞춘다 · -1 = 못 봄)."""
+    try:
+        kx, ky = _inv_k(big)
+        x0, y0, x1, y1 = INV_AUTO_CHK_BOX
+        c = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(int)
+        n = ((c[..., 2] > 180) & (c[..., 1] > 110) & (c[..., 0] < 90)).sum()
+        return int(round(n / max(kx * ky, 0.01)))
+    except Exception:
+        return -1
+
+
+def inv_auto_sig(big):
+    """카드·단추 자리를 546 기준 흑백으로 (움직이나 보려고) · 못 찍으면 None."""
+    import cv2
+    try:
+        kx, ky = _inv_k(big)
+        x0, y0, x1, y1 = INV_AUTO_SIG_BOX
+        a = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)]
+        a = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
+        if a.shape[1] != x1 - x0 or a.shape[0] != y1 - y0:
+            a = cv2.resize(a, (x1 - x0, y1 - y0), interpolation=cv2.INTER_AREA)
+        return a.astype("float32")
+    except Exception:
+        return None
+
+
+def inv_tpl_find(big, name, box):
+    """그 자리에서 그림을 찾는다 → (점수, 가운데 x, 가운데 y (546 기준), 평균 색 차이)."""
+    import cv2
+    try:
+        t = inv_tpl(name)
+        if big is None or t is None:
+            return -1.0, None, None, 99.0
+        kx, ky = _inv_k(big)
+        t = _inv_fit(t, kx, ky)
+        x0, y0, x1, y1 = box
+        X0, Y0 = int(x0 * kx), int(y0 * ky)
+        a = big[Y0:int(y1 * ky), X0:int(x1 * kx)]
+        if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+            return -1.0, None, None, 99.0
+        r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+        _, v, _, p = cv2.minMaxLoc(r)
+        pt = a[p[1]:p[1] + t.shape[0], p[0]:p[0] + t.shape[1]].astype("float32")
+        col = float(abs(pt.mean((0, 1)) - t.astype("float32").mean((0, 1))).max())
+        return (float(v), (X0 + p[0] + t.shape[1] / 2.0) / kx,
+                (Y0 + p[1] + t.shape[0] / 2.0) / ky, col)
+    except Exception:
+        return -1.0, None, None, 99.0
+
+
 def inv_syn_glow(big):
     """🃏 합성 고르는 창의 카드 네 장 테두리 빛 → [빛, 빛, 빛, 빛] (못 재면 None)."""
     import numpy as np
@@ -6467,22 +6562,31 @@ def inv_dim(big):
         return -1.0
 
 
-def inv_qs_auto(big):
-    """아래 빠른 칸 첫째의 '자동 사용' 표시 (파란 점 수 · -1 = 못 봄)."""
+def inv_qs_xy(slot=1):
+    """아래 빠른 칸 n번째의 가운데 (546 기준)."""
+    return (int(round(INV_QS[0] + INV_QS_STEP * (slot - 1))), INV_QS[1])
+
+
+def inv_qs_auto(big, slot=1):
+    """아래 빠른 칸 n번째의 '자동 사용' 표시 (파란 점 수 · -1 = 못 봄)."""
     try:
         kx, ky = _inv_k(big)
         x0, y0, x1, y1 = INV_QS_AUTO_BOX
+        _d = int(round(INV_QS_STEP * (slot - 1)))
+        x0, x1 = x0 + _d, x1 + _d
         c = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(int)
         return int(((c[:, :, 0] - c[:, :, 2] > 60) & (c[:, :, 0] > 150)).sum())
     except Exception:
         return -1
 
 
-def inv_qs_count(big):
-    """아래 빠른 칸 첫째의 남은 개수 숫자 (노란 점 수 · -1 = 못 봄)."""
+def inv_qs_count(big, slot=1):
+    """아래 빠른 칸 n번째의 남은 개수 숫자 (노란 점 수 · -1 = 못 봄)."""
     try:
         kx, ky = _inv_k(big)
         x0, y0, x1, y1 = INV_QS_CNT_BOX
+        _d = int(round(INV_QS_STEP * (slot - 1)))
+        x0, x1 = x0 + _d, x1 + _d
         c = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(int)
         return int(((c[:, :, 2] > 170) & (c[:, :, 1] > 120) & (c[:, :, 0] < 100)).sum())
     except Exception:
@@ -36420,6 +36524,7 @@ class App(tk.Tk):
                 if not self._inv_hand_wait(tag):
                     return "stop"
                 self._inv_last_grp = g
+                self._inv_multi = False
                 self._inv_dbl(L + cx, T + cy)
                 r = self._inv_after(anc, tag, P, b, cx, cy)
                 if r == "stop":
@@ -36522,6 +36627,16 @@ class App(tk.Tk):
             else:
                 click_log(f"[아이템정리] {tag} 🧺 아래 빠른 칸을 **다 먹었다/비었다** (남은 숫자 {_qc} · 자동 {_qa}) — "
                           f"물병·다이아몬드가 보이면 그 칸에 올린다")
+        # 🧺 빠른 칸 3·4 — 남은 숫자가 있으면 그 물건은 이번에 건드리지 않는다 (두 번 눌러 먹지도 않는다)
+        for _g2, _sl in INV_QS2_SLOT.items():
+            if not INV_QS2_ON:
+                skip.add(_g2)
+                continue
+            _c2 = inv_qs_count(big, _sl)
+            if _c2 >= INV_QS2_CNT_MIN:
+                skip.add(_g2)
+                click_log(f"[아이템정리] {tag} 🧺 빠른 칸 {_sl}번째에 **남은 게 있다** (숫자 점 {_c2}) — "
+                          f"{_g2} 는 건드리지 않는다")
         # 🔁 **상자를 깠으면 아래쪽을 한 번 더 훑는다** (2026-11-25 사용자: *"6번 클라 왜 하다가 꺼버리냐 ? 왜 마무리를
         #    제대로 안하냐"*) — 96레벨 상자 등에서 나온 물건(뽑기팩·훈장)은 **아래쪽(끝)에 늦게**
         #    들어올 수 있다. 한 번만 보면 못 보고 끝난다 → 끝에서 몇 줄 올라가 아래쪽을 한 번 더.
@@ -36538,6 +36653,7 @@ class App(tk.Tk):
                     #    카드를 깐 '다음' 바퀴에야 떴다). 아는 창(결과·수량·보상)이면 닫고 이어서 한다.
                     #    🚫 그래도 모르는 창이면 예전처럼 아무것도 누르지 않고 멈춘다 (_inv_after 가 남긴다).
                     self._inv_last_grp = None
+                    self._inv_multi = False
                     _late = self._inv_after(anc, tag, P, big,
                                             big.shape[1] // 2, big.shape[0] // 2)
                     late_n += 1
@@ -36669,6 +36785,14 @@ class App(tk.Tk):
                             return done
                         nap(random.uniform(*INVX_STEP))
                         continue
+                    if g in INV_QS2_SLOT:
+                        # 🧺 빠른 칸 3·4 — 두 번 누르지 않고 그 칸에 올린다 · 한 클라에 한 번
+                        skip.add(g)
+                        stick = None
+                        if self._inv_qs_place(tag, P, anc, cx, cy, g, slot=INV_QS2_SLOT[g]):
+                            done += 1
+                        nap(random.uniform(*INV_GAP))
+                        continue
                     if INV_QS_ON and g in rank:
                         # 🧺 두 번 누르지 않고 아래 빠른 칸에 올린다 — 이번 실행은 이것으로 끝
                         qs_done = True
@@ -36680,6 +36804,16 @@ class App(tk.Tk):
                     before = big
                     x, y = L + cx, T + cy
                     self._inv_last_grp = g
+                    self._inv_multi = False
+                    if INV_AUTO_ON:
+                        try:
+                            _mm, _mw = xreg_cell_multi(big, cx, cy)
+                            self._inv_multi = _mm is True
+                            if self._inv_multi:
+                                click_log(f"[아이템정리] {tag} 🔢 {g} 칸 숫자가 **두 자리** ({_mw}) — "
+                                          f"결과 창에 [자동 사용] 이 뜨면 그걸로 깐다")
+                        except Exception:
+                            self._inv_multi = False
                     self._inv_dbl(x, y)
                     r = self._inv_after(anc, tag, P, before, cx, cy)
                     if r == "stop":
@@ -37548,8 +37682,8 @@ class App(tk.Tk):
                 except Exception:
                     pass
 
-    def _inv_qs_place(self, tag, P, anc, cx, cy, g):
-        """🧺 가방 칸 한 번 클릭(고름) → 아래 빠른 칸 클릭(올림) → 그 칸을 아래로 끌기(자동 켬)."""
+    def _inv_qs_place(self, tag, P, anc, cx, cy, g, slot=1):
+        """🧺 가방 칸 한 번 클릭(고름) → 아래 빠른 칸 n번째 클릭(올림) → 그 칸을 아래로 끌기(자동 켬)."""
         L, T = P((0, 0))
         click_at(L + cx, T + cy)
         nap(random.uniform(0.45, 0.75))
@@ -37562,15 +37696,26 @@ class App(tk.Tk):
             return False
         if not self._inv_hand_wait(tag):
             return False
-        qx, qy = P(INV_QS)
+        qx, qy = P(inv_qs_xy(slot))
         click_at(qx, qy)
         nap(random.uniform(0.6, 1.0))
         if not self._inv_hand_wait(tag):
             return False
-        self._inv_qs_swipe(tag, P, anc, do_check=False)
+        self._inv_qs_swipe(tag, P, anc, do_check=False, slot=slot)
         nap(random.uniform(0.6, 1.0))
         b = grab_window(anc)
-        qa = inv_qs_auto(b) if b is not None else -1
+        qa = inv_qs_auto(b, slot) if b is not None else -1
+        if slot > 1:
+            # 셋째·넷째 칸은 고를 때 빠른 칸 줄 전체가 파랗게 빛나 자동 표시로는 못 가린다 → 남은 숫자로 본다
+            qc = inv_qs_count(b, slot) if b is not None else -1
+            if qc >= INV_QS2_CNT_MIN:
+                click_log(f"[아이템정리] {tag} 🧺 **{g}** 를 아래 빠른 칸 {slot}번째에 올리고 자동 사용을 켰다 "
+                          f"(숫자 점 {qc} · 파란 점 {qa})")
+                return True
+            p = self._inv_shot(b, tag, "qs%d" % slot) if b is not None else ""
+            click_log(f"[아이템정리] ⚠ {tag} 🧺 {g} 를 빠른 칸 {slot}번째에 올렸는데 **숫자가 안 보인다** "
+                      f"(숫자 점 {qc}) · 화면 {p}")
+            return False
         if qa >= INV_QS_AUTO_MIN:
             click_log(f"[아이템정리] {tag} 🧺 **{g}** 를 아래 빠른 칸에 올리고 자동 사용을 켰다 (파란 점 {qa})")
             return True
@@ -37578,12 +37723,12 @@ class App(tk.Tk):
         click_log(f"[아이템정리] ⚠ {tag} 🧺 {g} 를 빠른 칸에 올렸는데 **자동 표시가 안 보인다** (파란 점 {qa}) · 화면 {p}")
         return False
 
-    def _inv_qs_swipe(self, tag, P, anc, do_check=True):
-        """빠른 칸 첫째를 아래로 짧게 끈다 (= 자동 사용 켬) → 자동 표시 파란 점 수."""
+    def _inv_qs_swipe(self, tag, P, anc, do_check=True, slot=1):
+        """빠른 칸 n번째를 아래로 짧게 끈다 (= 자동 사용 켬) → 자동 표시 파란 점 수."""
         if not self._inv_hand_wait(tag):
             return -1
         L, T = P((0, 0))
-        qx, qy = P(INV_QS)
+        qx, qy = P(inv_qs_xy(slot))
         # 그 칸을 아래로 짧게 끈다 (사용자 시범 14px · 218ms · 21점)
         down = False
         try:
@@ -37617,7 +37762,7 @@ class App(tk.Tk):
             return 0
         nap(random.uniform(0.6, 1.0))
         b = grab_window(anc)
-        return inv_qs_auto(b) if b is not None else -1
+        return inv_qs_auto(b, slot) if b is not None else -1
 
     def _inv_synth(self, anc, tag, P, b):
         """🃏 합성 고르는 창 → **불이 들어온 카드** → 「합성 결과」 ✕ → 가방 다시 열기 → 'synth'.
@@ -37685,6 +37830,152 @@ class App(tk.Tk):
                   f"(빛 {[round(v) for v in gl]}) → 「합성 결과」 를 닫는다")
         nap(random.uniform(*INV_SEE_NAP))
         return close_and_reopen("synth")
+
+    def _inv_auto_run(self, anc, tag, P):
+        """🃏 「뽑기 결과」 → [모두 확인] → ☑ 자동 사용 → [자동 사용] → 단추가 사라질 때까지 본다.
+        → 'end'(끝 · ✕ 는 부르는 쪽이 누른다) · 'gone'(결과 창이 닫혔다) · 'stop'."""
+        import numpy as np
+        t0 = time.time()
+        last_sig = None
+        last_move = t0
+        last_click = 0.0
+        none_since = None
+        clicks = [0]
+        presses = 0
+        chk_n = 0
+        seen = set()
+        stall = random.uniform(*INV_AUTO_STALL)
+        ok_wait = random.uniform(*INV_AUTO_OK_WAIT)
+
+        def press(xy, dbl_ok, j=3):
+            if not self._inv_hand_wait(tag):
+                return False
+            x, y = P(xy)
+            x += random.randint(-j, j)
+            y += random.randint(-2, 2)
+            if dbl_ok and random.random() < INV_AUTO_DBL_P:
+                self._inv_dbl(x, y)
+            else:
+                click_at(x, y)
+            clicks[0] += 1
+            return True
+
+        why = "끝"
+        while True:
+            if self._item_stop:
+                return "stop"
+            if time.time() - t0 >= INV_AUTO_MAX:
+                why = f"{INV_AUTO_MAX:.0f}초가 지났다"
+                break
+            if clicks[0] >= INV_AUTO_CLICKS:
+                why = f"{INV_AUTO_CLICKS}번 눌렀다 (한도)"
+                break
+            nap(random.uniform(*INV_AUTO_POLL))
+            b = grab_window(anc)
+            if b is None:
+                continue
+            if inv_win_score(b, "inv_result", INV_RES_BOX) < INV_WIN_MATCH:
+                click_log(f"[아이템정리] {tag} 🃏 자동 사용 — 결과 창이 닫혔다 "
+                          f"({time.time() - t0:.0f}초 · 누름 {clicks[0]}번 · 본 단추 {sorted(seen)})")
+                return "gone"
+            now = time.time()
+            sig = inv_auto_sig(b)
+            if sig is not None:
+                if (last_sig is None or sig.shape != last_sig.shape
+                        or float(np.abs(sig - last_sig).mean()) >= INV_AUTO_MOVE):
+                    last_move = now
+                last_sig = sig
+            idle = now - max(last_move, last_click)
+            lab, lv = inv_auto_label(b)
+            if lab is None:
+                if none_since is None:
+                    none_since = now
+                if now - none_since >= INV_AUTO_END and idle >= INV_AUTO_END:
+                    why = "단추가 사라지고 화면이 멈췄다"
+                    break
+                continue
+            none_since = None
+            seen.add(lab)
+            if lab == "stop":
+                continue                                   # 🚫 돌고 있다 — 누르지 않는다
+            if lab == "ok":
+                if idle >= ok_wait:
+                    if not press(INV_AUTO_BTN, True):
+                        return "stop"
+                    last_click = time.time()
+                    ok_wait = random.uniform(*INV_AUTO_OK_WAIT)
+                continue
+            chk = inv_auto_chk(b)
+            if lab == "reuse" or (lab == "auto" and presses == 0 and 0 <= chk < INV_AUTO_CHK_MIN and chk_n < 3):
+                # ☑ 자동 사용이 안 켜져 있다 → 체크 칸을 누른다 (같은 화면에서 세 번까지)
+                if idle >= 0.6 and chk_n < 3:
+                    if not press(INV_AUTO_CHK, False, j=2):
+                        return "stop"
+                    chk_n += 1
+                    last_click = time.time()
+                    continue
+                if chk_n < 3:
+                    continue
+            if lab in ("auto", "reuse"):
+                if presses == 0 or idle >= stall:
+                    if not press(INV_AUTO_BTN, False):      # [자동 사용] 은 한 번만 (두 번이면 바로 꺼진다)
+                        return "stop"
+                    presses += 1
+                    last_click = time.time()
+                    stall = random.uniform(*INV_AUTO_STALL)
+                    if presses == 1:
+                        click_log(f"[아이템정리] {tag} 🃏 **자동 사용** 을 눌렀다 (체크 {chk} · "
+                                  f"단추 {lab} {lv:.2f}) — 남은 장수가 다 줄 때까지 본다")
+        click_log(f"[아이템정리] {tag} 🃏 자동 사용 끝 — {why} ({time.time() - t0:.0f}초 · "
+                  f"누름 {clicks[0]}번 · 자동 사용 {presses}번 · 본 단추 {sorted(seen)}) → ✕ 로 닫는다")
+        return "end"
+
+    def _inv_elx_pick(self, anc, tag, P, ex, ey, ev):
+        """🧪 퓨어 엘릭서 선택 상자 → 그 칸 → 이름표 '퓨어 엘릭서' 확인 → [Max] → [모두 확인].
+        이름표를 못 보면 [취소] ('cancel')."""
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        click_at(*P((int(round(ex)), int(round(ey)))))
+        t0 = time.time()
+        tv = -1.0
+        while time.time() - t0 < INV_COIN_TIP_WAIT:
+            nap(random.uniform(0.15, 0.25))
+            bb = grab_window(anc)
+            if bb is None:
+                continue
+            tv = inv_win_score(bb, "inv_elx_tip", INV_ELX_TIP_BOX)
+            if tv >= INV_COIN_TIP_MATCH:
+                break
+        if tv < INV_COIN_TIP_MATCH:
+            bb = grab_window(anc)
+            p = self._inv_shot(bb, tag, "elxtip") if bb is not None else ""
+            click_log(f"[아이템정리] 🚫 {tag} 🧪 퓨어 엘릭서 칸을 눌렀는데 **이름표가 안 보인다** ({tv:.2f}) — "
+                      f"[취소] 하고 그 상자는 건너뛴다 · 화면 {p}")
+            if self._inv_hand_wait(tag):
+                click_at(*P(INV_COIN_CANCEL))
+                nap(random.uniform(*INV_SHUT_NAP))
+            return "cancel"
+        nap(random.uniform(0.35, 0.55))
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        click_at(*P(INV_CHOICE_MAX))                       # [Max]
+        nap(random.uniform(0.30, 0.50))
+        b2 = grab_window(anc)
+        x, y, v = inv_ok_find(b2)
+        if x is None:
+            p = self._inv_shot(b2, tag, "elxok") if b2 is not None else ""
+            click_log(f"[아이템정리] 🚫 {tag} 🧪 [모두 확인] 을 못 찾았다 ({v:.2f}) — [취소] · 화면 {p}")
+            if self._inv_hand_wait(tag):
+                click_at(*P(INV_COIN_CANCEL))
+                nap(random.uniform(*INV_SHUT_NAP))
+            return "cancel"
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        L, T = P((0, 0))
+        click_at(L + x, T + y)
+        click_log(f"[아이템정리] {tag} 🧪 선택 상자 — **퓨어 엘릭서** ({ev:.2f} · 이름표 {tv:.2f}) → Max → "
+                  f"모두 확인 ({v:.2f})")
+        return "ok"
 
     def _inv_coin_pick(self, anc, tag, P, b):
         """🪙 명예 코인 Choice 창이면 **초록 테두리 칸**을 누르고 이름표까지 본다.
@@ -37870,6 +38161,13 @@ class App(tk.Tk):
                 return kind or "same"
             if seen == "result":
                 kind = kind or "result"
+                if INV_AUTO_ON and getattr(self, "_inv_multi", False):
+                    self._inv_multi = False
+                    _ar = self._inv_auto_run(anc, tag, P)
+                    if _ar == "stop":
+                        return "stop"
+                    if _ar == "gone":
+                        continue
                 nap(random.uniform(*INV_SEE_NAP))
                 if not self._inv_hand_wait(tag):
                     return "stop"
@@ -37904,6 +38202,15 @@ class App(tk.Tk):
                     if _rr == "cancel":
                         return "same"
                     if _rr == "skip":
+                        return "skip"
+                    nap(random.uniform(0.45, 0.70))
+                    continue
+                _ev, _ex, _ey, _ec = inv_tpl_find(b, "inv_elx_icon", INV_COIN_BAND)
+                if _ev >= INV_ELX_MATCH and _ec <= 15:
+                    _er = self._inv_elx_pick(anc, tag, P, _ex, _ey, _ev)   # 🧪 퓨어 엘릭서 선택 상자
+                    if _er == "stop":
+                        return "stop"
+                    if _er == "cancel":
                         return "skip"
                     nap(random.uniform(0.45, 0.70))
                     continue
