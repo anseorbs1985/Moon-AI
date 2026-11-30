@@ -4416,6 +4416,19 @@ IMG_NEAR_X  = {("dragon", 4): (140, 300)}
 #    → 누르기 전에 그쪽으로 걸어가(WASD) 마름모를 화면 가운데 쪽으로 끌어온 뒤, 가까운 자리 규칙으로 누른다.
 #    단계마다 다시 찾으므로 걷는 속도(APPROACH_PXPS)가 틀려도 맞춰진다. 못 다가가면 예전처럼 한 번 누른다.
 APPROACH_FAR    = {("dragon", 4)}
+# 🌀 **순간이동 확인을 누른 뒤에는 화면이 바뀌기를 기다린다** (2026-11-30 — 10·11·13번 실패 원인)
+#    좌표4 는 '이동하시겠습니까' [확인] 이다. 누르고 1초 만에 마름모를 찾으면 **아직 옛 화면**이라
+#    거기 있던 마름모(다른 층)를 누르고, 그 사이 7층으로 넘어가 클릭이 허공에 들어갔다.
+#    📏 click_log 319번 — 좌표4→마름모 찾기 1초 이내 실패 23/74(31%) · 3초 이상 2/105(2%).
+#    → 누르기 전 미니맵을 떠두고, 누른 뒤 **미니맵이 바뀌고 멈출 때까지** 기다린다.
+TELE_CELL   = {"dragon": 3}               # 0부터 — 좌표4
+TELE_MAP    = (460, 58, 68, 56)           # 546x307 창 기준 미니맵 (x, y, w, h)
+TELE_CHG    = 12.0                        # 이만큼 달라지면 넘어갔다 (서 있으면 0~1 · 자리가 바뀌면 30↑)
+TELE_STILL  = 2.0                         # 연달아 두 장 차이가 이 밑이면 멈췄다
+TELE_MIN    = 2.2                         # 그래도 누른 뒤 최소 이만큼은 기다린다
+TELE_MAX    = 14.0                        # 끝내 안 바뀌면 이만큼 기다리고 그냥 간다
+TELE_AFTER  = (0.6, 1.1)                  # 멈춘 뒤 마름모가 그려질 틈
+TELE_GAP    = (0.22, 0.34)
 APPROACH_STEPS  = 4              # 걷고 다시 보는 횟수
 APPROACH_PXPS   = 190.0          # 491 창 기준 초당 걷는 픽셀 (11-29 실측 약 230 — 조금 덜 걷게)
 APPROACH_MIN    = 0.70           # 먼 마름모가 이 점수 밑이면 **걷지 않는다** (가짜일 수 있다)
@@ -26156,6 +26169,57 @@ class App(tk.Tk):
                   f"(최고 {best:.2f}) → 이 슬롯 중단")
         return None, None, best
 
+    def _tele_map(self, coord):
+        """🌀 그 클라 미니맵을 흑백으로 떠 온다 (못 찍으면 None)."""
+        try:
+            import cv2
+            big = grab_window(coord)
+            if big is None:
+                return None
+            hh, ww = big.shape[:2]
+            kx, ky = ww / 546.0, hh / 307.0
+            x, y, w, h = TELE_MAP
+            c = big[int(y * ky):int((y + h) * ky), int(x * kx):int((x + w) * kx)]
+            if c.size == 0:
+                return None
+            return cv2.resize(cv2.cvtColor(c, cv2.COLOR_BGR2GRAY), (w, h)).astype("float32")
+        except Exception:
+            return None
+
+    def _tele_wait(self, fkey, j, coord, slot, m0):
+        """🌀 순간이동 [확인] 을 누른 뒤 — 미니맵이 바뀌고 멈출 때까지 기다린다."""
+        nm = self._slot_label(fkey, slot)
+        t0 = time.time()
+        chg_at = None
+        prev = None
+        best = 0.0
+        stop_nm = f"_{fkey}_stop"
+        while time.time() - t0 < TELE_MAX:
+            if getattr(self, stop_nm, False):
+                return
+            nap(random.uniform(*TELE_GAP))
+            m = self._tele_map(coord)
+            if m is None or m0 is None:
+                continue
+            d = float(abs(m - m0).mean())
+            best = max(best, d)
+            if chg_at is None and d >= TELE_CHG:
+                chg_at = time.time()
+            if chg_at is not None and prev is not None and time.time() - t0 >= TELE_MIN:
+                if float(abs(m - prev).mean()) < TELE_STILL:
+                    nap(random.uniform(*TELE_AFTER))
+                    click_log(f"{fkey} [{nm}] 좌표{j+1} 🌀 순간이동 끝 — 미니맵이 바뀌고 멈췄다 "
+                              f"({time.time() - t0:.1f}초 · 차이 {best:.0f})")
+                    return
+            prev = m
+        if m0 is None:
+            click_log(f"{fkey} [{nm}] 좌표{j+1} 🌀 미니맵을 못 찍어 {TELE_MAX:.0f}초만 기다렸다")
+        elif chg_at is None:
+            click_log(f"{fkey} [{nm}] 좌표{j+1} 🌀 {TELE_MAX:.0f}초를 기다려도 미니맵이 안 바뀌었다 "
+                      f"(차이 최고 {best:.0f} · 기준 {TELE_CHG:.0f}) — 그대로 마름모를 찾는다")
+        else:
+            click_log(f"{fkey} [{nm}] 좌표{j+1} 🌀 미니맵이 바뀌었는데 {TELE_MAX:.0f}초 안에 안 멈췄다 — 그대로 간다")
+
     def _do_click_or_wheel(self, fkey, j, coord, slot=None):
         """휠 칸수가 지정된 자리면 클릭 대신 휠을 그만큼 위로 굴린다.
         HOVER_INDICES 에 적힌 자리는 클릭하지 않고 '마우스만 올려놓는다'."""
@@ -26553,7 +26617,10 @@ class App(tk.Tk):
             # 그 자리에 '횟수'가 적혀 있으면 그만큼 **연속으로** 누른다
             # (📬 인사이드 우편함 — 2026-09-07). 간격은 매번 랜덤 (사람처럼).
             _rep = self._slot_rep(slot, j) if slot else 1
+            _tm0 = self._tele_map(coord) if TELE_CELL.get(fkey) == j else None
             click_at(*coord)
+            if TELE_CELL.get(fkey) == j:
+                self._tele_wait(fkey, j, coord, slot, _tm0)
             for _k in range(1, _rep):
                 if getattr(self, f"_{fkey}_stop", False):
                     break
