@@ -4429,6 +4429,13 @@ TELE_MIN    = 2.2                         # 그래도 누른 뒤 최소 이만�
 TELE_MAX    = 14.0                        # 끝내 안 바뀌면 이만큼 기다리고 그냥 간다
 TELE_AFTER  = (0.6, 1.1)                  # 멈춘 뒤 마름모가 그려질 틈
 TELE_GAP    = (0.22, 0.34)
+# ⏹ **7층에서 멈추면 오토만 끈다** (2026-11-30 사용자 선택 "오토만 끈다")
+#    순간이동 전부터 켜져 있던 오토가 이동 뒤에도 그대로 남아, 마름모를 못 들어간 클라가
+#    **7층에서 사냥**했다 (로컬 신고 · 메인 11·13번도 오토가 켜진 채였다).
+#    → 순간이동이 된 뒤(`_tele_ok`) 마름모(좌표5)·확인창(좌표6)에서 그 슬롯이 멈추면
+#      AUTO 빛을 보고 **켜져 있을 때만** 눌러 끈다 (다시 보고 아직 켜져 있으면 한 번 더 · 최대 2번).
+#    🚫 꺼져 있거나 못 보면 누르지 않는다 (누르면 켜진다). 7층 이외(좌표7 층 확인 실패)는 건드리지 않는다.
+STOP7_AUTO_OFF = {"dragon": (4, 5)}
 APPROACH_STEPS  = 4              # 걷고 다시 보는 횟수
 APPROACH_PXPS   = 190.0          # 491 창 기준 초당 걷는 픽셀 (11-29 실측 약 230 — 조금 덜 걷게)
 APPROACH_MIN    = 0.70           # 먼 마름모가 이 점수 밑이면 **걷지 않는다** (가짜일 수 있다)
@@ -26189,6 +26196,9 @@ class App(tk.Tk):
     def _tele_wait(self, fkey, j, coord, slot, m0):
         """🌀 순간이동 [확인] 을 누른 뒤 — 미니맵이 바뀌고 멈출 때까지 기다린다."""
         nm = self._slot_label(fkey, slot)
+        if not isinstance(getattr(self, "_tele_ok", None), dict):
+            self._tele_ok = {}
+        self._tele_ok[id(slot)] = False
         t0 = time.time()
         chg_at = None
         prev = None
@@ -26205,6 +26215,10 @@ class App(tk.Tk):
             best = max(best, d)
             if chg_at is None and d >= TELE_CHG:
                 chg_at = time.time()
+                try:
+                    self._tele_ok[id(slot)] = True
+                except Exception:
+                    pass
             if chg_at is not None and prev is not None and time.time() - t0 >= TELE_MIN:
                 if float(abs(m - prev).mean()) < TELE_STILL:
                     nap(random.uniform(*TELE_AFTER))
@@ -26221,6 +26235,57 @@ class App(tk.Tk):
             click_log(f"{fkey} [{nm}] 좌표{j+1} 🌀 미니맵이 바뀌었는데 {TELE_MAX:.0f}초 안에 안 멈췄다 — 그대로 간다")
 
     def _do_click_or_wheel(self, fkey, j, coord, slot=None):
+        """껍데기 — 몸통(`_do_click_or_wheel_body`)을 돌리고, 7층에서 멈췄으면 오토를 끈다."""
+        r = self._do_click_or_wheel_body(fkey, j, coord, slot)
+        try:
+            if (r == "이미지없음" and j in STOP7_AUTO_OFF.get(fkey, ())
+                    and (getattr(self, "_tele_ok", None) or {}).get(id(slot))):
+                self._stop7_auto_off(fkey, j, slot)
+        except Exception as e:
+            click_log(f"{fkey} 좌표{j+1} ⏹ 7층 오토 끄기 오류: {e}")
+        return r
+
+    def _stop7_auto_off(self, fkey, j, slot):
+        """⏹ 마름모를 못 들어가 7층에 남은 클라 — AUTO 가 켜져 있으면 눌러 끈다."""
+        nm = self._slot_label(fkey, slot)
+        anc = slot_anchor(slot)
+        if not anc:
+            return
+        rc = client_rect_at(*anc)
+        if not rc:
+            click_log(f"{fkey} [{nm}] ⏹ 7층에서 멈췄다 — 클라 창을 못 찾아 오토를 못 본다 (그대로 둔다)")
+            return
+        L, T, R, B = rc
+        ax = L + int(AUTO_GLOW_C[0] * (R - L) / 546.0)
+        ay = T + int(AUTO_GLOW_C[1] * (B - T) / 307.0)
+        nap(random.uniform(0.8, 1.4))
+        on, cn = self._auto_on(anc)
+        if on is None:
+            click_log(f"{fkey} [{nm}] ⏹ 7층에서 멈췄다 — 화면을 못 찍어 오토를 안 건드린다")
+            return
+        if not on:
+            click_log(f"{fkey} [{nm}] ⏹ 7층에서 멈췄다 — 오토는 **이미 꺼져 있다** (빛 {cn}) · 그대로 둔다")
+            return
+        for _t in range(2):
+            try:
+                self._focus_client_at(anc)
+            except Exception:
+                pass
+            nap(random.uniform(0.35, 0.6))
+            click_at(ax, ay)
+            nap(random.uniform(1.2, 1.8))
+            on2, cn2 = self._auto_on(anc)
+            if on2 is False:
+                click_log(f"{fkey} [{nm}] ⏹ 7층에서 멈췄다 — 켜져 있던 오토를 **껐다** ✔ "
+                          f"({ax},{ay}) · 누르기 전 빛 {cn} → {cn2}")
+                self._note(fkey, nm, f"좌표{j+1} 7층에서 멈춤 → 오토 끔")
+                return
+            if on2 is None:
+                click_log(f"{fkey} [{nm}] ⏹ 오토를 눌렀는데 화면을 못 찍어 꺼졌는지 모른다 — 더 안 누른다")
+                return
+        click_log(f"{fkey} [{nm}] ⚠ 오토를 2번 눌러도 아직 켜져 보인다 (빛 {cn2}) — 손으로 확인해주세요")
+
+    def _do_click_or_wheel_body(self, fkey, j, coord, slot=None):
         """휠 칸수가 지정된 자리면 클릭 대신 휠을 그만큼 위로 굴린다.
         HOVER_INDICES 에 적힌 자리는 클릭하지 않고 '마우스만 올려놓는다'."""
         # ⎋ **ESC 칸** — 좌표를 누르지 않고 ESC 만 보낸다 (2026-10-27 사용자 요청)
