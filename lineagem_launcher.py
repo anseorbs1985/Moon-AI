@@ -36702,6 +36702,7 @@ class App(tk.Tk):
         full_at = [None]                 # 그때까지 깐 수
         while True:
             late_n = 0                   # 🕐 늦게 뜬 창을 닫아준 횟수 (끝없이 돌지 않게)
+            _last_ok = None              # 덮이지 않은 마지막 화면 (보상 창 밝기 비교용)
             while not self._item_stop and done < INV_OPEN_MAX:
                 big = grab()
                 if big is None:
@@ -36729,11 +36730,29 @@ class App(tk.Tk):
                     if _b2 is not None:
                         big = _b2
                         _dm, _dv, _db = dimmed(big)
+                if _dm and late_n < 3:
+                    # 🎁 **아는 창**(보상·결과·수량·선택)일 수 있다 — 가방 탭은 그 아래에 그대로 보인다
+                    #    (2026-11-30 로컬 — 명예 코인 + 코인 4종 「보 상」 창에서 멈췄다 · 흰 점 42~47 · 밝기 16~19)
+                    self._inv_last_grp = None
+                    self._inv_multi = False
+                    _late = self._inv_after(anc, tag, P, _last_ok if _last_ok is not None else big,
+                                            big.shape[1] // 2, big.shape[0] // 2)
+                    late_n += 1
+                    if _late != "stop" and not self._item_stop:
+                        click_log(f"[아이템정리] {tag} 🕐 덮은 창({_late})을 닫았다 — 이어서 한다")
+                        continue
+                    if self._item_stop:
+                        return done
+                    _b3 = grab()
+                    if _b3 is not None:
+                        big = _b3
+                        _dm, _dv, _db = dimmed(big)
                 if _dm:
                     p = self._inv_shot(big, tag, "dim")
                     click_log(f"[아이템정리] 🚫 {tag} **무언가 화면을 덮었다** (밝기 {_dv:.0f} · 처음 {_db:.0f}) — "
                               f"모르는 창이라 아무것도 누르지 않고 멈춘다 · 화면 {p}")
                     return done
+                _last_ok = big
                 hits = inv_find(big, skip)
                 # 🎣 녹일 신호(+ 없는 강철각반·엘름) — 누르지 않는다. 장착(E)·강화(+) 는 신호가 아니다
                 if MELT_ON and hits:
