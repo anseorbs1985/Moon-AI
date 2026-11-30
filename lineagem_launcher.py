@@ -50145,21 +50145,19 @@ class App(tk.Tk):
                     click_log(f"[물약감시] {tag}#{si+1:02d} 🐲 **용의 계곡 던전에 있다** "
                               f"(이름칸 {float((inf or {}).get('nodun_v', 0)):.2f}) → 섬/던전을 다시 돌리지 않는다")
                 return None, "용의 계곡 던전"
-            _lr = self._p0_last_dun(si, klist)
-            if _lr:
-                _t0 = rank[0] if rank else ("-", -1.0)
-                click_log(f"[물약감시] {tag}#{si+1:02d} 🧭 **마지막으로 실행한 던전 = "
-                          f"{_lr[0]}** ({_lr[1] / 60:.0f}분 전) → 그 던전으로 다시 돌린다 "
-                          f"(화면 1등 {_t0[0]} {_t0[1]:.2f} 은 참고만)")
-                return _lr[0], "마지막으로 실행한 던전"
+            # 🏝 **섬/던전 실행기의 던전 안(또는 그 던전의 마을)에 있을 때만** 다시 돌린다
+            #    (2026-11-30 사용자: *"그 섬/던전 실행기 안에 던전에 있을때만 반복해주면 되는데
+            #     다른곳에 잇으면 반복 자체를 하면 안되자나 · 필드 사냥터에서 이런일이 생길까 무섭다"*)
+            #    → '마지막으로 실행한 던전' 기록·오늘 설정된 던전·다수결로 **짐작해서 돌리는 길을 없앴다.**
+            #      화면이 그 던전(초록 시계까지)이거나 그 던전의 마을일 때만 돌린다. 모르면 **안 돌린다.**
+            #    🚫 기록·탭·다수결만으로 돌리는 길을 되살리지 말 것 — 필드·용던·화염 던전에서 끌려간다.
             if not rank:
                 return None, "장소를 못 찍었다"
             inf = inf or {}
             top, tv = rank[0]
             v2 = rank[1][1] if len(rank) > 1 else 0.0
             ratio = (tv / v2) if v2 > 0 else 99.0
-            today = self._rerun_today(klist)
-            # ⓪ 🏘 그 던전의 마을
+            # ⓪ 🏘 그 던전의 마을 (`place_town.json`)
             _td = inf.get("town") if inf.get("intown") else None
             _tvv = float(inf.get("town_v") or -1.0)
             if _td and _td in list(klist):
@@ -50167,53 +50165,34 @@ class App(tk.Tk):
                           f"(마을 그림 {inf.get('town_n')}번 {_tvv:.2f}) → 그 던전을 돌린다")
                 return _td, "그 던전의 마을"
             _clk = bool(inf.get("clock", True))
-            if tv >= P0_PLACE_MATCH and not _clk:
-                click_log(f"[물약감시] {tag}#{si+1:02d} 🟩 점수는 높지만({top} {tv:.2f}) "
-                          f"**이름 옆에 초록 시계가 없다**(초록 {inf.get('green')}) = "
-                          f"던전 안이 아니다 (등록 안 된 마을일 수 있다) → 화면을 믿지 않는다")
+            # ① 그 던전 안이 또렷하다 (점수 · 🟩 시계)
             if tv >= P0_PLACE_MATCH and _clk:
                 if ratio >= P0_PLACE_RATIO:
                     return top, f"화면이 또렷하다 ({tv:.2f} · {ratio:.2f}배)"
+                # 배수만 모자라면 — 다른 클라·기록·오늘 던전이 **같은 던전**일 때만
                 mn, mh = self._many_now(ancs, klist, si)
-                if mn and top == mn:
-                    click_log(f"[물약감시] {tag}#{si+1:02d} 배수가 모자라지만"
-                              f"({ratio:.2f}배) **다른 클라들도 {top}**({mh}) 이라 돌린다")
-                    return top, f"다른 클라들도 {mh}"
-                if today and top == today:
-                    click_log(f"[물약감시] {tag}#{si+1:02d} 배수가 모자라지만"
-                              f"({ratio:.2f}배) **오늘 설정된 던전({top})** 이라 돌린다")
-                    return top, "오늘 설정된 던전"
+                _lr = self._p0_last_dun(si, klist)
+                today = self._rerun_today(klist)
+                for _ok, _w in ((mn, f"다른 클라들도 {mh}"),
+                                (_lr[0] if _lr else None, "마지막으로 실행한 던전"),
+                                (today, "오늘 설정된 던전")):
+                    if _ok and _ok == top:
+                        click_log(f"[물약감시] {tag}#{si+1:02d} 배수가 모자라지만({ratio:.2f}배) "
+                                  f"**{_w}** 도 {top} 이라 돌린다")
+                        return top, _w
                 click_log(f"[물약감시] {tag}#{si+1:02d} **어느 던전인지 애매하다** "
-                          f"(1등 {top} {tv:.2f} · 2등 {rank[1][0] if len(rank) > 1 else '-'} "
-                          f"{v2:.2f} = {ratio:.2f}배 < {P0_PLACE_RATIO}배"
-                          + (f" · 다른 클라 {mh}" if mh else "")
-                          + f" · 오늘 설정 {today}) → 엉뚱한 던전을 돌리느니 **안 돌린다**")
+                          f"(1등 {top} {tv:.2f} · 2등 {v2:.2f} = {ratio:.2f}배) → **안 돌린다**")
                 return None, "애매하다"
-            # ── 또렷하지 않다 ──
-            mn, mh = self._many_now(ancs, klist, si)
-            to, why = None, ""
-            # 아는 마을(표에 던전이 없는 마을)도 '어딘가에는 있다' 로 친다
-            _seen = max(tv, _tvv) if inf.get("intown") else tv
-            if _seen >= P0_PLACE_FLOOR:
-                if mn:
-                    to, why = mn, f"다른 클라들이 또렷하게 {mh}"
-                elif today:
-                    to, why = today, "오늘 설정된 던전(슬롯판 탭)"
-            elif mn:
-                to, why = mn, f"장소를 못 읽어 다른 클라 다수결({mh})"
-            if not to:
-                click_log(f"[물약감시] {tag}#{si+1:02d} 물약 0개인데 "
-                          f"**어디인지 못 읽었다** (1등 {top} {tv:.2f} "
-                          f"· 바닥 {P0_PLACE_FLOOR:.2f} · "
-                          f"오늘 설정 {today}"
-                          + (f" · 다른 클라 {mh}" if mh else "")
-                          + ") → 안 돌린다")
-                return None, "못 읽었다"
-            click_log(f"[물약감시] {tag}#{si+1:02d} 던전 안이 또렷하지 않다 "
-                      f"(1등 {top} {tv:.2f} · 시계 {'있음' if _clk else '없음'}"
-                      + (f" · 마을 {_tvv:.2f}" if inf.get("intown") else "")
-                      + f") → **{why} = {to}** 을(를) 돌린다")
-            return to, why
+            _lg = getattr(self, "_p0_out_log", None)
+            if not isinstance(_lg, dict):
+                _lg = self._p0_out_log = {}
+            if time.time() - _lg.get(si, 0) > 600:
+                _lg[si] = time.time()
+                click_log(f"[물약감시] {tag}#{si+1:02d} 🏝 **섬/던전 안이 아니다** "
+                          f"(1등 {top} {tv:.2f} · 기준 {P0_PLACE_MATCH:.2f} · 시계 {'있음' if _clk else '없음'}"
+                          + (f" · 마을 {_tvv:.2f}" if inf.get("intown") else "")
+                          + ") → 필드·다른 던전일 수 있어 **다시 돌리지 않는다**")
+            return None, "섬/던전 밖"
         except Exception as e:
             click_log(f"[물약감시] {tag}#{si+1:02d} 던전 고르기 오류: {e} → 안 돌린다")
             return None, "오류"
@@ -50416,16 +50395,10 @@ class App(tk.Tk):
                 _from = None
             if _tdun:
                 _from, _why = _tdun, "그 마을의 던전"
-            # 🧭 ⓐ **마지막으로 실행한 던전**이 맨 먼저다 (2026-11-12 사용자 지시)
-            _lr = self._p0_last_dun(si, _DKEYS)
-            if _lr:
-                _from, _why = _lr[0], f"마지막으로 실행한 던전({_lr[1] / 60:.0f}분 전)"
-            if not _from:
-                _from, _why = _many, "다른 클라 다수결"
-            if not _from:
-                # 🧭 ③ **오늘 설정된 던전**(슬롯판 탭) — 2026-11-12 사용자:
-                #    *"지금은 잊섬으로 설정되어 있으니까 잊섬만 가야지"*
-                _from, _why = self._rerun_today(_DKEYS), "오늘 설정된 던전(슬롯판 탭)"
+            # 🏝 **그 던전의 마을일 때만** 돌린다 (2026-11-30 사용자 — 짐작으로 돌리지 않는다)
+            #    기록·다수결·오늘 설정된 던전으로 고르던 길은 없앴다. 표에 없는 마을이면 안 돌린다.
+            _from = _tdun
+            _why = "그 마을의 던전"
             if not _from:
                 _note.append(f"#{si+1:02d} 마을 — 어느 던전이었는지 몰라 안 돌린다"
                              + (f" ({_how})" if _how else " (다른 클라도 애매)"))
