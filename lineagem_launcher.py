@@ -744,6 +744,16 @@ INV_QS_AUTO_BOX = (216, 256, 230, 268)   # 그 칸 오른쪽 위 — 자동 사�
 INV_QS_AUTO_MIN = 10              # 📏 파란 점 — 켬 19·22·32 / 끔 0
 INV_QS_CNT_BOX  = (208, 276, 232, 292)   # 그 칸 오른쪽 아래 — 남은 개수 숫자(노란 글씨)
 INV_QS_CNT_MIN  = 5               # 📏 노란 점 — 남아 있음 11·15 / 다 먹어 회색(숫자 없음) 0
+# 💎 다이아몬드가 빠른 칸 **첫째 또는 둘째**에 이미 살아 있으면 **아무것도 안 한다** (2026-11-30 사용자:
+#    *"이미 드래곤의다이아몬드가 아래에 그자리에 배치되어서 활성화되어 있으면 또다시 하지마 그냥 패스"*)
+#    📏 #01~#04 실측 — 살아 있는 칸 아이콘 밝기(95%) **255** · 다 먹어 흐린 칸 **174~181** ·
+#       다이아몬드 그림 점수 살아 있음 0.83~0.88 / 흐림 0.69~0.75 / 다른 아이템 ≤0.72.
+#    #04 는 둘째 칸에만 살아 있었다 → 첫째만 보면 또 올렸다. 숫자 점으로만 보면 '1,979' 가 9점·
+#    짧은 숫자는 4점(11-30 21:08 #01 — '비었다' 로 보고 또 올렸다).
+INV_QS_GEM_SLOTS = (1, 2)
+INV_QS_LIVE_BR   = 220            # 아이콘 밝기(95%) — 살아 있음 255 / 흐림 ≤181
+INV_QS_GEM_MIN   = 0.78           # 다이아몬드 그림 점수
+INV_QS_GEM_GRP   = ("gem_pink2", "gem_pink", "gem_silver")
 #   🚨 자동 표시는 **다 먹은 뒤에도 남는다** (#04·#08·#12 실측 — 회색 다이아몬드 + 파란 표시 + 숫자 없음).
 #      그래서 '자동이 켜져 있나' 가 아니라 **'숫자가 남아 있나'** 로 다 먹었는지 본다.
 INV_SEL_RING    = 45              # 📏 고른 가방 칸 테두리 밝기 — 고름 65.5 / 평소 22~27
@@ -6578,6 +6588,31 @@ def inv_qs_auto(big, slot=1):
         return int(((c[:, :, 0] - c[:, :, 2] > 60) & (c[:, :, 0] > 150)).sum())
     except Exception:
         return -1
+
+
+def inv_qs_gem_live(big, slot=1):
+    """💎 빠른 칸 n번째에 **살아 있는 다이아몬드**가 있나 → (True/False/None, 그림 점수, 아이콘 밝기)."""
+    import cv2
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        dx = INV_QS_STEP * (slot - 1)
+        ix0, iy0, ix1, iy1 = 199 + dx, 260, 223 + dx, 278
+        ic = big[int(iy0 * ky):int(iy1 * ky), int(ix0 * kx):int(ix1 * kx)].astype(int)
+        br = float(np.percentile(ic.max(2), 95))
+        ax0, ay0, ax1, ay1 = 190 + dx, 252, 234 + dx, 296
+        a = big[int(ay0 * ky):int(ay1 * ky), int(ax0 * kx):int(ax1 * kx)]
+        best = -1.0
+        for g, t in inv_items():
+            if g not in INV_QS_GEM_GRP:
+                continue
+            t = _inv_fit(t, kx, ky)
+            if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+                continue
+            best = max(best, float(cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED).max()))
+        return (br >= INV_QS_LIVE_BR and best >= INV_QS_GEM_MIN), best, br
+    except Exception:
+        return None, -1.0, -1.0
 
 
 def inv_qs_count(big, slot=1):
@@ -36615,7 +36650,16 @@ class App(tk.Tk):
         if INV_QS_ON and fams:
             _qa = inv_qs_auto(big)
             _qc = inv_qs_count(big)
-            if _qc >= INV_QS_CNT_MIN and _qa >= INV_QS_AUTO_MIN:
+            _live = []
+            for _gs in INV_QS_GEM_SLOTS:
+                _lv, _lg, _lb = inv_qs_gem_live(big, _gs)
+                if _lv:
+                    _live.append(f"{_gs}번째(그림 {_lg:.2f} · 밝기 {_lb:.0f})")
+            if _live and not (_qc >= INV_QS_CNT_MIN and _qa < INV_QS_AUTO_MIN):
+                qs_busy = True
+                click_log(f"[아이템정리] {tag} 💎 아래 빠른 칸에 다이아몬드가 **이미 살아 있다** "
+                          f"({', '.join(_live)}) — 다이아몬드는 건드리지 않고 넘어간다")
+            elif _qc >= INV_QS_CNT_MIN and _qa >= INV_QS_AUTO_MIN:
                 qs_busy = True
                 click_log(f"[아이템정리] {tag} 🧺 아래 빠른 칸이 아직 **자동으로 먹는 중** (남은 숫자 {_qc} · "
                           f"자동 {_qa}) — 물병·다이아몬드는 건드리지 않는다")
