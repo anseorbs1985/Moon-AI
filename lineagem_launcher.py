@@ -646,6 +646,10 @@ INV_INFO_X      = (523, 48)              # 정보 창 ✕
 #    → 단추가 사라진 마지막 화면 → ✕. 📏 24장 약 14초 (하나씩이면 1분 넘게)
 #    🚫 빨간 [자동 사용 중지] 는 누르지 않는다 (누르면 멈춘다) · [자동 사용] 은 한 번씩만 누른다
 #    (두 번 누르면 켜졌다 바로 꺼진다). 화면이 몇 초 그대로일 때만 다시 누른다.
+INV_QTY_FULL_N   = 2                     # 수량 창 [모두 확인] 을 이만큼 눌러도 안 닫히면 가방이 꽉 찬 것
+INV_FULL_SKIP    = ("box_", "chest_", "gift_", "honor_", "jewel_", "choice_", "coin_choice")  # 꽉 차면 미룰 상자
+INV_FULL_UP      = (18, 24)              # 미룬 상자를 다시 볼 때 끝에서 올라가는 휠 칸 수
+INV_QTY_CANCEL_DX = -74                  # [취소] = [모두 확인] 가운데에서 왼쪽으로 (📏 #12 확인 304 · 취소 213~251)
 INV_AUTO_ON      = True
 INV_AUTO_BTN_BOX = (400, 258, 506, 296)  # 결과 창 오른쪽 아래 단추 (모두 확인 · 재사용 · 자동 사용 · 중지)
 INV_AUTO_BTN     = (452, 275)            # 그 단추 가운데
@@ -36689,6 +36693,8 @@ class App(tk.Tk):
         #    들어올 수 있다. 한 번만 보면 못 보고 끝난다 → 끝에서 몇 줄 올라가 아래쪽을 한 번 더.
         _repass = 0
         got_new = [False]
+        full_skip = set()                # 🎒 가방이 꽉 차서 미룬 상자 종류
+        full_at = [None]                 # 그때까지 깐 수
         while True:
             late_n = 0                   # 🕐 늦게 뜬 창을 닫아준 횟수 (끝없이 돌지 않게)
             while not self._item_stop and done < INV_OPEN_MAX:
@@ -36865,6 +36871,16 @@ class App(tk.Tk):
                     r = self._inv_after(anc, tag, P, before, cx, cy)
                     if r == "stop":
                         return done
+                    if r == "full":
+                        # 🎒 가방이 꽉 찼다 — **상자는 안 까고 카드부터** (2026-11-30 사용자: *"만약 이상태면 상자를
+                        #    안까고 일단 카드부터 까줘"*). 카드를 다 써서 자리가 나면 끝에서 상자를 한 번 더 본다.
+                        _fs = [x for x in (inv_meta().get("groups") or {}) if x.startswith(INV_FULL_SKIP)]
+                        skip.update(_fs)
+                        full_skip.update(_fs)
+                        full_at[0] = done
+                        stick = None
+                        nap(random.uniform(*INV_GAP))
+                        continue
                     if r == "skip":
                         skip.add(g)
                         stick = None
@@ -36945,6 +36961,19 @@ class App(tk.Tk):
                     click_log(f"[아이템정리] {tag} 휠을 굴려도 안 움직인다 — 맨 " + ("아래" if sdir < 0 else "위")
                               + f" (휠 {downs}번 · {1 + INV_STALL_TRY}번 굴려봤다)")
                     break
+            _full_retry = bool(full_skip and full_at[0] is not None and done > full_at[0])
+            if _full_retry and not self._item_stop and done < INV_OPEN_MAX:
+                # 🎒 카드를 깠다 → 자리가 났을 수 있다 → 미뤘던 상자를 한 번 더 (위로 넉넉히 올라가 다시 내려온다)
+                skip.difference_update(full_skip)
+                click_log(f"[아이템정리] {tag} 🎒 미뤘던 상자 {sorted(full_skip)} 를 **한 번 더** 본다 "
+                          f"(그 뒤 {done - full_at[0]}번 깠다 — 자리가 났을 수 있다)")
+                full_skip = set()
+                full_at[0] = None
+                got_new[0] = True
+                _repass = min(_repass, INV_REPASS - 1)
+                _full_up = True
+            else:
+                _full_up = False
             if (_repass < INV_REPASS and got_new[0] and not self._item_stop
                     and done < INV_OPEN_MAX):
                 _repass += 1
@@ -36957,7 +36986,7 @@ class App(tk.Tk):
                 #    아래쪽에 잇어 위로 올리지말고"*). 나온 물건이 그려질 틈을 주고 몇 줄만 올라갔다 다시 내려간다.
                 nap(random.uniform(*INV_REPASS_WAIT))
                 _tc, _cl = time.time(), 0
-                _up = random.randint(*INV_REPASS_UP)
+                _up = random.randint(*(INV_FULL_UP if _full_up else INV_REPASS_UP))
                 while _cl < _up and not self._item_stop:
                     if not self._inv_hand_wait(tag):
                         break
@@ -38165,6 +38194,7 @@ class App(tk.Tk):
         import numpy as np
         self._inv_choice_n = 0
         kind = None
+        qty_n = 0
         try:
             m0 = float(before.mean())
         except Exception:
@@ -38302,6 +38332,19 @@ class App(tk.Tk):
             if seen == "qty":
                 kind = kind or "qty"
                 x, y, v = inv_ok_find(b)
+                if x is not None and qty_n >= INV_QTY_FULL_N:
+                    # 🎒 [모두 확인] 을 눌렀는데 수량 창이 안 닫힌다 = **가방이 꽉 찼다** ('인벤토리 슬롯이 없습니다')
+                    #    (2026-11-30 23:17 #12 — 트로피 상자 35개 · 그 창을 '모르는 창' 으로 보고 멈췄다)
+                    #    → [취소] 하고 그 상자는 이 클라에서 건너뛴다 (다른 것은 계속 깐다)
+                    p = self._inv_shot(b, tag, "full")
+                    if not self._inv_hand_wait(tag):
+                        return "stop"
+                    L, T = P((0, 0))
+                    click_at(L + x + INV_QTY_CANCEL_DX, T + y)
+                    nap(random.uniform(*INV_SHUT_NAP))
+                    click_log(f"[아이템정리] {tag} 🎒 [모두 확인] 을 {qty_n}번 눌러도 수량 창이 안 닫힌다 — "
+                              f"**가방이 꽉 찬 것** 같다 → [취소] 하고 상자는 미루고 **카드부터** 깐다 · 화면 {p}")
+                    return "full"
                 if x is None:
                     p = self._inv_shot(b, tag, "noqok")
                     click_log(f"[아이템정리] 🚫 {tag} 수량 창인데 [모두 확인] 을 못 찾았다 ({v:.2f}) — "
@@ -38312,7 +38355,8 @@ class App(tk.Tk):
                     return "stop"
                 L, T = P((0, 0))
                 click_at(L + x, T + y)
-                nap(random.uniform(0.45, 0.70))
+                qty_n += 1
+                nap(random.uniform(0.45, 0.70) if qty_n == 1 else random.uniform(1.0, 1.5))
                 continue
             if seen == "inv":
                 _bs = getattr(self, "_inv_base", -1)
