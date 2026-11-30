@@ -300,6 +300,12 @@ class _MSLLHOOKSTRUCT(ctypes.Structure):
 def _watch_thread():
     u = ctypes.windll.user32
     k = ctypes.windll.kernel32
+    try:
+        # 🐢 훅 스레드는 늦으면 마우스 전체가 늦는다 — 윈도가 먼저 돌리게 한다 (2026-12-01)
+        k.SetThreadPriority(k.GetCurrentThread(), 2)      # THREAD_PRIORITY_HIGHEST
+        k.GetTickCount.restype = ctypes.c_ulong
+    except Exception:
+        pass
     # 64비트에서 포인터가 잘리지 않게 형을 정확히 지정한다 (안 하면 훅 등록 실패)
     HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int,
                                   ctypes.c_size_t, ctypes.POINTER(_MSLLHOOKSTRUCT))
@@ -315,6 +321,15 @@ def _watch_thread():
             if code >= 0:
                 fl = lparam.contents.flags
                 ours = (int(lparam.contents.dwExtraInfo) == _OURS)
+                # 🐢 입력 지연 재기 (2026-12-01) — 그 입력이 생긴 시각과 지금의 차이.
+                #    이 훅이 늦게 돌면 **마우스 전체가 그만큼 늦는다** (윈도가 기다린다).
+                #    80ms 넘는 것만 적어둔다 → 런처가 기록에 남긴다 (`lag_take`).
+                if not ours:
+                    _d = (k.GetTickCount() - int(lparam.contents.time)) & 0xFFFFFFFF
+                    if 80 <= _d < 60000:
+                        _lg = _WATCH.setdefault("lag", [])
+                        if len(_lg) < 200:
+                            _lg.append((time.time(), _d, int(wparam)))
                 # 🏷 아이템 등록 — '사람이 누른 클릭' 은 **우리 표식이 없는 것**으로 본다.
                 # injected 로 거르면 원격 데스크톱에서는 사용자의 클릭까지 사라진다
                 # (2026-09-16 실측). 자동 클릭이 자기를 다시 부르는 것은 표식으로 막힌다.
@@ -382,12 +397,30 @@ def _watch_thread():
         u.DispatchMessageW(ctypes.byref(msg))
 
 
+def lag_take():
+    """🐢 80ms 넘게 늦게 처리된 사람 입력 [(시각, 지연ms, 종류)] 을 꺼내고 비운다."""
+    try:
+        lg = _WATCH.get("lag") or []
+        _WATCH["lag"] = []
+        return lg
+    except Exception:
+        return []
+
+
 def start_input_watch():
     """감시 시작 (여러 번 불러도 한 번만 켜진다). 실패하면 False."""
     if _WATCH["on"]:
         return True
     try:
         import threading
+        import sys as _sys
+        # 🐢 파이썬은 기본 5ms 마다 스레드를 바꾼다 — 다른 스레드가 일하는 동안
+        #    훅이 그만큼 기다려 마우스가 버벅인다. 1ms 로 줄인다 (2026-12-01)
+        try:
+            if _sys.getswitchinterval() > 0.001:
+                _sys.setswitchinterval(0.001)
+        except Exception:
+            pass
         _WATCH["on"] = True
         _WATCH["ts"] = 0.0
         threading.Thread(target=_watch_thread, daemon=True).start()

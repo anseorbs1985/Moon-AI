@@ -48591,6 +48591,25 @@ class App(tk.Tk):
                     pass
             on.clear()
 
+    def _lag_tick(self):
+        """🐢 마우스 입력이 늦게 처리된 것이 있으면 기록에 남긴다 (2026-12-01 —
+        '클릭·마우스 움직임 버퍼링' 진단용 · 1분에 한 줄)."""
+        import precise_click as _pcl
+        lg = _pcl.lag_take()
+        if lg:
+            self._lag_buf = (getattr(self, '_lag_buf', None) or []) + lg
+        buf = getattr(self, '_lag_buf', None) or []
+        if not buf or time.time() - getattr(self, '_lag_log_at', 0) < 60:
+            return
+        self._lag_log_at = time.time()
+        self._lag_buf = []
+        ds = sorted(d for _t, d, _w in buf)
+        nclk = sum(1 for _t, _d, w in buf if w in (0x0201, 0x0204))
+        click_log(f"[입력지연] 🐢 마우스 입력이 늦게 처리됐다 — {len(ds)}번 (클릭 {nclk}) · "
+                  f"중간 {ds[len(ds)//2]}ms · 최대 {ds[-1]}ms · 그때 작업: "
+                  f"{getattr(self, '_busy_task', None) or '없음'} · 섬실행기 "
+                  f"{'돎' if self._island_running() else '안 돎'}")
+
     def _queue_tick(self):
         """1.5초마다 확인 — 스케줄(과거섬 등 자동 예약)만 한가해질 때 이어서 실행한다.
         사용자가 누른 실행은 대기열에 쌓지 않으므로 여기서 처리할 것이 없다.
@@ -48602,6 +48621,10 @@ class App(tk.Tk):
             pass
         try:
             self._runbtn_check()
+        except Exception:
+            pass
+        try:
+            self._lag_tick()
         except Exception:
             pass
         try:
