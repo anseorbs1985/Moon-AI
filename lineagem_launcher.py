@@ -622,6 +622,19 @@ RUNE_HOLD_7   = "000000000000000000000000000000000111000000010000000000000000001
 RUNE_HOLD_2   = "000000000000000000000000000000000110000000010001010000000000001000000000000100000000010001000000000000000000000000000000000000"
 RUNE_STEP     = (0.40, 0.65)
 INV_CHOICE_N    = 3                   # 한 번 열 때 이 창을 몇 번까지 처리하나 (끝없이 돌지 않게)
+# 🃏 **합성 카드**(변신·마법인형·성물) — 2026-11-30 사용자 #01 녹화
+#    두 번 누르면 카드 네 장(희귀·영웅·전설·신화 도전)이 뜨고 **다음 단계 카드에 불이 들어와 있다.**
+#    사용자는 늘 **불이 들어온 카드**를 눌렀다 (희귀 카드 → 영웅 · 영웅 카드 → 전설) → 「합성 결과」 → ✕
+#    → 가방이 닫히므로 다시 연다. 🚫 [모두 열기] 는 누르지 않는다 (나온 카드는 가방에서 평소대로 깐다).
+INV_SYN_SEL_BOX = (100, 180, 450, 235)   # 「% 확률 보기」 단추 줄 — 📏 그 창 0.96 · 다른 화면 441장 ≤0.55
+INV_SYN_RES_BOX = (180, 5, 370, 70)      # 「합성 결과」 의 '합성' 글자 — 📏 1.00 · 「뽑기 결과」 등 ≤0.57
+INV_SYN_CX      = (137, 228, 320, 411)   # 카드 네 장 가운데 x (546 기준)
+INV_SYN_CY      = 155
+INV_SYN_HALF    = (34, 43)               # 카드 반 폭·반 높이
+INV_SYN_GLOW    = 30.0                   # 불 들어온 카드 테두리 빛 — 📏 60~127 · 다른 카드 ≤7
+INV_SYN_RATIO   = 4.0                    # 그 빛이 둘째보다 이만큼은 커야 고른다
+INV_SYN_WAIT    = 8.0                    # 카드를 누른 뒤 「합성 결과」 를 기다리는 시간
+INV_SYN_CLOSE   = (526, 19)              # 두 창 모두 오른쪽 위 ✕
 # 🪙 명예 코인 Choice 상자 — **늘 명예 코인 상자만** 고른다 (2026-11-26 사용자 #04 녹화:
 #    *"명예코인을 선택해서 까면 되는데"* · *"항상 명예코인으로만 바꿔야해 다른걸로 바꾸면안된다"* ·
 #    *"저 네개 위치가 바뀔때가 잇을수도잇잖아 색상을 잘 봐야해"*)
@@ -6073,6 +6086,29 @@ def inv_win_score(big, name, box):
         except Exception:
             continue
     return best
+
+
+def inv_syn_glow(big):
+    """🃏 합성 고르는 창의 카드 네 장 테두리 빛 → [빛, 빛, 빛, 빛] (못 재면 None)."""
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        hw, hh = INV_SYN_HALF
+        out = []
+        for c in INV_SYN_CX:
+            x0, x1 = int((c - hw - 7) * kx), int((c + hw + 7) * kx)
+            y0, y1 = int((INV_SYN_CY - hh - 7) * ky), int((INV_SYN_CY + hh + 7) * ky)
+            o = big[y0:y1, x0:x1].astype(int)
+            if o.size == 0:
+                return None
+            e = max(2, int(round(6 * kx)))
+            m = np.ones(o.shape[:2], bool)
+            m[e:-e, e:-e] = False
+            p = o[m]
+            out.append(float(((p.max(1) - p.min(1)) * p.max(1) / 255.0).mean()))
+        return out
+    except Exception:
+        return None
 
 
 def rune_plan(n):
@@ -36671,7 +36707,7 @@ class App(tk.Tk):
                         if g in INV_PATIENT:
                             fails[g] = 0              # 🧪 먹어졌으면 '연달아 안 먹어짐' 을 다시 센다
                         stick = (g, cx, cy)
-                        if r in ("reward", "choice", "qty"):
+                        if r in ("reward", "choice", "qty", "synth"):
                             got_new[0] = True
                         click_log(f"[아이템정리] {tag} ✅ {g} 깠다 ({r} · 일치도 {v:.2f} · 색차 {col:.1f})")
                         self.status.set(f"🎴 {tag} {done}번째 — {g}")
@@ -37579,6 +37615,73 @@ class App(tk.Tk):
         b = grab_window(anc)
         return inv_qs_auto(b) if b is not None else -1
 
+    def _inv_synth(self, anc, tag, P, b):
+        """🃏 합성 고르는 창 → **불이 들어온 카드** → 「합성 결과」 ✕ → 가방 다시 열기 → 'synth'.
+        고를 카드를 못 가리면 누르지 않고 창만 닫는다 ('skip')."""
+        def tab_open(bb):
+            return inv_win_score(bb, "inv_open", INV_TAB_BOX) >= INV_WIN_MATCH
+
+        def sel_seen(bb):
+            return bb is not None and inv_win_score(bb, "invsyn_sel", INV_SYN_SEL_BOX) >= INV_WIN_MATCH
+
+        def close_and_reopen(why):
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            click_at(*P(INV_SYN_CLOSE))
+            nap(random.uniform(*INV_SHUT_NAP))
+            if not self._invx_reopen(anc, tag, P, tab_open):
+                return "stop"
+            return why
+
+        nap(random.uniform(*INV_SEE_NAP))
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        _b2 = grab_window(anc)
+        if sel_seen(_b2):
+            b = _b2
+        gl = inv_syn_glow(b)
+        if not gl:
+            p = self._inv_shot(b, tag, "synglow")
+            click_log(f"[아이템정리] 🚫 {tag} 🃏 합성 창인데 카드 빛을 못 쟀다 — 고르지 않고 닫는다 · 화면 {p}")
+            return close_and_reopen("skip")
+        order = sorted(range(4), key=lambda i: -gl[i])
+        i0, i1 = order[0], order[1]
+        if gl[i0] < INV_SYN_GLOW or gl[i0] < INV_SYN_RATIO * max(gl[i1], 1.0):
+            p = self._inv_shot(b, tag, "synpick")
+            click_log(f"[아이템정리] 🚫 {tag} 🃏 합성 창에서 **불 들어온 카드를 못 가렸다** "
+                      f"(빛 {[round(v) for v in gl]} · 기준 {INV_SYN_GLOW:.0f}) — 고르지 않고 닫는다 · 화면 {p}")
+            return close_and_reopen("skip")
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        click_at(*P((INV_SYN_CX[i0], INV_SYN_CY)))
+        names = ("희귀", "영웅", "전설", "신화")
+        t0 = time.time()
+        seen = False
+        bb = None
+        while time.time() - t0 < INV_SYN_WAIT:
+            if self._item_stop:
+                return "stop"
+            nap(INV_POLL)
+            bb = grab_window(anc)
+            if bb is None:
+                continue
+            if inv_win_score(bb, "invsyn_res", INV_SYN_RES_BOX) >= INV_WIN_MATCH:
+                seen = True
+                break
+        if not seen:
+            p = self._inv_shot(bb if bb is not None else b, tag, "synres")
+            if sel_seen(bb):
+                click_log(f"[아이템정리] 🚫 {tag} 🃏 '{names[i0]}' 카드를 눌렀는데 「합성 결과」 가 안 떴다 "
+                          f"— 창을 닫는다 · 화면 {p}")
+                return close_and_reopen("skip")
+            click_log(f"[아이템정리] 🚫 {tag} 🃏 '{names[i0]}' 카드를 누른 뒤 **모르는 화면** — "
+                      f"아무것도 더 누르지 않고 멈춘다 · 화면 {p}")
+            return "stop"
+        click_log(f"[아이템정리] {tag} 🃏 합성 — **{names[i0]}** 카드에 불이 들어와 있어 그것을 눌렀다 "
+                  f"(빛 {[round(v) for v in gl]}) → 「합성 결과」 를 닫는다")
+        nap(random.uniform(*INV_SEE_NAP))
+        return close_and_reopen("synth")
+
     def _inv_coin_pick(self, anc, tag, P, b):
         """🪙 명예 코인 Choice 창이면 **초록 테두리 칸**을 누르고 이름표까지 본다.
         → None(카드 Choice — 평소 길) · 'ok' · 'cancel'(취소하고 나왔다) · 'stop'."""
@@ -37725,6 +37828,9 @@ class App(tk.Tk):
                 if inv_win_score(b, "inv_result", INV_RES_BOX) >= INV_WIN_MATCH:
                     seen = "result"
                     break
+                if inv_win_score(b, "invsyn_sel", INV_SYN_SEL_BOX) >= INV_WIN_MATCH:
+                    seen = "synth"
+                    break
                 if inv_win_score(b, "inv_choice", INV_CHOICE_BOX) >= INV_WIN_MATCH:
                     seen = "choice"
                     break
@@ -37741,6 +37847,8 @@ class App(tk.Tk):
                     seen = "inv"
                     if _round > 0 or time.time() - t0 > 1.6:
                         break
+            if seen == "synth":
+                return self._inv_synth(anc, tag, P, b)
             if seen == "result":
                 kind = kind or "result"
                 nap(random.uniform(*INV_SEE_NAP))
