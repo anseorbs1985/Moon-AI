@@ -1207,7 +1207,11 @@ def log(m):
 
 
 def sh(args, cwd=None):
-    return subprocess.run(args, cwd=cwd, capture_output=True, text=True,
+    # 🔑 깃허브 로그인 창을 띄우지 않는다 (2026-12-01) — 묻지 않고 실패하게
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    if args and args[0] == "git":
+        args = ["git", "-c", "credential.interactive=never"] + list(args[1:])
+    return subprocess.run(args, cwd=cwd, capture_output=True, text=True, env=env,
                           creationflags=0x08000000)  # CREATE_NO_WINDOW
 
 

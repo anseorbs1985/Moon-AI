@@ -8570,14 +8570,18 @@ def share_diag(fkey, lines, shots=()):
                 rel.append("diag/" + os.path.basename(dst))
             except Exception:
                 pass
-        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+        # 🔑 깃허브 로그인 창을 **절대 띄우지 않는다** (2026-12-01 사용자: *"깃허브를 켜질않나"*)
+        #    자격증명이 없는 로컬에서 push 하면 Git Credential Manager 가 로그인 창을 띄웠다.
+        #    → 묻지 않고 그냥 실패하게 한다 (진단 올리기는 조용히 건너뛴다).
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never",
+                   GIT_ASKPASS="echo", SSH_ASKPASS="echo")
         def g(*args, t=60):
             # 🖥 **창을 띄우지 않는다** (2026-11-08 사용자: *"왜 깃허브 검은 화면이
             #    뜨는 거야?"*). 런처는 `pythonw`(콘솔 없음)라, `creationflags` 가
             #    없으면 윈도가 git 마다 **콘솔 창을 새로 띄운다** — 한 번 올릴 때
             #    add·diff·commit·fetch·rebase·push **여섯 번**이다.
             # 🚫 이 값을 빼지 말 것. 이 저장소의 다른 subprocess 도 전부 이걸 쓴다.
-            return _sp.run(["git"] + list(args), cwd=repo, capture_output=True,
+            return _sp.run(["git", "-c", "credential.interactive=never"] + list(args), cwd=repo, capture_output=True,
                            text=True, encoding="utf-8", errors="replace",
                            timeout=t, env=env,
                            creationflags=0x08000000)   # CREATE_NO_WINDOW
@@ -11513,8 +11517,9 @@ class App(tk.Tk):
                     return
                 import subprocess
                 NOW = 0x08000000  # CREATE_NO_WINDOW
-                subprocess.run(["git", "fetch", "origin"], cwd=repo, capture_output=True,
-                               text=True, creationflags=NOW, timeout=60)
+                subprocess.run(["git", "-c", "credential.interactive=never", "fetch", "origin"],
+                               cwd=repo, capture_output=True, text=True, creationflags=NOW, timeout=60,
+                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
                 a = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True,
                                    text=True, creationflags=NOW).stdout.strip()
                 b = subprocess.run(["git", "rev-parse", "origin/main"], cwd=repo, capture_output=True,
