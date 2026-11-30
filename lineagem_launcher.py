@@ -50027,6 +50027,14 @@ class App(tk.Tk):
         except Exception:
             return None
 
+    # 🐲 **용의 계곡 던전에 있으면 물약이 떨어져도 섬/던전을 다시 돌리지 않는다** (2026-11-30 로컬 신고)
+    #    *"용던고고 해서 6층 사냥중인데 왜 계속 월드 사냥터를 갈려고 반복하는지"*
+    #    → 오늘 에카 등을 돌린 기록(6시간)이 남아 있으면 물약 숫자·문구만으로 그 던전을 다시 돌렸다.
+    #      용의 계곡은 섬/던전이 아니다. 이름칸 그림 `place__용던_N.png`(「용의 계곡 던전」 — 층 글자 뺌).
+    #    📏 16클라 — 용의 계곡 5·6층 1.00 · 화염 던전 0.69 · 다른 장소 128장 최고 0.65 → 기준 0.88.
+    P0_NODUN_KEY = "_용던"
+    P0_NODUN_MATCH = 0.88
+
     def _p0_look(self, anc, klist):
         """🧭 그 클라의 이름칸을 **한 번 찍어** 던전·마을·시계를 같이 본다 → (rank, inf).
 
@@ -50039,12 +50047,16 @@ class App(tk.Tk):
         import lineagem_island as _isl
         inf = {}
         try:
-            sv = _isl.place_scores(list(klist) + [_isl.TOWN_KEY], anc, inf) or {}
+            sv = _isl.place_scores(list(klist) + [_isl.TOWN_KEY, self.P0_NODUN_KEY],
+                                   anc, inf) or {}
         except Exception:
             sv = {}
         if not sv:
             return [], inf
         tvv = float(sv.pop(_isl.TOWN_KEY, -1.0))
+        _ndv = float(sv.pop(self.P0_NODUN_KEY, -1.0))
+        inf["nodun_v"] = _ndv
+        inf["nodun"] = bool(_ndv >= self.P0_NODUN_MATCH)
         rank = sorted(sv.items(), key=lambda kv: -kv[1])
         top, tv = rank[0] if rank else (None, -1.0)
         v2 = rank[1][1] if len(rank) > 1 else 0.0
@@ -50123,6 +50135,16 @@ class App(tk.Tk):
             #    사용자: *"잊혀진섬을 실행했으면 그냥 잊섬으로 가고 오만의탑으로 했으면
             #    오만의탑으로 … 그냥 내가 실행했던 던전으로만 다시 실행해주면 되는데"*).
             #    🚫 이 줄을 아래 화면 판정보다 뒤로 보내지 말 것.
+            # 🐲 단 **용의 계곡 던전에 있으면** 기록이 있어도 돌리지 않는다 (2026-11-30)
+            if (inf or {}).get("nodun"):
+                _lg = getattr(self, "_p0_nodun_log", None)
+                if not isinstance(_lg, dict):
+                    _lg = self._p0_nodun_log = {}
+                if time.time() - _lg.get(si, 0) > 600:
+                    _lg[si] = time.time()
+                    click_log(f"[물약감시] {tag}#{si+1:02d} 🐲 **용의 계곡 던전에 있다** "
+                              f"(이름칸 {float((inf or {}).get('nodun_v', 0)):.2f}) → 섬/던전을 다시 돌리지 않는다")
+                return None, "용의 계곡 던전"
             _lr = self._p0_last_dun(si, klist)
             if _lr:
                 _t0 = rank[0] if rank else ("-", -1.0)
