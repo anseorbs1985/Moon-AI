@@ -658,6 +658,8 @@ INV_AUTO_MOVE    = 1.5                   # 📏 멈춘 화면 0.0~0.3 · 카드�
 INV_AUTO_STALL   = (2.6, 3.8)            # 단추가 그대로인데 화면이 이만큼 안 움직이면 다시 누른다
 INV_AUTO_OK_WAIT = (0.7, 1.4)            # [모두 확인] 은 뜨고 이만큼 본 뒤 누른다
 INV_AUTO_END     = 4.0                   # [자동 사용] 을 누른 뒤 단추가 이만큼 안 보이면 끝 (✕)
+INV_AUTO_DONE    = 1.2                   # 돌고 난 뒤 [자동 사용] 이 이만큼 보이면 다 돈 것
+INV_AUTO_RETRY   = 3                     # 한 번도 안 돌았으면 [자동 사용] 은 이만큼까지만 누른다
 INV_AUTO_END_PRE = 10.0                  # 누르기 전 — 카드가 뒤집히는 동안 단추가 잠깐 없다
 INV_AUTO_MAX     = 180.0                 # 한 묶음 최대
 INV_AUTO_POLL    = (0.28, 0.45)
@@ -37892,6 +37894,7 @@ class App(tk.Tk):
         presses = 0
         chk_n = 0
         seen = set()
+        ran = False                                       # 누른 뒤 빨간 [자동 사용 중지] 를 봤나
         stall = random.uniform(*INV_AUTO_STALL)
         ok_wait = random.uniform(*INV_AUTO_OK_WAIT)
 
@@ -37944,7 +37947,16 @@ class App(tk.Tk):
             none_since = None
             seen.add(lab)
             if lab == "stop":
+                if presses:
+                    ran = True
                 continue                                   # 🚫 돌고 있다 — 누르지 않는다
+            if ran and lab in ("auto", "reuse"):
+                # ✅ 다 돌았다 — 다 쓰면 단추가 [자동 사용] 으로 돌아오고 '잔여 소지 수량: 0개' 가 뜬다
+                #    (2026-11-30 23:11 #06 — 이걸 '안 먹었다' 로 보고 계속 다시 눌렀다) · 🚫 다시 누르지 않는다
+                if since >= INV_AUTO_DONE:
+                    why = "다 돌았다 (단추가 [자동 사용] 으로 돌아왔다)"
+                    break
+                continue
             if lab == "ok":
                 if since >= ok_wait and after >= ok_wait:
                     if not press(INV_AUTO_BTN, True):
@@ -37962,6 +37974,9 @@ class App(tk.Tk):
                     last_click = time.time()
                 continue
             if lab in ("auto", "reuse"):
+                if presses >= INV_AUTO_RETRY and not ran:
+                    why = f"[자동 사용] 을 {presses}번 눌러도 안 돈다"
+                    break
                 if (presses == 0 and since >= 0.5 and after >= 0.6) or (presses and after >= stall):
                     if not press(INV_AUTO_BTN, False):      # [자동 사용] 은 한 번만 (두 번이면 바로 꺼진다)
                         return "stop"
