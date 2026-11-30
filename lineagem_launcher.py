@@ -635,6 +635,10 @@ INV_SYN_GLOW    = 30.0                   # 불 들어온 카드 테두리 빛 �
 INV_SYN_RATIO   = 4.0                    # 그 빛이 둘째보다 이만큼은 커야 고른다
 INV_SYN_WAIT    = 8.0                    # 카드를 누른 뒤 「합성 결과」 를 기다리는 시간
 INV_SYN_CLOSE   = (526, 19)              # 두 창 모두 오른쪽 위 ✕
+# ℹ 두 번 누르는 사이에 **아이템 정보 창**이 뜰 때가 있다 (2026-11-30 #01 — 상급 마법인형 뽑기팩을
+#    14번 잘 깐 뒤 한 번 정보 창이 떠 '모르는 창' 으로 멈췄다). 가방 자리에 뜬다 → ✕ 로 닫고 가방을 다시 연다.
+INV_INFO_BOX    = (370, 60, 430, 140)    # 「클래스·등급·재질·무게」 글자 — 📏 그 창 1.00 · 다른 화면 481장 ≤0.40
+INV_INFO_X      = (523, 48)              # 정보 창 ✕
 # 🪙 명예 코인 Choice 상자 — **늘 명예 코인 상자만** 고른다 (2026-11-26 사용자 #04 녹화:
 #    *"명예코인을 선택해서 까면 되는데"* · *"항상 명예코인으로만 바꿔야해 다른걸로 바꾸면안된다"* ·
 #    *"저 네개 위치가 바뀔때가 잇을수도잇잖아 색상을 잘 봐야해"*)
@@ -37831,6 +37835,9 @@ class App(tk.Tk):
                 if inv_win_score(b, "invsyn_sel", INV_SYN_SEL_BOX) >= INV_WIN_MATCH:
                     seen = "synth"
                     break
+                if inv_win_score(b, "inv_info", INV_INFO_BOX) >= INV_WIN_MATCH:
+                    seen = "info"
+                    break
                 if inv_win_score(b, "inv_choice", INV_CHOICE_BOX) >= INV_WIN_MATCH:
                     seen = "choice"
                     break
@@ -37849,6 +37856,18 @@ class App(tk.Tk):
                         break
             if seen == "synth":
                 return self._inv_synth(anc, tag, P, b)
+            if seen == "info":
+                # ℹ 아이템 정보 창 — 닫고 가방을 다시 연 뒤 '변화 없음' 으로 돌려준다 (그 칸을 다시 두 번 누른다)
+                nap(random.uniform(*INV_SEE_NAP))
+                if not self._inv_hand_wait(tag):
+                    return "stop"
+                click_at(*P(INV_INFO_X))
+                nap(random.uniform(*INV_SHUT_NAP))
+                click_log(f"[아이템정리] {tag} ℹ 두 번 누르는 사이에 **아이템 정보 창**이 떴다 → ✕ 로 닫고 가방을 다시 연다")
+                if not self._invx_reopen(anc, tag, P,
+                                         lambda bb: inv_win_score(bb, "inv_open", INV_TAB_BOX) >= INV_WIN_MATCH):
+                    return "stop"
+                return kind or "same"
             if seen == "result":
                 kind = kind or "result"
                 nap(random.uniform(*INV_SEE_NAP))
