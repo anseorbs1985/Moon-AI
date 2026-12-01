@@ -1,0 +1,34 @@
+[진단 공유] DESKTOP-DH2FG11 — 업데이트 병합의 로컬 전용 키 유실 (2026-12-01, 클로드 작성)
+
+■ 증상 이력 (이 컴퓨터)
+1) 11-30 17:10 업데이트 후: coords.json의 머신 전용 키 52개가 키째 삭제됨.
+   - 사라진 것: fold_memo(적어둘 칸 글), float_memo_texts/ons(플로팅 메모 글),
+     profile_btn, google_acc, confirm_btn, confirm_hover, profile_reveal_btn,
+     profile_id_area, char_enter, hunt_clicks, pre_hunt_clicks, mail_clicks,
+     item_hotkey/seq_hotkey 등 단축키, _doll_presets, pass_coords, knight2_slots,
+     main_win_pos/main_win_fixed, purple_popup_*, cardfix_rels 등.
+   - 생존한 것: coord_lock.json 에 잠긴 *_slots 류 + 위치/슬롯형 키.
+   - 12-01 00시대에 %LOCALAPPDATA%\MoonAI\backups 의 11-29 desk 백업에서 전량 복구함.
+2) 12-01 추가 발견: char_btns(캐릭터 접속 버튼 7개)도 유실돼 있었음.
+   - LABELS 필수 검사에 걸려 [전체 자동 실행]이 "등록 필요" 팝업으로 거부 → 접속 불가.
+   - desk 백업엔 없고 repo 백업에 한 달째 동일하게 있던 공통값 7개로 복구.
+     (diag 규칙상 좌표 숫자는 적지 않음 — repo 백업 20261201_011228_repo_coords.json 의 char_btns 그대로)
+   - 임시조치: 이 컴퓨터 coord_lock.json keys 에 char_btns 추가함.
+
+■ 원인 추정
+lineagem_update.py 의 coords.json 병합이 "원격에 없는 로컬 전용 키"를 결과에서
+빼먹는다. 잠금 목록(coord_lock) 키만 생존하고, 목록에 없는 머신 전용 키는
+업데이트가 돌 때마다 하나씩 사라진다. (이 컴퓨터에서 11-30, 12-01 두 차례 확인)
+
+■ 수정 요청 (메인에서)
+1) 병합 결과를 만들 때 "로컬에만 있는 키는 무조건 유지" 보장.
+   (remote 키 순회로 결과를 만들면 로컬 전용 키가 빠진다 — 로컬 키 합집합으로 시작할 것)
+2) LABELS 필수 키 + char_btns 는 잠금 여부와 무관하게 기본 보호에 포함.
+3) 병합 후 "로컬에 있었는데 결과에 없는 키" 개수를 update_log 에 찍어주면
+   유실을 바로 알 수 있음 (지금은 '로컬 좌표 정상'만 나와서 눈치 못 챔).
+
+■ 부가 (참고)
+- click_fix_guard(클릭 씹힘 2연타, click_verify 스위치) 패치가 11월 말부터
+  "코드가 예상과 다릅니다(초기화 스위치)" 로 계속 실패 중 — 본체 코드가 바뀌어
+  패치 자리가 없어짐. click_verify 분기를 본체에 내장해 주면 가드가 필요 없어짐.
+  (이 컴퓨터 local_config.json 은 click_verify=true 유지 중)
