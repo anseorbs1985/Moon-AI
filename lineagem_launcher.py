@@ -8400,6 +8400,14 @@ def nap(sec):
             pass
 
 
+def stop_recent(sec=120):
+    """⏹ ■ 멈춤을 **최근 sec 초 안에** 눌렀나 — 그러면 런처가 스스로 새 클릭 일을 시작하지 않는다 (2026-12-02)."""
+    try:
+        return time.time() - _STOP_AT[0] < sec
+    except Exception:
+        return False
+
+
 def nap_stop():
     """[■ 멈춤] — 기다리던 것을 전부 깨운다."""
     try:
@@ -20744,6 +20752,15 @@ class App(tk.Tk):
         self._reroll_status("리롤 정지", "#555")
 
     def _reroll_loop(self):
+        """🟥 reroll_loop — 도는 동안 ■ 를 켠다 (2026-12-02 · `_bg_begin`). 몸통은 `_reroll_loop_body`."""
+        _bn = "오림의일기장 리롤"
+        self._bg_begin(_bn)
+        try:
+            return self._reroll_loop_body()
+        finally:
+            self._bg_end(_bn)
+
+    def _reroll_loop_body(self):
         try:
             import cv2, numpy as np
             from PIL import ImageGrab
@@ -22025,6 +22042,15 @@ class App(tk.Tk):
         return True
 
     def _run_jakwi_loop(self):
+        """🟥 run_jakwi_loop — 도는 동안 ■ 를 켠다 (2026-12-02 · `_bg_begin`). 몸통은 `_run_jakwi_loop_body`."""
+        _bn = "작위 연속"
+        self._bg_begin(_bn)
+        try:
+            return self._run_jakwi_loop_body()
+        finally:
+            self._bg_end(_bn)
+
+    def _run_jakwi_loop_body(self):
         rnd = 0
         _gen = getattr(self, "_jakwi_gen", 0)      # 이 회차의 세대 번호
 
@@ -29968,7 +29994,12 @@ class App(tk.Tk):
                     + self._p0_card_args(si, key),
                     cwd=BASE,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                p.wait(timeout=P0_RUN_WAIT)      # 하나가 끝나야 다음
+                _bn = f"물약감시 다시 실행 #{si+1:02d} {key}"
+                self._bg_begin(_bn)
+                try:
+                    p.wait(timeout=P0_RUN_WAIT)      # 하나가 끝나야 다음
+                finally:
+                    self._bg_end(_bn)
             except Exception as e:
                 click_log(f"[물약감시] #{si+1:02d} 실행 오류: {e}")
             # 🧪 숫자를 보고 보낸 것이면 **끝난 시각**을 적는다 — 곧바로 또 적으면 못 산 것이다
@@ -31201,6 +31232,15 @@ class App(tk.Tk):
         return False, hit
 
     def _run_fix_slot_body(self, si, idx):
+        """🟥 run_fix_slot_body — 도는 동안 ■ 를 켠다 (2026-12-02 · `_bg_begin`). 몸통은 `_run_fix_slot_body_body`."""
+        _bn = f"복구 #{int(si):02d} 준비 (깨우기·확인)"
+        self._bg_begin(_bn)
+        try:
+            return self._run_fix_slot_body_body(si, idx)
+        finally:
+            self._bg_end(_bn)
+
+    def _run_fix_slot_body_body(self, si, idx):
         """🐢 `_run_fix_slot` 의 **무거운 몸통** — 백그라운드 스레드에서 돈다.
 
         ① 절전이면 깨우고 → ② 열린 창을 ESC 로 닫고 → ③ 십자가를 확인하고
@@ -32621,7 +32661,8 @@ class App(tk.Tk):
                               f"(깨끗한 창에서 · 평소 속도)")
                     self.status.set(f"🔁 복구 #{si:02d} — 경험치 끝, "
                                     f"이제 **아이템 복구**로 이어 갑니다")
-                    self.after(250, lambda i=si: self._run_fix_slot(i))
+                    (click_log(f"[복구] ■ 멈춤을 방금 눌러 #{si:02d} 다시 하기를 안 한다") if stop_recent(120)
+                     else self.after(250, lambda i=si: self._run_fix_slot(i)))
                     return
             except Exception:
                 pass
@@ -32655,7 +32696,8 @@ class App(tk.Tk):
                               f"— 복구할 것이 하나 더 있을 수 있다")
                     self.status.set(f"🔁 복구 #{si:02d} — 십자가가 남아 "
                                     f"한 번 더 ({_done+2}/{FIX_RETRY_MAX+1}판)")
-                    self.after(800, lambda i=si: self._run_fix_slot(i, slow=True))
+                    (click_log(f"[복구] ■ 멈춤을 방금 눌러 #{si:02d} 2회차를 안 한다") if stop_recent(120)
+                     else self.after(800, lambda i=si: self._run_fix_slot(i, slow=True)))
                     return
                 self.status.set(f"🩹 복구 #{si:02d} — 십자가가 아직 남아 있습니다 "
                                 f"({FIX_RETRY_MAX+1}번 해봤습니다 · 목록은 그대로 둡니다)")
@@ -32992,8 +33034,13 @@ class App(tk.Tk):
                         #   ⚠ 클로드는 이 기다림을 없애지 말 것.
                         _w0 = time.time()
                         while (self._is_busy()
-                               and time.time() - _w0 < WAKE_BUSY_WAIT_MAX):
+                               and time.time() - _w0 < WAKE_BUSY_WAIT_MAX
+                               and _STOP_AT[0] <= _w0):
                             nap(5.0)
+                        if _STOP_AT[0] > _w0 or stop_recent(60):
+                            self._wake_cut = True
+                            click_log("[경고확인] ■ 멈춤이 눌려 자는 클라를 깨우지 않는다")
+                            return
                         if time.time() - _w0 > 2:
                             click_log(f"[경고확인] ⏳ 작업이 끝나기를 "
                                       f"{int(time.time()-_w0)}초 기다렸다 "
@@ -33001,8 +33048,11 @@ class App(tk.Tk):
                         self._wake_slots(sl)
                     finally:
                         self._waking = False
-                        # 깨운 뒤 다시 확인 (다시 부를 땐 깨울 게 없다)
-                        self.after(300, lambda: self._check_scan(quiet=q))
+                        if getattr(self, "_wake_cut", False):
+                            self._wake_cut = False          # ■ 로 끊었으면 곧바로 다시 부르지 않는다
+                        else:
+                            # 깨운 뒤 다시 확인 (다시 부를 땐 깨울 게 없다)
+                            self.after(300, lambda: self._check_scan(quiet=q))
                 threading.Thread(target=_job, daemon=True).start()
                 return
         except Exception:
@@ -33136,6 +33186,7 @@ class App(tk.Tk):
         """`_wake_slots` 의 한 클라씩 — ■ 를 누르면 다음 클라로 안 넘어간다."""
         for si in _ord:
             if getattr(self, "_bg_stop", False):
+                self._wake_cut = True
                 click_log(f"[경고확인] ■ 멈춤 — 남은 클라는 깨우지 않는다")
                 return
             i = int(si) - 1
@@ -40358,6 +40409,17 @@ class App(tk.Tk):
            보일 때만 그 클라를 앞으로 올리고 한 번 누른다.
         ⚠ 화면 긁기는 **백그라운드 스레드**에서 (2026-09-16 UI 정지 사고)."""
         def _work():
+            if stop_recent(120):
+                click_log("[ESC닫기] ■ 멈춤을 방금 눌렀다 — 창 닫기를 하지 않는다")
+                return
+            _bn = "열린 창 ESC 닫기 (F11 뒤)"
+            self._bg_begin(_bn)
+            try:
+                _work_body()
+            finally:
+                self._bg_end(_bn)
+
+        def _work_body():
             try:
                 import lineagem_island as _isl
             except Exception:
@@ -40374,7 +40436,7 @@ class App(tk.Tk):
                     return
                 shut, left = [], []
                 for si in range(len(rects)):
-                    if self._is_busy():
+                    if self._is_busy() or getattr(self, "_bg_stop", False):
                         break
                     anc = (rects[si][0] + 60, rects[si][1] + 60)
                     opened, sc, who = _isl.esc_win_open(anc)
@@ -42117,6 +42179,15 @@ class App(tk.Tk):
                 continue
 
     def _itemreg_run(self, xy):
+        """🟥 itemreg_run — 도는 동안 ■ 를 켠다 (2026-12-02 · `_bg_begin`). 몸통은 `_itemreg_run_body`."""
+        _bn = "아이템등록 누르는 중"
+        self._bg_begin(_bn)
+        try:
+            return self._itemreg_run_body(xy)
+        finally:
+            self._bg_end(_bn)
+
+    def _itemreg_run_body(self, xy):
         """내가 클릭한 그 클라 창에서 최저가 → 등록 → (확인) 을 누른다."""
         if getattr(self, "_itemreg_busy", False):
             return
@@ -51631,12 +51702,22 @@ class App(tk.Tk):
             try:
                 _didx = next(n for n, d in enumerate(_isl.DUNGEONS[:4])
                              if d["key"] == _from)
-                subprocess.Popen(
+                _pp = subprocess.Popen(
                     ["pythonw", os.path.join(BASE, "lineagem_island.py"),
                      str(_didx), "--run", "--slot", str(si + 1), "--rerun"]
                     + self._p0_card_args(si, _from),
                     cwd=BASE,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+                def _wt(pp=_pp, bn=f"마을감시 다시 실행 #{si+1:02d} {_from}"):
+                    self._bg_begin(bn)              # 🟥 도는 동안 ■ 를 켠다 (2026-12-02)
+                    try:
+                        pp.wait(timeout=P0_RUN_WAIT)
+                    except Exception:
+                        pass
+                    finally:
+                        self._bg_end(bn)
+                threading.Thread(target=_wt, daemon=True).start()
             except Exception as e:
                 click_log(f"[마을감시] 실행 실패: {e}")
             break              # 한 번에 하나씩 — 다음 틱에서 그 다음 슬롯
