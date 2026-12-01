@@ -4240,6 +4240,10 @@ SLEEP_WAKE = ("fix", "jakwi", "dragon", "mondex", "resc", "herox", "circus", "ba
 #    ⚠ '메인런처는 앞으로 튀어나오지 않는다' 의 **사용자 지정 예외**는 이것 하나다.
 WED_PURPLE_FRONT = True
 WED_PURPLE_DAYS  = (2,)           # 월=0 … 수=2
+# 🚨 (같은 날 고침) 작업 중에 뜬 퍼플을 '미뤘다가' **작업이 끝나는 순간** 런처를 꺼냈다 — 사용자: *"실행하면 아래로
+#    가야하는건데 … 튀어나오는것들이 잇고 뒤로가버리는애들이 잇다"*. → 작업 중에 뜬 퍼플은 **본 것으로 치고 안 올린다** ·
+#    작업이 끝난 뒤 WED_AFTER_BUSY 초 동안도 안 올린다 (끝난 뒤 '맨 뒤' 규칙이 이긴다). 손으로 퍼플을 켰을 때만 올린다.
+WED_AFTER_BUSY   = 60
 MAINT_ON   = True
 MAINT_MIN  = 0.80
 MAINT_HOLD = 600                  # 초 — 이 동안은 다시 보지도 않는다 (지나면 다시 본다)
@@ -49240,14 +49244,21 @@ class App(tk.Tk):
                 if not WED_PURPLE_FRONT or time.localtime().tm_wday not in WED_PURPLE_DAYS:
                     seen = None
                     continue
+                _busy = self._is_busy() or bool(getattr(self, "_bg_jobs", None))
+                if _busy:
+                    self._wed_busy_t = time.time()   # 작업 중 — 끝난 뒤 WED_AFTER_BUSY 초는 안 올린다
                 ph = self._purple_hwnd()
                 if not ph or u.IsIconic(ph):
                     seen = None                      # 퍼플이 없거나 내려가 있다 — 다시 뜨면 또 올린다
                     continue
+                if _busy:
+                    seen = ph                        # 작업 중에 뜬(보인) 퍼플 — 끝난 뒤에도 안 올린다
+                    continue
                 if ph == seen:
                     continue
-                if self._is_busy() or getattr(self, "_bg_jobs", None):
-                    continue                         # 작업 중 — 끝난 뒤 다시 본다 (seen 은 안 바꾼다)
+                if time.time() - getattr(self, "_wed_busy_t", 0) < WED_AFTER_BUSY:
+                    seen = ph                        # 작업이 막 끝났다 — 런처는 맨 뒤에 둔다
+                    continue
                 me = getattr(self, "_me_hwnd", None)
                 if not me:
                     continue
