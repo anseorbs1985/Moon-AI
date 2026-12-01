@@ -2554,9 +2554,24 @@ ESC_CELL_TIMES = {"badge": 2}
 #         → **주황 글씨만 걸러** '3] 휘장' 1.00 / 인장 0.79 + **아이콘** 1.00 / 인장 0.74 · 둘 다 맞는 줄만
 #    🚫 못 찾으면 **누르지 않고 그 슬롯만 끝** (다른 곳을 누르지 않는다).
 BADGE_IMG_ON  = True
-BADGE_IMG     = {3: "tab", 4: "week", 5: "item"}       # 칸 번호(0부터) → 그림
-BADGE_IMG_REG = {"tab": (0, 28, 546, 64), "week": (0, 55, 140, 300), "item": (105, 60, 290, 300)}
-BADGE_IMG_THR = {"tab": (0.85, 1.30), "week": (0.88, 1.20), "item": (0.92, 1.15)}
+BADGE_IMG     = {3: "tab", 4: "week", 5: "item", 8: "ok"}   # 칸 번호(0부터) → 그림
+BADGE_IMG_REG = {"tab": (0, 28, 546, 64), "week": (0, 55, 140, 300), "item": (105, 60, 290, 300),
+                 "ok": (120, 200, 430, 307)}
+BADGE_IMG_THR = {"tab": (0.85, 1.30), "week": (0.88, 1.20), "item": (0.92, 1.15), "ok": (0.85, 1.30)}
+# ✅ 9번 = 「제작 결과」 창의 [확인] — **창이 뜬 걸 본 뒤에만** 누른다 (2026-12-01 사용자: *"만들다가 취소를
+#    하질않나"*). 예전엔 제작을 누르고 1~2초 뒤 좌표를 눌러, 결과 창이 뜨기 전이면 다른 것이 눌렸다.
+#    📏 [확인] 1.00 · 다른 화면 ≤0.58. 결과 창은 늦게 뜰 수 있어 더 오래 본다(BADGE_IMG_TRIES_BY).
+BADGE_IMG_TRIES_BY = {"ok": 16}
+# 🐢 **천천히** (2026-12-01 사용자: *"엄청나게 바르다 좀 천천히 해도 되는데"*) — 그 칸을 누른 **뒤** 더 쉰다
+#    · 1번(절전 해제) 뒤: 깨어나는 데 시간이 걸린다 (#04 — 깨기 전에 메뉴를 눌러 제작 창이 안 열렸다)
+#    · 8번(제작) 뒤: 제작이 끝나 결과 창이 뜰 때까지
+BADGE_AFTER = {0: (2.6, 4.2), 1: (1.0, 1.8), 2: (1.2, 2.0), 7: (2.2, 3.4)}
+BADGE_PRE_LOOK = (0.6, 1.2)       # 그림을 보기 전에 화면이 자리 잡기를 기다린다
+# ⎋ 제작 창이 열린 뒤(5·6번)에 그림을 못 찾으면 ESC 두 번으로 닫고 끝낸다 (품절 SOLD OUT 등)
+#    🚫 9번([확인])은 닫지 않는다 — 제작 중에 ESC 를 누르면 취소될 수 있다.
+BADGE_MISS_ESC = (4, 5)
+BADGE_SOLD_MIN = 0.85             # SOLD OUT 도장
+BADGE_SOLD_ICON_DX = -59          # 도장 가운데 → 그 줄 아이콘 가운데 (546 기준)
 BADGE_ICON_MIN = 0.88             # 휘장 아이콘 (1.00 · 인장 0.74)
 BADGE_ICON_DX  = -38              # 글자 가운데 → 아이콘 가운데 (546 기준)
 BADGE_IMG_TRIES = 6               # 창이 뜨기를 이만큼 다시 본다
@@ -2567,6 +2582,45 @@ def _badge_orange(img):
     i = img.astype(int)
     m = ((i[:, :, 2] > 150) & (i[:, :, 1] > 50) & (i[:, :, 0] < 110) & (i[:, :, 2] - i[:, :, 0] > 90))
     return (m * 255).astype("uint8")
+
+
+def badge_soldout(big):
+    """🈚 [+3] 휘장 줄에 SOLD OUT 도장이 있나 → (True/False, 도장 점수, 아이콘 점수).
+    📏 도장 1.00 · 다른 화면 ≤0.46 / 그 줄 아이콘(어둡게 눌려도) 1.00 · 인장 등 ≤0.74."""
+    import cv2
+    import numpy as np
+    try:
+        if big is None:
+            return False, 0.0, 0.0
+        if big.shape[:2] != (307, 546):
+            big = cv2.resize(big, (546, 307), interpolation=cv2.INTER_AREA)
+        big = np.ascontiguousarray(big[:, :, :3])
+        so = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, "badge_img_soldout.png"), np.uint8), cv2.IMREAD_COLOR)
+        ic = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, "badge_img_icon.png"), np.uint8), cv2.IMREAD_COLOR)
+        if so is None or ic is None:
+            return False, 0.0, 0.0
+        x0, y0, x1, y1 = BADGE_IMG_REG["item"]
+        r = cv2.matchTemplate(big[y0:y1, x0:x1], so, cv2.TM_CCOEFF_NORMED)
+        rr = r.copy()
+        th, tw = so.shape[:2]
+        best = (0.0, 0.0)
+        for _ in range(4):
+            _, m, _, l = cv2.minMaxLoc(rr)
+            if m < BADGE_SOLD_MIN:
+                break
+            cx, cy = x0 + l[0] + tw // 2, y0 + l[1] + th // 2
+            ih, iw = ic.shape[:2]
+            ax = cx + BADGE_SOLD_ICON_DX
+            q = big[max(0, cy - ih // 2 - 6):cy + ih // 2 + 7, max(0, ax - iw // 2 - 6):ax + iw // 2 + 7]
+            isc = (float(cv2.matchTemplate(q, ic, cv2.TM_CCOEFF_NORMED).max())
+                   if q.shape[0] >= ih and q.shape[1] >= iw else 0.0)
+            if isc >= BADGE_ICON_MIN:
+                return True, float(m), isc
+            best = max(best, (float(m), isc))
+            rr[max(0, l[1] - th):l[1] + th, max(0, l[0] - tw):l[0] + tw] = -1
+        return False, best[0], best[1]
+    except Exception:
+        return False, 0.0, 0.0
 
 
 def badge_img_find(big, key):
@@ -2637,7 +2691,7 @@ def badge_img_find(big, key):
 #    ⚠ **창 전환 쉼은 줄이지 말 것** — 비활성 창의 첫 클릭은 '창 띄우기' 로만
 #      먹히고 사라진다 (2026-08-24). 빠르게 하려면 `BADGE_GAP` 만 줄인다.
 BADGE_LANES    = 2
-BADGE_GAP      = (0.8, 1.6)   # 좌표 사이 (여기에 슬롯별 tempo 가 또 곱해진다)
+BADGE_GAP      = (1.8, 3.2)   # 좌표 사이 (여기에 슬롯별 tempo 가 또 곱해진다) — 2026-12-01 0.8~1.6 → 느리게
 BADGE_SLOT_GAP = (1.0, 6.0)   # 다음 슬롯을 들여보내기까지 — 2026-10-28 사용자:
                               #  "슬롯별로 시간을 좀 더 줘 1~6초 사이로"
 # ⚠ 아래 표는 이름이 SLOW_ 지만 **'빈 칸으로 슬롯을 만든다'** 는 뜻이다
@@ -26617,6 +26671,8 @@ class App(tk.Tk):
     def _do_click_or_wheel(self, fkey, j, coord, slot=None):
         """껍데기 — 몸통(`_do_click_or_wheel_body`)을 돌리고, 7층에서 멈췄으면 오토를 끈다."""
         r = self._do_click_or_wheel_body(fkey, j, coord, slot)
+        if fkey == "badge" and j in BADGE_AFTER and r not in ("이미지없음",):
+            nap(random.uniform(*BADGE_AFTER[j]))      # 🐢 휘장 — 그 칸 뒤 화면이 바뀔 시간
         try:
             if (r == "이미지없음" and j in STOP7_AUTO_OFF.get(fkey, ())
                     and (getattr(self, "_tele_ok", None) or {}).get(id(slot))):
@@ -26674,13 +26730,31 @@ class App(tk.Tk):
         x = y = None
         s1 = s2 = 0.0
         big = None
-        for _t in range(BADGE_IMG_TRIES):
+        nap(random.uniform(*BADGE_PRE_LOOK))
+        _tries = BADGE_IMG_TRIES_BY.get(key, BADGE_IMG_TRIES)
+        for _t in range(_tries):
+            if getattr(self, "_badge_stop", False):
+                return "이미지없음"
             big = grab_window(anc)
+            if key == "item":
+                _so, _ss, _si = badge_soldout(big)
+                if _so:
+                    click_log(f"badge [{nm}] 좌표{j+1} 🈚 [+3] 휘장 선택 상자가 **SOLD OUT** — 이번 주 몫을 다 만들었다 "
+                              f"(도장 {_ss:.2f} · 아이콘 {_si:.2f}) → 누르지 않고 ESC 두 번으로 닫고 **다음 클라로**")
+                    self.status.set(f"🈚 [{nm}] 휘장 품절 — 닫고 다음 클라")
+                    try:
+                        self._focus_client_at(anc)
+                        nap(random.uniform(0.3, 0.6))
+                        press_esc(2)
+                    except Exception:
+                        pass
+                    return "이미지없음"
             x, y, s1, s2 = badge_img_find(big, key)
             if x is not None:
                 break
             nap(random.uniform(*BADGE_IMG_WAIT))
-        _lab = {"tab": "한정 탭", "week": "주차별 한정 제작", "item": "[+3] 휘장 선택 상자"}[key]
+        _lab = {"tab": "한정 탭", "week": "주차별 한정 제작", "item": "[+3] 휘장 선택 상자",
+                "ok": "제작 결과 [확인]"}[key]
         if x is None:
             try:
                 if big is not None:
@@ -26691,9 +26765,20 @@ class App(tk.Tk):
                         os.path.join(IMG_DIR, f"_못찾음_badge_{j+1:02d}.png"))
             except Exception:
                 pass
+            _esc = j in BADGE_MISS_ESC
             click_log(f"badge [{nm}] 좌표{j+1} 🖼 **{_lab}** 를 못 찾았다 (1등 {s1:.2f} · 2등 {s2:.2f} · "
-                      f"기준 {BADGE_IMG_THR[key][0]:.2f}·배수 {BADGE_IMG_THR[key][1]:.2f} · {BADGE_IMG_TRIES}번 봤다) "
-                      f"→ 누르지 않고 이 슬롯 중단 · 화면 click_templates/_못찾음_badge_{j+1:02d}.png")
+                      f"기준 {BADGE_IMG_THR[key][0]:.2f}·배수 {BADGE_IMG_THR[key][1]:.2f} · {_tries}번 봤다) "
+                      + ("(품절 SOLD OUT 이면 이번 주 몫을 다 만든 것) " if key == "item" else "")
+                      + ("→ 누르지 않고 ESC 두 번으로 창을 닫고 이 슬롯 중단" if _esc
+                         else "→ 누르지 않고 이 슬롯 중단")
+                      + f" · 화면 click_templates/_못찾음_badge_{j+1:02d}.png")
+            if _esc:
+                try:
+                    self._focus_client_at(anc)
+                    nap(random.uniform(0.3, 0.6))
+                    press_esc(2)
+                except Exception:
+                    pass
             self.status.set(f"🖼 [{nm}] 좌표{j+1} {_lab} 못 찾음 — 이 슬롯 중단")
             self._note("badge", nm, f"좌표{j+1} {_lab} 그림 못 찾음 (1등 {s1:.2f})")
             return "이미지없음"
@@ -26708,6 +26793,11 @@ class App(tk.Tk):
         click_log(f"badge [{nm}] 좌표{j+1} 🖼 **{_lab}** 찾음 (창 안 {x},{y} · 1등 {s1:.2f} · 2등 {s2:.2f}) "
                   f"→ 그 자리를 누른다 (등록 좌표 {tuple(coord)} 는 안 쓴다)")
         self.status.set(f"🖼 [{nm}] 좌표{j+1} {_lab} ({s1:.2f})")
+        try:
+            self._focus_client_at(anc)          # 비활성 창의 첫 클릭은 '창 띄우기' 로만 먹힌다
+            nap(random.uniform(0.25, 0.45))
+        except Exception:
+            pass
         self._click_log("badge", j, (px, py), slot, "그림")
         click_at(px, py)
         return "그림"
