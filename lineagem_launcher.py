@@ -49268,13 +49268,15 @@ class App(tk.Tk):
                   f"{'돎' if self._island_running() else '안 돎'}")
 
     def _wed_purple_loop(self):
-        """🟣 수요일 — 메인런처를 **늘 퍼플 위에** 둔다 (작업 중만 빼고 · 스레드).
+        """🟣 수요일 — **클라가 하나도 없을 때** 메인런처를 퍼플 위에 두고, **클라가 뜨면 한 번 맨 뒤로** 보낸다 (스레드).
 
-        2026-12-02 사용자: *"퍼플 위에 메인런처를 켜달라니까 왜 로컬들은 계속 뒤로 가냐고"* · *"업데이트를 햇자나"*.
-        예전(같은 날 아침)엔 퍼플 하나에 **한 번만** 올려서, 그 뒤 업데이트 프로그램(`_show_launcher` 의 HWND_BOTTOM)이
-        다시 밀어도 안 올렸다. → 2초쯤마다 **퍼플이 런처보다 위에 있으면** 런처를 올린다 (포커스는 안 뺏는다).
-        · 작업이 도는 중이면 안 올린다 (접속 중엔 퍼플이 맨 앞이어야 그림·클릭이 맞는다).
-        · 사용자가 런처를 최소화해 둔 것은 되살리지 않는다."""
+        2026-12-02 사용자: *"수요일에 점검이라서 클라가 하나도 없을때는 퍼플 맨 위로 메인런처를 유지햇다가
+        클라가 켜지면은 맨뒤로 이동하는건 어때"* (앞서: *"클라가 잇는데 접속이 안된걸 접속할려는데 메인런처가
+        앞으로 오면 접속을 못하자나"*).
+        · 클라 0개 + 퍼플이 떠 있음 + 작업 없음 → 런처가 퍼플 아래면(또는 최소화면) 올린다 · 포커스는 안 뺏는다.
+        · 클라가 생기면 → (작업이 끝난 뒤) **딱 한 번** 맨 뒤로(HWND_BOTTOM · NOACTIVATE). 그 뒤로는 손대지 않는다.
+        · 작업 중엔 아무것도 안 한다 (접속 중엔 퍼플이 맨 앞이어야 한다).
+        · 되살린 런처를 1분 안에 사람이 또 내리면 30분은 그대로 둔다."""
         import ctypes
         u = ctypes.windll.user32
         try:
@@ -49286,6 +49288,7 @@ class App(tk.Tk):
         why_log = 0.0
         last_unmin = 0.0
         hold_until = 0.0
+        guard = False                                # 클라 0개를 봤다 — 클라가 뜨면 한 번 맨 뒤로
 
         def _why(msg):
             nonlocal why_log
@@ -49297,31 +49300,33 @@ class App(tk.Tk):
             try:
                 time.sleep(random.uniform(1.5, 2.5))
                 if not WED_PURPLE_FRONT or time.localtime().tm_wday not in WED_PURPLE_DAYS:
+                    guard = False
                     continue
-                ph = self._purple_hwnd()
-                if not ph or u.IsIconic(ph):
-                    continue                         # 퍼플이 없거나 내려가 있다 — 지킬 것이 없다
                 if self._is_busy() or getattr(self, "_bg_jobs", None):
                     self._wed_busy_t = time.time()
-                    _why(f"작업이 도는 중 ({self._busy_label() if self._is_busy() else '자동 작업'})")
                     continue
                 if time.time() - getattr(self, "_wed_busy_t", 0) < WED_AFTER_BUSY:
                     continue                         # 작업이 막 끝났다 — 끝 복원이 먼저
-                # 🎮 **리니지M 클라가 하나라도 켜져 있으면 손대지 않는다** (2026-12-02 사용자: *"메인런처 위로 올린다는건
-                #    클라가 안켜졌을때만 동의하는거야 클라가 켜지면 퍼플 뒤로 가는거야"* · *"클라가 잇는데 접속이 안된걸
-                #    접속할려는데 메인런처가 앞으로 오면 접속을 못하자나"*) — 빠진 캐릭을 퍼플에서 손으로 접속할 때 방해된다.
-                try:
-                    if self._game_win_count() > 0:
-                        continue
-                except Exception:
-                    continue
                 me = getattr(self, "_me_hwnd", None)
                 if not me:
-                    _why("런처 창 손잡이를 아직 모른다")
                     continue
+                try:
+                    _nc = self._game_win_count()
+                except Exception:
+                    continue
+                if _nc > 0:
+                    if guard:
+                        guard = False                # 🎮 클라가 떴다 — 딱 한 번 맨 뒤로
+                        if not u.IsIconic(me):
+                            u.SetWindowPos(me, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # HWND_BOTTOM · NOACTIVATE
+                        click_log(f"[수요일] 🎮 클라가 {_nc}개 떴다 → 메인런처를 맨 뒤로 보냈다 (이제 손대지 않는다)")
+                    continue
+                guard = True
+                ph = self._purple_hwnd()
+                if not ph or u.IsIconic(ph):
+                    continue                         # 퍼플이 없거나 내려가 있다 — 지킬 것이 없다
                 if u.IsIconic(me):
-                    # 🟣 최소화(작업표시줄)에 있어도 되살린다 (2026-12-02 사용자: *"업데이트 햇는데 여전히 뒤에잇는것들은?"*
-                    #    — 로컬은 뒤가 아니라 **최소화**돼 있었다). 되살린 지 1분 안에 사람이 또 내리면 30분은 그대로 둔다.
+                    # 최소화(작업표시줄)에 있어도 되살린다 — 되살린 지 1분 안에 사람이 또 내리면 30분은 그대로
                     if time.time() < hold_until:
                         continue
                     if last_unmin and time.time() - last_unmin < 60:
@@ -49331,7 +49336,7 @@ class App(tk.Tk):
                     u.ShowWindow(me, 4)              # SW_SHOWNOACTIVATE — 포커스는 안 뺏는다
                     u.SetWindowPos(me, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
                     last_unmin = time.time()
-                    click_log("[수요일] 🟣 최소화돼 있던 메인런처를 퍼플 위로 되살렸다 (포커스는 안 뺏음)")
+                    click_log("[수요일] 🟣 최소화돼 있던 메인런처를 퍼플 위로 되살렸다 (클라 0개 · 포커스는 안 뺏음)")
                     continue
                 # 퍼플이 런처보다 **위**에 있나 — 런처에서 위로(GW_HWNDPREV) 올라가며 퍼플을 만나면 위다
                 above, h, n = False, u.GetWindow(me, 3), 0
@@ -49346,8 +49351,8 @@ class App(tk.Tk):
                 u.SetWindowPos(me, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # HWND_TOP · NOSIZE·NOMOVE·NOACTIVATE
                 if time.time() - last_log > 600:
                     last_log = time.time()
-                    click_log("[수요일] 🟣 퍼플이 메인런처를 덮고 있어 런처를 퍼플 위로 올렸다 "
-                              "(포커스는 안 뺏음 · 아무것도 안 누름 · 이 줄은 10분에 한 번만)")
+                    click_log("[수요일] 🟣 클라 0개 — 퍼플이 메인런처를 덮고 있어 런처를 퍼플 위로 올렸다 "
+                              "(포커스는 안 뺏음 · 이 줄은 10분에 한 번만)")
             except Exception:
                 pass
 
