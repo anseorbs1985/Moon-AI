@@ -2570,6 +2570,12 @@ BADGE_PRE_LOOK = (0.6, 1.2)       # 그림을 보기 전에 화면이 자리 잡
 # ⎋ 제작 창이 열린 뒤(5·6번)에 그림을 못 찾으면 ESC 두 번으로 닫고 끝낸다 (품절 SOLD OUT 등)
 #    🚫 9번([확인])은 닫지 않는다 — 제작 중에 ESC 를 누르면 취소될 수 있다.
 BADGE_MISS_ESC = (4, 5)
+# ⎋ **[확인] 뒤에는 ESC 두 번만 · 천천히** (2026-12-01 사용자: *"도 게임 종료하시겟습니가 가지 왜 esc를 누르는거냐고
+#    그냥 천천히 눌러도 되니까 두번만 누르면 되자나"*). 10번(✕)으로 제작 창을 닫은 뒤 ESC 를 두 번 더 눌러
+#    하나가 남아 **'게임을 종료 하시겠습니까?'** 가 떴다 → 10번(✕)은 누르지 않는다 (좌표는 그대로 둔다).
+#    [확인] → ESC(제작 창) → ESC(메뉴) 로 끝난다.
+BADGE_SKIP_CELLS = (9,)           # 0부터 — 10번 칸(✕)
+BADGE_ESC_GAP = (0.9, 1.6)        # ESC 와 ESC 사이
 BADGE_SOLD_MIN = 0.85             # SOLD OUT 도장
 BADGE_SOLD_ICON_DX = -59          # 도장 가운데 → 그 줄 아이콘 가운데 (546 기준)
 BADGE_ICON_MIN = 0.88             # 휘장 아이콘 (1.00 · 인장 0.74)
@@ -26751,7 +26757,9 @@ class App(tk.Tk):
                     try:
                         self._focus_client_at(anc)
                         nap(random.uniform(0.3, 0.6))
-                        press_esc(2)
+                        press_esc(1)
+                        nap(random.uniform(*BADGE_ESC_GAP))
+                        press_esc(1)
                     except Exception:
                         pass
                     return "이미지없음"
@@ -26782,7 +26790,9 @@ class App(tk.Tk):
                 try:
                     self._focus_client_at(anc)
                     nap(random.uniform(0.3, 0.6))
-                    press_esc(2)
+                    press_esc(1)
+                    nap(random.uniform(*BADGE_ESC_GAP))
+                    press_esc(1)
                 except Exception:
                     pass
             self.status.set(f"🖼 [{nm}] 좌표{j+1} {_lab} 못 찾음 — 이 슬롯 중단")
@@ -26820,10 +26830,19 @@ class App(tk.Tk):
                 self._focus_client_at(_ea)
                 nap(random.uniform(0.20, 0.38))
             _et = ESC_CELL_TIMES.get(fkey, 1)
-            press_esc(_et)
+            if fkey == "badge":
+                for _k in range(_et):
+                    if _k:
+                        nap(random.uniform(*BADGE_ESC_GAP))   # ⎋ 천천히 한 번씩
+                    press_esc(1)
+            else:
+                press_esc(_et)
             click_log(f"{fkey} [{_en}] 좌표{j+1} ⎋ ESC 를 {_et}번 눌렀다")
             self.status.set(f"⎋ [{_en}] 좌표{j+1} — ESC")
             return "ESC"
+        if fkey == "badge" and j in BADGE_SKIP_CELLS:
+            click_log(f"badge [{(slot or {}).get('name', '?')}] 좌표{j+1} ✕ 는 누르지 않는다 — ESC 두 번으로 닫는다")
+            return "건너뜀"
         # 🖼 휘장 4·5·6번 — 좌표 대신 그림 (2026-12-01)
         if fkey == "badge" and BADGE_IMG_ON and j in BADGE_IMG and coord:
             return self._badge_img_click(j, coord, slot)
