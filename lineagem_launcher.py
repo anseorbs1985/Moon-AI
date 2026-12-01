@@ -2690,7 +2690,8 @@ def badge_img_find(big, key):
 #    슬롯 미리 넣기 · 창 전환 쉼(SWITCH_PAUSE)으로 팅김 방지.
 #    ⚠ **창 전환 쉼은 줄이지 말 것** — 비활성 창의 첫 클릭은 '창 띄우기' 로만
 #      먹히고 사라진다 (2026-08-24). 빠르게 하려면 `BADGE_GAP` 만 줄인다.
-BADGE_LANES    = 2
+BADGE_LANES    = 1             # 2026-12-01 사용자: *"웨이브 하지말고 하나씩해"* · *"그게 부담스럽지 않을 거 같은데"*
+                              #  → 한 클라를 끝까지 하고 다음 클라 (끝나기 전에 다음을 미리 넣지도 않는다)
 BADGE_GAP      = (1.8, 3.2)   # 좌표 사이 (여기에 슬롯별 tempo 가 또 곱해진다) — 2026-12-01 0.8~1.6 → 느리게
 BADGE_SLOT_GAP = (1.0, 6.0)   # 다음 슬롯을 들여보내기까지 — 2026-10-28 사용자:
                               #  "슬롯별로 시간을 좀 더 줘 1~6초 사이로"
@@ -8729,6 +8730,11 @@ def slot_cell_todo(fkey, slot, j, last_reg):
     try:
         cl = (slot or {}).get("coords") or []
         if j < len(cl) and cl[j]:
+            return True
+        # ⎋ **ESC 칸은 좌표가 없어도 할 일이다** (2026-12-01 사용자: *"제작을 다 햇으면 esc를 두번 눌러야지
+        #    왜 창을 남겨놓냐고"*). 웨이브의 '남은 좌표가 없으면 끝' 이 이것을 몰라 10번(✕) 뒤에 슬롯을 끝내
+        #    **ESC 두 번이 한 번도 안 눌렸다** (순차 경로만 `order` 에 강제로 넣고 있었다).
+        if ESC_CELLS.get(fkey) == j and any(cl):
             return True
         return has_img(fkey, j) and j < last_reg
     except Exception:
@@ -27385,6 +27391,8 @@ class App(tk.Tk):
             _cd = coords[j] if (j < len(coords) and coords[j]) else None
             if _cd is None and has_img(fkey, j) and _anc:
                 _cd = _anc                    # 그림만 지정한 자리
+            if _cd is None and ESC_CELLS.get(fkey) == j and _anc:
+                _cd = _anc                    # ⎋ ESC 칸 — 좌표가 없어도 반드시
             if _cd is None:
                 continue                      # 빈 자리는 통과
             if not self._wait_mouse_idle(stop, fkey=fkey):
@@ -27719,11 +27727,12 @@ class App(tk.Tk):
                 # 🎖 휘장 제작!! — 동시 2슬롯 번갈아, 순서 랜덤, 하나 끝나기 전에
                 #    다음 슬롯을 미리 들여보낸다(EARLY_IN). 간격은 슬롯·좌표마다 랜덤.
                 self.status.set(f"🎖 휘장 제작!! — {len(targets)}슬롯 · "
-                                f"동시 {BADGE_LANES}슬롯 번갈아 · 순서 랜덤 "
+                                + (f"동시 {BADGE_LANES}슬롯 번갈아 · " if BADGE_LANES > 1 else "한 클라씩 · ")
+                                + f"순서 랜덤 "
                                 f"(좌표 {BADGE_GAP[0]:.1f}~{BADGE_GAP[1]:.1f}초)")
                 self._run_dgn2_wave(fkey, targets, nclk, icon, stop,
                                     lanes=BADGE_LANES, gap=BADGE_GAP,
-                                    slot_gap=BADGE_SLOT_GAP)
+                                    slot_gap=BADGE_SLOT_GAP, early=(BADGE_LANES > 1))
                 return
             if fkey == "circus" and slot_idx is None and len(targets) > 1:
                 # 서커스 이벤트등록: **한 슬롯씩** (2026-11-18 사용자 지시 —
