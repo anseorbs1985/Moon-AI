@@ -2544,6 +2544,89 @@ ESC_CELLS = {"badge": BADGE_CLICKS - 1}
 #    ⚠ 다 닫힌 뒤의 ESC 는 "게임을 종료 하시겠습니까?" 를 띄우지만,
 #      **다음 ESC 가 그 창을 닫으므로**(ESC = 취소) 2번은 안전하다.
 ESC_CELL_TIMES = {"badge": 2}
+# 🖼 **휘장 4·5·6번 칸은 좌표가 아니라 그림을 찾아 누른다** (2026-12-01 사용자: *"좌표 클릭으로 하니까
+#    다른곳을 찍네"* · *"지금 좌표로 하니까 서버한정이 찍히는건데 이걸 이미지로 클릭하는게 좋겟는데"*).
+#    제작 창 탭 줄은 클라마다 탭 수가 달라 '한정' 자리가 밀린다 → 좌표가 [서버 한정] 을 눌렀다.
+#    📏 2번 클라 녹화(546 창)에서 떠낸 그림 · 저장 화면 222장으로 잰 값:
+#       한정 탭        1등 0.97~1.00 · 2등(서버 한정 등) 0.55 → 기준 0.85 · 배수 1.30
+#       주차별 한정 제작 1등 1.00 · 2등(다른 왼쪽 목록) 0.71 → 기준 0.88 · 배수 1.20
+#       [+3] 휘장 선택 상자 — 그냥 색으로는 [+3] 인장 줄이 0.94 (글자 하나 차이) 라 못 가린다
+#         → **주황 글씨만 걸러** '3] 휘장' 1.00 / 인장 0.79 + **아이콘** 1.00 / 인장 0.74 · 둘 다 맞는 줄만
+#    🚫 못 찾으면 **누르지 않고 그 슬롯만 끝** (다른 곳을 누르지 않는다).
+BADGE_IMG_ON  = True
+BADGE_IMG     = {3: "tab", 4: "week", 5: "item"}       # 칸 번호(0부터) → 그림
+BADGE_IMG_REG = {"tab": (0, 28, 546, 64), "week": (0, 55, 140, 300), "item": (105, 60, 290, 300)}
+BADGE_IMG_THR = {"tab": (0.85, 1.30), "week": (0.88, 1.20), "item": (0.92, 1.15)}
+BADGE_ICON_MIN = 0.88             # 휘장 아이콘 (1.00 · 인장 0.74)
+BADGE_ICON_DX  = -38              # 글자 가운데 → 아이콘 가운데 (546 기준)
+BADGE_IMG_TRIES = 6               # 창이 뜨기를 이만큼 다시 본다
+BADGE_IMG_WAIT  = (0.45, 0.85)
+
+
+def _badge_orange(img):
+    i = img.astype(int)
+    m = ((i[:, :, 2] > 150) & (i[:, :, 1] > 50) & (i[:, :, 0] < 110) & (i[:, :, 2] - i[:, :, 0] > 90))
+    return (m * 255).astype("uint8")
+
+
+def badge_img_find(big, key):
+    """휘장 제작 창에서 그 그림을 찾는다 → (x, y, 1등, 2등) — **546 기준 창 안 좌표** · 못 찾으면 (None, None, 1등, 2등)."""
+    import cv2
+    import numpy as np
+    try:
+        if big is None:
+            return None, None, 0.0, 0.0
+        H, W = big.shape[:2]
+        if (W, H) != (546, 307):
+            big = cv2.resize(big, (546, 307), interpolation=cv2.INTER_AREA if W > 546 else cv2.INTER_CUBIC)
+        big = np.ascontiguousarray(big[:, :, :3])
+        t = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, f"badge_img_{key}.png"), np.uint8), cv2.IMREAD_COLOR)
+        if t is None:
+            return None, None, 0.0, 0.0
+        x0, y0, x1, y1 = BADGE_IMG_REG[key]
+        a = big[y0:y1, x0:x1]
+        if key == "item":
+            a2, t2 = _badge_orange(a), _badge_orange(t)
+        else:
+            a2, t2 = a, t
+        r = cv2.matchTemplate(a2, t2, cv2.TM_CCOEFF_NORMED)
+        th, tw = t.shape[:2]
+        thr, ratio = BADGE_IMG_THR[key]
+        ic = None
+        if key == "item":
+            ic = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, "badge_img_icon.png"), np.uint8), cv2.IMREAD_COLOR)
+            if ic is None:
+                return None, None, 0.0, 0.0
+        # 후보를 점수 순으로 — 아이템은 아이콘까지 맞는 줄만 남긴다
+        rr = r.copy()
+        cands = []
+        for _ in range(8):
+            _, m, _, l = cv2.minMaxLoc(rr)
+            if m < 0.5:
+                break
+            cx, cy = x0 + l[0] + tw // 2, y0 + l[1] + th // 2
+            ok = True
+            if ic is not None:
+                ih, iw = ic.shape[:2]
+                ax, ay = cx + BADGE_ICON_DX, cy
+                q = big[max(0, ay - ih // 2 - 6):ay + ih // 2 + 7, max(0, ax - iw // 2 - 6):ax + iw // 2 + 7]
+                isc = (float(cv2.matchTemplate(q, ic, cv2.TM_CCOEFF_NORMED).max())
+                       if q.shape[0] >= ih and q.shape[1] >= iw else 0.0)
+                ok = isc >= BADGE_ICON_MIN
+            cands.append((float(m), cx, cy, ok))
+            rr[max(0, l[1] - th):l[1] + th, max(0, l[0] - tw):l[0] + tw] = -1
+        if not cands:
+            return None, None, 0.0, 0.0
+        good = [c for c in cands if c[3]]
+        if not good:
+            return None, None, cands[0][0], 0.0
+        best = good[0]
+        second = max([c[0] for c in cands if c is not best] + [0.01])
+        if best[0] >= thr and best[0] / second >= ratio:
+            return best[1], best[2], best[0], second
+        return None, None, best[0], second
+    except Exception:
+        return None, None, 0.0, 0.0
 # 🌊 휘장 제작!! — **동시 2슬롯 번갈아(웨이브)** (2026-10-27 사용자 요청)
 #    *"슬롯별로 웨이브 2개씩만 주고 **한 개 완성하면 다른 거 한 개 바로 랜덤으로**
 #      들어가주고. 사람이 하는 것처럼 좀 **빠르면서**, **부하가 많이 걸려서 팅겨서는
@@ -26582,6 +26665,53 @@ class App(tk.Tk):
                 return
         click_log(f"{fkey} [{nm}] ⚠ 오토를 2번 눌러도 아직 켜져 보인다 (빛 {cn2}) — 손으로 확인해주세요")
 
+    def _badge_img_click(self, j, coord, slot):
+        """🖼 휘장 제작 칸 j — 등록 좌표는 **어느 클라인지 찾는 데만** 쓰고, 그림을 찾아 그 가운데를 누른다.
+        못 찾으면 누르지 않고 "이미지없음" (그 슬롯만 끝)."""
+        key = BADGE_IMG[j]
+        nm = (slot or {}).get("name", "?")
+        anc = coord
+        x = y = None
+        s1 = s2 = 0.0
+        big = None
+        for _t in range(BADGE_IMG_TRIES):
+            big = grab_window(anc)
+            x, y, s1, s2 = badge_img_find(big, key)
+            if x is not None:
+                break
+            nap(random.uniform(*BADGE_IMG_WAIT))
+        _lab = {"tab": "한정 탭", "week": "주차별 한정 제작", "item": "[+3] 휘장 선택 상자"}[key]
+        if x is None:
+            try:
+                if big is not None:
+                    import cv2
+                    import numpy as np
+                    os.makedirs(IMG_DIR, exist_ok=True)
+                    cv2.imencode(".png", np.ascontiguousarray(big[:, :, :3]))[1].tofile(
+                        os.path.join(IMG_DIR, f"_못찾음_badge_{j+1:02d}.png"))
+            except Exception:
+                pass
+            click_log(f"badge [{nm}] 좌표{j+1} 🖼 **{_lab}** 를 못 찾았다 (1등 {s1:.2f} · 2등 {s2:.2f} · "
+                      f"기준 {BADGE_IMG_THR[key][0]:.2f}·배수 {BADGE_IMG_THR[key][1]:.2f} · {BADGE_IMG_TRIES}번 봤다) "
+                      f"→ 누르지 않고 이 슬롯 중단 · 화면 click_templates/_못찾음_badge_{j+1:02d}.png")
+            self.status.set(f"🖼 [{nm}] 좌표{j+1} {_lab} 못 찾음 — 이 슬롯 중단")
+            self._note("badge", nm, f"좌표{j+1} {_lab} 그림 못 찾음 (1등 {s1:.2f})")
+            return "이미지없음"
+        rc = client_rect_at(anc[0], anc[1])
+        if not rc:
+            click_log(f"badge [{nm}] 좌표{j+1} 🖼 창을 못 찾아 누르지 않는다")
+            return "이미지없음"
+        kx = (rc[2] - rc[0]) / 546.0
+        ky = (rc[3] - rc[1]) / 307.0
+        px = int(round(rc[0] + (x + random.uniform(-2.5, 2.5)) * kx))
+        py = int(round(rc[1] + (y + random.uniform(-1.5, 1.5)) * ky))
+        click_log(f"badge [{nm}] 좌표{j+1} 🖼 **{_lab}** 찾음 (창 안 {x},{y} · 1등 {s1:.2f} · 2등 {s2:.2f}) "
+                  f"→ 그 자리를 누른다 (등록 좌표 {tuple(coord)} 는 안 쓴다)")
+        self.status.set(f"🖼 [{nm}] 좌표{j+1} {_lab} ({s1:.2f})")
+        self._click_log("badge", j, (px, py), slot, "그림")
+        click_at(px, py)
+        return "그림"
+
     def _do_click_or_wheel_body(self, fkey, j, coord, slot=None):
         """휠 칸수가 지정된 자리면 클릭 대신 휠을 그만큼 위로 굴린다.
         HOVER_INDICES 에 적힌 자리는 클릭하지 않고 '마우스만 올려놓는다'."""
@@ -26598,6 +26728,9 @@ class App(tk.Tk):
             click_log(f"{fkey} [{_en}] 좌표{j+1} ⎋ ESC 를 {_et}번 눌렀다")
             self.status.set(f"⎋ [{_en}] 좌표{j+1} — ESC")
             return "ESC"
+        # 🖼 휘장 4·5·6번 — 좌표 대신 그림 (2026-12-01)
+        if fkey == "badge" and BADGE_IMG_ON and j in BADGE_IMG and coord:
+            return self._badge_img_click(j, coord, slot)
         # 🎪 **이벤트등록 — 사냥터 리스트에서 그림으로 찾는다** (2026-11-25)
         if fkey == "circus" and j == CIRCUS_PICK_CELL and circus_pick_tpls():
             return self._circus_pick(coord, slot)
