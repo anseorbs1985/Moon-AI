@@ -77,6 +77,26 @@ def _merge_3way(base, remote, local, stats):
     return local
 
 
+def _atomic_json(path, data):
+    """🚨 coords.json 은 **임시파일 → 교체** 로만 쓴다 (2026-12-01 DESKTOP-DH2FG11 사고).
+    그냥 "w" 로 열면 쓰는 도중(0.1초) 파일이 반쯤 빈 상태가 되고, 그 순간 막 켜진 런처가
+    읽으면 '좌표 없음' 으로 보고 키 2개짜리로 덮어 좌표가 전멸했다."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+def _top_keys(path):
+    """좌표 파일 맨 위 키 개수 (못 읽으면 -1)."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return len(d) if isinstance(d, dict) else -1
+    except Exception:
+        return -1
+
+
 def _count_coords(path):
     """파일 안의 [x, y] 좌표 개수 — 동기화 결과 확인용."""
     try:
@@ -1963,8 +1983,7 @@ def coords_guard_restore(log):
                 else:
                     now.pop(k, None)        # 원래 없던 키는 없앤다
         if changed:
-            with open(dst, "w", encoding="utf-8") as f:
-                json.dump(now, f, ensure_ascii=False, indent=2)
+            _atomic_json(dst, now)
             log(f"   🔐 좌표 잠금: 허락하지 않은 {len(changed)}개를 되돌림 — "
                 + ", ".join(sorted(changed)[:8])
                 + (" …" if len(changed) > 8 else ""))
@@ -2211,8 +2230,7 @@ def restore_local_coords_once(log):
             st = time.strftime("%Y%m%d_%H%M%S")
             shutil.copy2(dst, os.path.join(ldir, "backups",
                                            f"{st}_before_rollback_coords.json"))
-        with open(dst, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _atomic_json(dst, data)
         _coords_guard_resnap(data)               # 잠금이 이걸 되돌리지 않게
         done[COORDS_ROLLBACK_ID] = time.strftime("%Y-%m-%d %H:%M:%S")
         save_done(done_p, done)
@@ -2504,8 +2522,7 @@ def main():
                             _cfg = json.load(_f)
                         if _cfg.get("float_memo_positions") != _use:
                             _cfg["float_memo_positions"] = _use
-                            with open(_cj, "w", encoding="utf-8") as _f:
-                                json.dump(_cfg, _f, ensure_ascii=False, indent=2)
+                            _atomic_json(_cj, _cfg)
                             log(f"   📝 메모 자리 복구: 마지막으로 옮겨둔 배치로 되돌림 "
                                 f"({_bak.get('saved')}) ✔")
                         else:
@@ -2713,8 +2730,7 @@ def main():
                     if _ch:
                         for k in _ch:
                             _loc[k] = _rem[k]
-                        with open(_dst, "w", encoding="utf-8") as _f:
-                            json.dump(_loc, _f, ensure_ascii=False, indent=2)
+                        _atomic_json(_dst, _loc)
                         log(f"   프리셋 동기화: {', '.join(_ch)} — 메인 것으로 반영 ✔")
                     else:
                         log("   프리셋: 받을 것 없음 (허락 목록에 적힌 것만 받습니다)")
@@ -2729,6 +2745,36 @@ def main():
                 bfns = sorted(os.listdir(bdir), reverse=True) if os.path.isdir(bdir) else []
                 for f in ("coords.json", "island_coords.json"):
                     dst = os.path.join(DESK, f)
+                    # 🚨 2026-12-01: 키 123개 → 2개(15KB) 로 깨졌는데 2000바이트보다 커서
+                    #    '정상' 으로 넘어갔다. 최근 이 컴퓨터 백업 중 키가 가장 많은 것의
+                    #    절반도 안 되면 깨진 것으로 보고 **그 수준의 가장 최근 백업**으로 되살린다.
+                    _shrunk = None
+                    if os.path.exists(dst) and os.path.getsize(dst) > 2000:
+                        try:
+                            _nk = _top_keys(dst)
+                            _cands = [os.path.join(bdir, fn) for fn in bfns
+                                      if fn.endswith(f"_desk_{f}") or fn.endswith(f"_before_update_{f}")][:20]
+                            _ks = [(_top_keys(c), c) for c in _cands]
+                            _mx = max([k for k, _ in _ks] + [0])
+                            if _mx >= 30 and 0 <= _nk < _mx * 0.5:
+                                _shrunk = next((c for k, c in _ks if k >= _mx * 0.9), None)
+                                if _shrunk:
+                                    log(f"   🚨 {f}: 키가 {_nk}개뿐 — 최근 백업은 {_mx}개였다 → 깨진 것으로 본다")
+                        except Exception as _e:
+                            log(f"   ⚠ {f} 키 개수 비교 실패: {_e}")
+                    if _shrunk:
+                        try:
+                            shutil.copy2(dst, os.path.join(bdir, time.strftime("%Y%m%d_%H%M%S")
+                                                           + f"_shrunk_{f}"))
+                        except Exception:
+                            pass
+                        shutil.copy2(_shrunk, dst); n += 1
+                        if f == "coords.json":      # 잠금이 깨진 사진으로 도로 되돌리지 않게
+                            with open(dst, encoding="utf-8") as _rf:
+                                _coords_guard_resnap(json.load(_rf))
+                        log(f"   🛟 {f} 깨짐 → 이 컴퓨터 백업에서 복구 ✔ ({os.path.basename(_shrunk)} · "
+                            f"깨진 것은 backups 에 _shrunk_ 로 보관)")
+                        continue
                     if os.path.exists(dst) and os.path.getsize(dst) > 2000:
                         log(f"   {f}: 로컬 좌표 정상 — 그대로 유지")
                         continue

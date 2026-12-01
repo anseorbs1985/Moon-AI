@@ -3225,11 +3225,40 @@ def save_cfg(cfg):
     # 이제: 디스크를 다시 읽고, **이 프로세스가 실제로 바꾼 키만** 그 위에 얹는다.
     # 그래서 낡은 프로세스가 저장해도 자기가 만진 것 외에는 남의 수정을 못 지운다.
     global _CFG_DISK
-    try:
-        with open(CONFIG_FILE, encoding="utf-8") as f:
-            disk = json.load(f)
-    except Exception:
-        disk = {}
+    # 🚨 **파일이 있는데 못 읽었으면 절대 쓰지 않는다** (2026-12-01 DESKTOP-DH2FG11 사고).
+    #    업데이터가 coords.json 을 쓰는 그 순간 읽으면 반쯤 빈 파일이라 json 오류가 난다.
+    #    예전엔 그걸 '빈 디스크(disk={})' 로 보고 내가 바꾼 키 2개만 얹어 써서
+    #    키 123개(409KB) → 2개(15KB) 로 **좌표가 전멸**했다. 잠깐 쉬고 다시 읽고, 끝내 못 읽으면 건너뛴다.
+    disk = None
+    for _try in range(5):
+        if not os.path.exists(CONFIG_FILE):
+            disk = {}
+            break
+        try:
+            with open(CONFIG_FILE, encoding="utf-8") as f:
+                disk = json.load(f)
+            if not isinstance(disk, dict):
+                disk = None
+            break
+        except Exception:
+            time.sleep(random.uniform(0.15, 0.35))
+    if disk is None:
+        try:
+            click_log("[좌표] ⚠ 좌표 파일을 못 읽어 저장을 건너뜀 — 다른 곳이 쓰는 중이거나 깨졌다 (덮어쓰지 않는다)")
+        except Exception:
+            pass
+        return
+    # 🚨 디스크 키가 내가 켜질 때 읽은 것의 절반도 안 되면 **누가 깨진 파일로 덮은 것**이다.
+    #    그 위에 얹으면 깨진 채로 굳는다 → 내가 읽어 둔 원본에 디스크 것을 겹쳐 되살린다.
+    if _CFG_DISK and len(_CFG_DISK) >= 30 and len(disk) < len(_CFG_DISK) * 0.5:
+        try:
+            click_log(f"[좌표] 🚨 좌표 파일 키가 {len(disk)}개로 줄어 있었다 (켜질 때 {len(_CFG_DISK)}개) "
+                      f"— 깨진 것으로 보고 켜질 때 읽은 좌표로 되살린다")
+        except Exception:
+            pass
+        _fix = json.loads(json.dumps(_CFG_DISK, ensure_ascii=False))
+        _fix.update(disk)
+        disk = _fix
     if _CFG_DISK:
         out = dict(disk)
         for k, v in shared.items():
