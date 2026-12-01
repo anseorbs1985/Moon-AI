@@ -49282,19 +49282,47 @@ class App(tk.Tk):
         except Exception:
             pass
         last_log = 0.0
+        why_log = 0.0
+        last_unmin = 0.0
+        hold_until = 0.0
+
+        def _why(msg):
+            nonlocal why_log
+            if time.time() - why_log > 600:          # 🩺 안 올린 이유 — 10분에 한 줄 (로컬 진단용)
+                why_log = time.time()
+                click_log("[수요일] 🩺 런처를 퍼플 위로 못 올림 — " + msg)
+
         while True:
             try:
                 time.sleep(random.uniform(1.5, 2.5))
                 if not WED_PURPLE_FRONT or time.localtime().tm_wday not in WED_PURPLE_DAYS:
                     continue
+                ph = self._purple_hwnd()
+                if not ph or u.IsIconic(ph):
+                    continue                         # 퍼플이 없거나 내려가 있다 — 지킬 것이 없다
                 if self._is_busy() or getattr(self, "_bg_jobs", None):
                     self._wed_busy_t = time.time()
+                    _why(f"작업이 도는 중 ({self._busy_label() if self._is_busy() else '자동 작업'})")
                     continue
                 if time.time() - getattr(self, "_wed_busy_t", 0) < WED_AFTER_BUSY:
                     continue                         # 작업이 막 끝났다 — 끝 복원이 먼저
-                ph = self._purple_hwnd()
                 me = getattr(self, "_me_hwnd", None)
-                if not ph or not me or u.IsIconic(ph) or u.IsIconic(me):
+                if not me:
+                    _why("런처 창 손잡이를 아직 모른다")
+                    continue
+                if u.IsIconic(me):
+                    # 🟣 최소화(작업표시줄)에 있어도 되살린다 (2026-12-02 사용자: *"업데이트 햇는데 여전히 뒤에잇는것들은?"*
+                    #    — 로컬은 뒤가 아니라 **최소화**돼 있었다). 되살린 지 1분 안에 사람이 또 내리면 30분은 그대로 둔다.
+                    if time.time() < hold_until:
+                        continue
+                    if last_unmin and time.time() - last_unmin < 60:
+                        hold_until = time.time() + 1800
+                        click_log("[수요일] 🙈 되살린 런처를 사람이 다시 내렸다 — 30분 동안은 그대로 둔다")
+                        continue
+                    u.ShowWindow(me, 4)              # SW_SHOWNOACTIVATE — 포커스는 안 뺏는다
+                    u.SetWindowPos(me, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+                    last_unmin = time.time()
+                    click_log("[수요일] 🟣 최소화돼 있던 메인런처를 퍼플 위로 되살렸다 (포커스는 안 뺏음)")
                     continue
                 # 퍼플이 런처보다 **위**에 있나 — 런처에서 위로(GW_HWNDPREV) 올라가며 퍼플을 만나면 위다
                 above, h, n = False, u.GetWindow(me, 3), 0
