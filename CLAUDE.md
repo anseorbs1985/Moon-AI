@@ -85,6 +85,7 @@
 
 - **메인런처는 앞으로 튀어나오지 않는다** — 작업이 끝나도, 업데이트가 끝나도 **맨 뒤**.
   🚫 `deiconify()`·`SetForegroundWindow`·`lift()` 로 되돌리지 말 것 (`_show_back_noactivate` · `_restore_back_quiet`).
+  (예외 하나: **수요일 퍼플이 뜨면 퍼플 앞으로** — 포커스 안 뺏음 · `WED_PURPLE_FRONT` · 2026-12-02 사용자 요청)
 - 🚫 **클로드 창을 자동으로 띄우거나 켜지 않는다.** 🚫 **폴더·문서(explorer)를 자동으로 열지 않는다** — 버튼으로만.
 - 창 단위 이벤트(`<Map>`·`<Configure>` 등)를 잡을 때는 `e.widget is self` 확인.
 - 바깥 창 핸들은 `int(win.wm_frame(), 16)` (`winfo_id()` 는 안쪽 창). `wm geometry` 는 테두리 기준, `winfo_root*` 는 안쪽 기준.

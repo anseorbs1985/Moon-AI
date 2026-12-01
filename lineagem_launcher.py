@@ -4231,6 +4231,15 @@ SLEEP_WAKE = ("fix", "jakwi", "dragon", "mondex", "resc", "herox", "circus", "ba
 #    창이 떠 있는데, 경고확인(5분 유휴 복구)이 절전으로만 보고 16클라에 Z·'절전모드 해제' 글자를 **계속** 눌렀다
 #    (전부 '3번 해도 안 깨어남'). 📏 그 창 글씨 1.00 · 저장 화면 345장 ≤0.46.
 #    → 그 창이 보이면 그 자리에서 멈추고 **MAINT_HOLD 동안 깨우기·경고확인을 쉰다** (아무 클라도 안 누른다).
+# 🟣 **수요일에는 퍼플이 뜨면 메인런처를 퍼플 앞으로** (2026-12-02 사용자: *"수요일날은 접속할때 퍼플앞에 메인런처를
+#    앞에다 둬줘 그래야 접속누르기가 편하지 아래 클릭햇다가 켜야하고 번거로움이 없어질거같아"*).
+#    점검 뒤 퍼플을 켜면 런처가 그 뒤에 숨어 작업표시줄을 눌러야 했다.
+#    · 퍼플이 **새로 뜰 때(또는 최소화에서 돌아올 때) 한 번만** 올린다 — 퍼플을 누를 때마다 덮지 않는다.
+#    · **포커스는 안 뺏는다**(SWP_NOACTIVATE · SW_SHOWNOACTIVATE) · 작업이 도는 중이면 안 올린다
+#      (접속 중엔 퍼플이 맨 앞이어야 그림·클릭이 맞는다 — 접속.md 2026-11-04).
+#    ⚠ '메인런처는 앞으로 튀어나오지 않는다' 의 **사용자 지정 예외**는 이것 하나다.
+WED_PURPLE_FRONT = True
+WED_PURPLE_DAYS  = (2,)           # 월=0 … 수=2
 MAINT_ON   = True
 MAINT_MIN  = 0.80
 MAINT_HOLD = 600                  # 초 — 이 동안은 다시 보지도 않는다 (지나면 다시 본다)
@@ -49149,6 +49158,36 @@ class App(tk.Tk):
                   f"{getattr(self, '_busy_task', None) or '없음'} · 섬실행기 "
                   f"{'돎' if self._island_running() else '안 돎'}")
 
+    def _wed_purple_loop(self):
+        """🟣 수요일 — 퍼플이 새로 뜨면 메인런처를 그 앞으로 (스레드 · 창 목록은 여기서만 본다)."""
+        import ctypes
+        u = ctypes.windll.user32
+        seen = None
+        while True:
+            try:
+                time.sleep(random.uniform(2.0, 3.2))
+                if not WED_PURPLE_FRONT or time.localtime().tm_wday not in WED_PURPLE_DAYS:
+                    seen = None
+                    continue
+                ph = self._purple_hwnd()
+                if not ph or u.IsIconic(ph):
+                    seen = None                      # 퍼플이 없거나 내려가 있다 — 다시 뜨면 또 올린다
+                    continue
+                if ph == seen:
+                    continue
+                if self._is_busy() or getattr(self, "_bg_jobs", None):
+                    continue                         # 작업 중 — 끝난 뒤 다시 본다 (seen 은 안 바꾼다)
+                me = getattr(self, "_me_hwnd", None)
+                if not me:
+                    continue
+                if u.IsIconic(me):
+                    u.ShowWindow(me, 4)              # SW_SHOWNOACTIVATE — 포커스는 안 뺏는다
+                u.SetWindowPos(me, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # HWND_TOP · NOSIZE·NOMOVE·NOACTIVATE
+                seen = ph
+                click_log("[수요일] 🟣 퍼플이 떠서 메인런처를 퍼플 앞으로 올렸다 (포커스는 안 뺏음 · 아무것도 안 누름)")
+            except Exception:
+                pass
+
     def _queue_tick(self):
         """1.5초마다 확인 — 스케줄(과거섬 등 자동 예약)만 한가해질 때 이어서 실행한다.
         사용자가 누른 실행은 대기열에 쌓지 않으므로 여기서 처리할 것이 없다.
@@ -49158,6 +49197,13 @@ class App(tk.Tk):
             self._refresh_rep_btn()
         except Exception:
             pass
+        if not getattr(self, "_wed_thr", None):
+            try:
+                self._me_hwnd = int(self.wm_frame(), 16)     # 바깥 창 (화면 스레드에서만 잰다)
+            except Exception:
+                self._me_hwnd = None
+            self._wed_thr = threading.Thread(target=self._wed_purple_loop, daemon=True)
+            self._wed_thr.start()
         try:
             self._runbtn_check()
         except Exception:
