@@ -2576,6 +2576,11 @@ BADGE_MISS_ESC = (4, 5)
 #    [확인] → ESC(제작 창) → ESC(메뉴) 로 끝난다.
 BADGE_SKIP_CELLS = (9,)           # 0부터 — 10번 칸(✕)
 BADGE_ESC_GAP = (0.9, 1.6)        # ESC 와 ESC 사이
+# 🧍 **사람처럼** (2026-12-01 사용자: *"사람이 하는 것처럼 랜덤 시간 다 넣었지 · esc도 알아서 랜덤시간"*)
+BADGE_PAUSE_P  = 0.14             # 이 확률로 칸 사이에 한 박자 멈칫
+BADGE_PAUSE    = (1.2, 3.6)
+BADGE_JIT      = 2                # 좌표 칸(1·2·3·7·8번)도 매번 같은 점을 누르지 않는다 (±px)
+BADGE_ESC_HOLD = (0.05, 0.14)     # ESC 를 누르고 있는 시간
 BADGE_SOLD_MIN = 0.85             # SOLD OUT 도장
 BADGE_SOLD_ICON_DX = -59          # 도장 가운데 → 그 줄 아이콘 가운데 (546 기준)
 BADGE_ICON_MIN = 0.88             # 휘장 아이콘 (1.00 · 인장 0.74)
@@ -2588,6 +2593,19 @@ def _badge_orange(img):
     i = img.astype(int)
     m = ((i[:, :, 2] > 150) & (i[:, :, 1] > 50) & (i[:, :, 0] < 110) & (i[:, :, 2] - i[:, :, 0] > 90))
     return (m * 255).astype("uint8")
+
+
+def badge_esc(times=2):
+    """⎋ 휘장 — ESC 를 한 번씩 **천천히**, 누르는 시간도 매번 다르게."""
+    for _k in range(times):
+        if _k:
+            nap(random.uniform(*BADGE_ESC_GAP))
+        try:
+            pyautogui.keyDown("esc")
+            nap(random.uniform(*BADGE_ESC_HOLD))
+            pyautogui.keyUp("esc")
+        except Exception:
+            press_esc(1)
 
 
 def badge_soldout(big):
@@ -26685,6 +26703,8 @@ class App(tk.Tk):
         r = self._do_click_or_wheel_body(fkey, j, coord, slot)
         if fkey == "badge" and j in BADGE_AFTER and r not in ("이미지없음",):
             nap(random.uniform(*BADGE_AFTER[j]))      # 🐢 휘장 — 그 칸 뒤 화면이 바뀔 시간
+        if fkey == "badge" and r not in ("이미지없음", "건너뜀") and random.random() < BADGE_PAUSE_P:
+            nap(random.uniform(*BADGE_PAUSE))         # 🧍 가끔 한 박자 멈칫
         try:
             if (r == "이미지없음" and j in STOP7_AUTO_OFF.get(fkey, ())
                     and (getattr(self, "_tele_ok", None) or {}).get(id(slot))):
@@ -26757,9 +26777,7 @@ class App(tk.Tk):
                     try:
                         self._focus_client_at(anc)
                         nap(random.uniform(0.3, 0.6))
-                        press_esc(1)
-                        nap(random.uniform(*BADGE_ESC_GAP))
-                        press_esc(1)
+                        badge_esc(2)
                     except Exception:
                         pass
                     return "이미지없음"
@@ -26790,9 +26808,7 @@ class App(tk.Tk):
                 try:
                     self._focus_client_at(anc)
                     nap(random.uniform(0.3, 0.6))
-                    press_esc(1)
-                    nap(random.uniform(*BADGE_ESC_GAP))
-                    press_esc(1)
+                    badge_esc(2)
                 except Exception:
                     pass
             self.status.set(f"🖼 [{nm}] 좌표{j+1} {_lab} 못 찾음 — 이 슬롯 중단")
@@ -26831,10 +26847,7 @@ class App(tk.Tk):
                 nap(random.uniform(0.20, 0.38))
             _et = ESC_CELL_TIMES.get(fkey, 1)
             if fkey == "badge":
-                for _k in range(_et):
-                    if _k:
-                        nap(random.uniform(*BADGE_ESC_GAP))   # ⎋ 천천히 한 번씩
-                    press_esc(1)
+                badge_esc(_et)                                 # ⎋ 천천히 한 번씩 · 누르는 시간도 랜덤
             else:
                 press_esc(_et)
             click_log(f"{fkey} [{_en}] 좌표{j+1} ⎋ ESC 를 {_et}번 눌렀다")
@@ -26846,6 +26859,9 @@ class App(tk.Tk):
         # 🖼 휘장 4·5·6번 — 좌표 대신 그림 (2026-12-01)
         if fkey == "badge" and BADGE_IMG_ON and j in BADGE_IMG and coord:
             return self._badge_img_click(j, coord, slot)
+        if fkey == "badge" and coord and ESC_CELLS.get(fkey) != j:
+            coord = (int(coord[0]) + random.randint(-BADGE_JIT, BADGE_JIT),
+                     int(coord[1]) + random.randint(-BADGE_JIT, BADGE_JIT))   # 🧍 매번 같은 점이 아니게
         # 🎪 **이벤트등록 — 사냥터 리스트에서 그림으로 찾는다** (2026-11-25)
         if fkey == "circus" and j == CIRCUS_PICK_CELL and circus_pick_tpls():
             return self._circus_pick(coord, slot)
