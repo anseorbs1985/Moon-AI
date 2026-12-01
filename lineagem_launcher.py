@@ -763,6 +763,14 @@ INV_QS_CNT_MIN  = 5               # 📏 노란 점 — 남아 있음 11·15 / �
 #    #04 는 둘째 칸에만 살아 있었다 → 첫째만 보면 또 올렸다. 숫자 점으로만 보면 '1,979' 가 9점·
 #    짧은 숫자는 4점(11-30 21:08 #01 — '비었다' 로 보고 또 올렸다).
 INV_QS_GEM_SLOTS = (1, 2)
+# 💎 **다 먹은 칸은 교체한다** (2026-12-01 사용자: *"아래에 배치를 하기로 햇자나 그런데 아래에 기존에 잇던게
+#    다 쓴것들은 교체를 해줘야지"*). 8개 클라 실측 — 은빛 한 칸은 살아 있고(0.82~0.89 · 밝기 255)
+#    분홍 칸은 다 먹어 흐렸는데(0.69~0.75 · 밝기 181~238) '한 칸이라도 살아 있으면 패스' 라 안 바꿨다.
+#    → 1·2번째 중 **다이아몬드 그림인데 흐린 칸**이 있으면 다른 칸이 살아 있어도 가방 다이아몬드를 그 칸에 올린다.
+#    📏 다이아몬드가 아닌 것(파란 결정 0.56)은 건드리지 않는다. 숫자 점은 둘째 칸에서 옆 칸 'LUK' 글씨가
+#       섞여(흐린 칸 10·12) 못 믿는다 → 그림 점수로만 가린다.
+INV_QS_GEM_DIM   = 0.62           # 이 이상이면 '다이아몬드 그림' (흐림 0.69~0.75 · 다른 것 ≤0.56)
+INV_QS_GEM_DIM_BR = (150, 245)    # 📏 흐린 칸 밝기 178~238 · 쓰는 순간 반짝이는 산 칸 255(그림 0.65) · 창에 덮여 어두움 64
 # 💎 빠른 칸이 비었는데 훑기에서 다이아몬드를 못 봤으면 **위로 올라가며 찾는다** (2026-12-01 사용자:
 #    *"드래곤다이아몬드 왜 아래에 배치를 안하냐 ? 너가 그냥 다 놓쳐버리는데"*). 11-25 부터 가방을
 #    아래쪽에서 열면 3~5칸만 올라가므로, 위쪽에 쌓인 다이아몬드는 한 번도 화면에 안 들어왔다.
@@ -36729,11 +36737,20 @@ class App(tk.Tk):
             _qa = inv_qs_auto(big)
             _qc = inv_qs_count(big)
             _live = []
+            _spent = []
             for _gs in INV_QS_GEM_SLOTS:
                 _lv, _lg, _lb = inv_qs_gem_live(big, _gs)
                 if _lv:
                     _live.append(f"{_gs}번째(그림 {_lg:.2f} · 밝기 {_lb:.0f})")
-            if _live and not (_qc >= INV_QS_CNT_MIN and _qa < INV_QS_AUTO_MIN):
+                elif (_lv is False and _lg >= INV_QS_GEM_DIM
+                      and INV_QS_GEM_DIM_BR[0] <= _lb <= INV_QS_GEM_DIM_BR[1]):
+                    _spent.append((_gs, _lg, _lb))
+            self._inv_qs_tgt = _spent[0][0] if _spent else 1
+            if _live and _spent:
+                click_log(f"[아이템정리] {tag} 💎 아래 빠른 칸 **{_spent[0][0]}번째 다이아몬드를 다 먹었다** "
+                          f"(그림 {_spent[0][1]:.2f} · 밝기 {_spent[0][2]:.0f}) — 살아 있는 칸({', '.join(_live)})은 "
+                          f"그대로 두고 **그 칸을 가방 다이아몬드로 교체**한다")
+            elif _live and not (_qc >= INV_QS_CNT_MIN and _qa < INV_QS_AUTO_MIN):
                 qs_busy = True
                 click_log(f"[아이템정리] {tag} 💎 아래 빠른 칸에 다이아몬드가 **이미 살아 있다** "
                           f"({', '.join(_live)}) — 다이아몬드는 건드리지 않고 넘어간다")
@@ -36941,7 +36958,8 @@ class App(tk.Tk):
                         # 🧺 두 번 누르지 않고 아래 빠른 칸에 올린다 — 이번 실행은 이것으로 끝
                         qs_done = True
                         stick = None
-                        if self._inv_qs_place(tag, P, anc, cx, cy, g):
+                        if self._inv_qs_place(tag, P, anc, cx, cy, g,
+                                              slot=getattr(self, "_inv_qs_tgt", 1) or 1):
                             done += 1
                         nap(random.uniform(*INV_GAP))
                         continue
@@ -37906,7 +37924,7 @@ class App(tk.Tk):
                   f"{time.time() - _tc:.1f}초) → 아래 빠른 칸에 올린다")
         if self._item_stop or not self._inv_hand_wait(tag):
             return
-        if self._inv_qs_place(tag, P, anc, cx, cy, g):
+        if self._inv_qs_place(tag, P, anc, cx, cy, g, slot=getattr(self, "_inv_qs_tgt", 1) or 1):
             self._inv_gem_pick = rank[g]
 
     def _inv_qs_place(self, tag, P, anc, cx, cy, g, slot=1):
@@ -37932,6 +37950,16 @@ class App(tk.Tk):
         nap(random.uniform(0.6, 1.0))
         b = grab_window(anc)
         qa = inv_qs_auto(b, slot) if b is not None else -1
+        if slot in INV_QS_GEM_SLOTS and g in INV_QS_GEM_GRP and slot > 1:
+            _lv, _lg, _lb = inv_qs_gem_live(b, slot) if b is not None else (None, -1.0, -1.0)
+            if _lv:
+                click_log(f"[아이템정리] {tag} 🧺 **{g}** 를 아래 빠른 칸 {slot}번째에 올렸다 — 살아 있다 "
+                          f"(그림 {_lg:.2f} · 밝기 {_lb:.0f} · 파란 점 {qa})")
+                return True
+            p = self._inv_shot(b, tag, "qs%d" % slot) if b is not None else ""
+            click_log(f"[아이템정리] ⚠ {tag} 🧺 {g} 를 빠른 칸 {slot}번째에 올렸는데 **살아 있는 다이아몬드로 안 보인다** "
+                      f"(그림 {_lg:.2f} · 밝기 {_lb:.0f}) · 화면 {p}")
+            return False
         if slot > 1:
             # 셋째·넷째 칸은 고를 때 빠른 칸 줄 전체가 파랗게 빛나 자동 표시로는 못 가린다 → 남은 숫자로 본다
             qc = inv_qs_count(b, slot) if b is not None else -1
