@@ -5,6 +5,39 @@ lineagem_watchdog.py
 import subprocess, sys, os, time
 import win32gui, win32con
 
+# 🚨 **저장소 폴더(Moon-AI)에서 켜지면 좌표를 읽기 전에 바탕화면 쪽으로 넘기고 꺼진다** (2026-12-01 사용자:
+#    *"재부팅 하니까 여기랑 좌표를 가져가서 기존 좌표가 없어짐, 재시작해야지 기존 좌표로 돌아왔어"*).
+#    런처는 **자기 폴더의** coords.json 을 읽는다. 저장소 폴더에도 런처와 **메인의 옛 좌표**가 있어서,
+#    재부팅 때 그쪽이 먼저 켜지면 메인 좌표로 돌고 **뮤텍스를 쥐어** 바탕화면 런처가 못 켜졌다.
+#    🚫 이 검사를 없애지 말 것 — 저장소 폴더의 좌표 파일은 그 컴퓨터 것이 아니다.
+try:
+    import os as _rg_os, sys as _rg_sys, subprocess as _rg_sp, time as _rg_t
+    _rg_b = _rg_os.path.dirname(_rg_os.path.abspath(__file__))
+    _rg_d = _rg_os.path.dirname(_rg_b)
+    _rg_me = _rg_os.path.basename(_rg_os.path.abspath(__file__))
+    if (_rg_os.path.isdir(_rg_os.path.join(_rg_b, ".git"))
+            and _rg_os.path.exists(_rg_os.path.join(_rg_d, _rg_me))):
+        _rg_wd = _rg_os.path.join(_rg_d, "lineagem_watchdog.py")
+        _rg_go = _rg_wd if _rg_os.path.exists(_rg_wd) else _rg_os.path.join(_rg_d, _rg_me)
+        try:
+            _rg_lg = _rg_os.path.join(_rg_os.environ.get("LOCALAPPDATA", _rg_d), "MoonAI", "click_log.txt")
+            with open(_rg_lg, "a", encoding="utf-8") as _rg_f:
+                _rg_f.write(_rg_t.strftime("%m-%d %H:%M:%S ") + "[시작] 🚨 저장소 폴더에서 " + _rg_me
+                            + " 가 켜졌다 (" + _rg_b + ") — 그 폴더 좌표는 이 컴퓨터 것이 아니다 → 바탕화면 "
+                            + _rg_os.path.basename(_rg_go) + " 로 넘기고 끈다" + chr(10))
+        except Exception:
+            pass
+        _rg_x = _rg_sys.executable
+        if _rg_x.lower().endswith("python.exe"):
+            _rg_x = _rg_x[:-10] + "pythonw.exe"
+        _rg_sp.Popen([_rg_x, _rg_go], cwd=_rg_d, creationflags=0x08000000)
+        _rg_sys.exit(0)
+except SystemExit:
+    raise
+except Exception:
+    pass
+
+
 BASE = os.path.dirname(os.path.abspath(__file__))
 LAUNCHER = os.path.join(BASE, "lineagem_launcher.py")
 PYW = sys.executable.replace("python.exe", "pythonw.exe")

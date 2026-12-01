@@ -1753,6 +1753,19 @@ def ensure_keepalive():
         pass
 
 
+def _task_points_elsewhere(name, wd):
+    """예약 작업 `name` 이 있는데 **바탕화면 워치독(wd)이 아닌 것**을 켜면 True (없거나 못 보면 False).
+    2026-12-01 — 재부팅 때 저장소 폴더 쪽이 켜져 로컬이 메인 좌표로 돈 사고 뒤 넣었다."""
+    try:
+        q = sh(["schtasks", "/Query", "/TN", name, "/V", "/FO", "LIST"])
+        if q.returncode != 0:
+            return False
+        out = (q.stdout or "").lower()
+        return wd.lower() not in out
+    except Exception:
+        return False
+
+
 def ensure_autostart_0450():
     """새벽 4시 50분 자동 시작 예약 작업 — 그 시각에 런처가 꺼져 있으면 워치독이 되살린다.
     (워치독은 이미 켜져 있으면 아무것도 하지 않으므로 중복 실행 걱정 없음)"""
@@ -1760,8 +1773,10 @@ def ensure_autostart_0450():
         exe = sys.executable.replace("python.exe", "pythonw.exe")
         wd = os.path.join(DESK, "lineagem_watchdog.py")
         q = sh(["schtasks", "/Query", "/TN", "LineageM_AutoStart_0450"])
-        if q.returncode == 0:
+        if q.returncode == 0 and not _task_points_elsewhere("LineageM_AutoStart_0450", wd):
             return
+        if q.returncode == 0:
+            log("   🚨 새벽 4:50 예약이 바탕화면 워치독이 아닌 것을 켜고 있었다 — 바탕화면 것으로 다시 만든다")
         r = sh(["schtasks", "/Create", "/F", "/TN", "LineageM_AutoStart_0450",
                 "/SC", "DAILY", "/ST", "04:50",
                 "/TR", f'"{exe}" "{wd}"'])
@@ -1793,6 +1808,9 @@ def ensure_logon_start():
         exe = sys.executable.replace("python.exe", "pythonw.exe")
         wd = os.path.join(DESK, "lineagem_watchdog.py")
         q = sh(["schtasks", "/Query", "/TN", "LineageM_Logon"])
+        if q.returncode == 0 and _task_points_elsewhere("LineageM_Logon", wd):
+            log("   🚨 재부팅 자동 시작이 바탕화면 워치독이 아닌 것을 켜고 있었다 — 바탕화면 것으로 다시 만든다")
+            q = sh(["schtasks", "/Query", "/TN", "LineageM_Logon_없음"])   # 아래에서 다시 만들게
         if q.returncode != 0:
             r = sh(["schtasks", "/Create", "/F", "/TN", "LineageM_Logon",
                     "/SC", "ONLOGON", "/DELAY", "0000:40",
