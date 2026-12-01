@@ -4239,6 +4239,12 @@ SLEEP_WAKE = ("fix", "jakwi", "dragon", "mondex", "resc", "herox", "circus", "ba
 #      (접속 중엔 퍼플이 맨 앞이어야 그림·클릭이 맞는다 — 접속.md 2026-11-04).
 #    ⚠ '메인런처는 앞으로 튀어나오지 않는다' 의 **사용자 지정 예외**는 이것 하나다.
 WED_PURPLE_FRONT = True
+# 🔓 **작업이 끝나면 '맨 뒤' 규칙을 없앤다** (2026-12-02 사용자: *"작업이 끝나면 맨 뒤 규칙을 없애죠 어차피 인제 리니지m 클라
+#    뒤에 메인런처가 옆고 옆으로 옮겨서 필요없자나"*). 📏 실측: 메인런처는 세로바로 x 2408~2576 · 클라 격자는 x 2352 에서
+#    끝난다 → **겹치지 않는다**. 오히려 퍼플(0~2560 전체 화면) 뒤로 숨어 작업표시줄을 눌러야 했다.
+#    → 끝나면 **보이게만 되살린다**(HWND_TOP · 포커스는 안 뺏음 · SW_SHOWNOACTIVATE). 실행 **시작** 때 내리는 것은 그대로.
+#    되돌리려면 BACK_AFTER_RUN = True.
+BACK_AFTER_RUN = False
 WED_PURPLE_DAYS  = (2,)           # 월=0 … 수=2
 # 🚨 (같은 날 고침) 작업 중에 뜬 퍼플을 '미뤘다가' **작업이 끝나는 순간** 런처를 꺼냈다 — 사용자: *"실행하면 아래로
 #    가야하는건데 … 튀어나오는것들이 잇고 뒤로가버리는애들이 잇다"*. → 작업 중에 뜬 퍼플은 **본 것으로 치고 안 올린다** ·
@@ -47970,6 +47976,32 @@ class App(tk.Tk):
         #    돌고 있는 작업 위로 창이 올라온다. 그 작업이 끝날 때 되살아난다.
         if self._is_busy():
             return
+        if not BACK_AFTER_RUN:
+            # 🔓 2026-12-02 — 맨 뒤로 밀지 않고 **보이게만** (포커스는 안 뺏는다)
+            self._quiet_restore = True
+            self._back_until = 0.0
+            try:
+                import ctypes
+                u = ctypes.windll.user32
+                try:
+                    hwnd = int(self.wm_frame(), 16)
+                except Exception:
+                    hwnd = 0
+                if hwnd:
+                    if self.state() != "normal":
+                        u.ShowWindow(hwnd, 4)          # SW_SHOWNOACTIVATE
+                        if self.state() != "normal":
+                            self.deiconify()
+                    u.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # HWND_TOP · 포커스 안 뺏음
+                else:
+                    self.deiconify()
+            except Exception:
+                try:
+                    self.deiconify()
+                except Exception:
+                    pass
+            self.after(700, lambda: setattr(self, "_quiet_restore", False))
+            return
         self._quiet_restore = True          # <Map>/포커스 핸들러의 '앞으로 올리기' 억제
         self._stay_back(4.0)                # 되돌아오려 해도 4초간 계속 뒤로 민다
         self._show_back_noactivate()        # ⚠ deiconify() 로 되돌리지 말 것 (앞으로 올라감)
@@ -48015,7 +48047,8 @@ class App(tk.Tk):
                     and not self._subc_soon()      # 🎪 곧 바꿀 클라가 남아 있다 — 창이 클라를 가린다
                     and time.time() - getattr(self, "_min_at", 0) > 3.0):
                 self._min_by_us = False
-                click_log("[복원] 작업이 끝났는데 최소화가 남아 있어 맨 뒤로 되살림")
+                click_log("[복원] 작업이 끝났는데 최소화가 남아 있어 되살림"
+                          + (" (맨 뒤로)" if BACK_AFTER_RUN else " (보이게 · 포커스 안 뺏음)"))
                 self._restore_back_quiet()
         except Exception:
             pass

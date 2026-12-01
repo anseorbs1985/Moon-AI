@@ -72,6 +72,16 @@ def main():
         time.sleep(1)
         hwnd = find_launcher_hwnd()
         if hwnd:
+            # 🟣 **수요일에는 뒤로 보내지 않는다** (2026-12-02 사용자: *"수요일에 재부팅 하면은 항상 메인런처를 앞으로
+            #    나오게 해죠 퍼플보다 위에"*) — 점검 뒤 퍼플이 전체 화면으로 떠서 런처가 그 뒤에 숨었다.
+            if time.localtime().tm_wday == 2:
+                try:
+                    win32gui.SetWindowPos(hwnd, win32con.HWND_TOP, 0, 0, 0, 0,
+                                          win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+                                          | win32con.SWP_NOACTIVATE)
+                except Exception:
+                    pass
+                break
             try:
                 win32gui.SetWindowPos(hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0,
                                       win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
