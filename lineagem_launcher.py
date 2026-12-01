@@ -4226,6 +4226,33 @@ MAIL_TEMPO     = (0.90, 1.12)    # 클라마다 제 속도 (들어갈 때 한 �
 MAIL_HOLD      = 0.10            # 10% 확률로 한 박자 더 쉰다 (사람이 화면 보는 시간)
 MAIL_HOLD_T    = (0.4, 1.0)
 SLEEP_WAKE = ("fix", "jakwi", "dragon", "mondex", "resc", "herox", "circus", "badge")
+# 🛠 **서버 점검 중이면 깨우지도 누르지도 않는다** (2026-12-02 06:36 사용자: *"너 지금 뭐 누르냐 왜 계속 다른곳을
+#    클릭하는거같은데 원인이 뭐냐 멈춰"*). 수요일 아침 점검 — 절전 화면 위에 「점검 중입니다. 게임을 종료합니다. [종료]」
+#    창이 떠 있는데, 경고확인(5분 유휴 복구)이 절전으로만 보고 16클라에 Z·'절전모드 해제' 글자를 **계속** 눌렀다
+#    (전부 '3번 해도 안 깨어남'). 📏 그 창 글씨 1.00 · 저장 화면 345장 ≤0.46.
+#    → 그 창이 보이면 그 자리에서 멈추고 **MAINT_HOLD 동안 깨우기·경고확인을 쉰다** (아무 클라도 안 누른다).
+MAINT_ON   = True
+MAINT_MIN  = 0.80
+MAINT_HOLD = 600                  # 초 — 이 동안은 다시 보지도 않는다 (지나면 다시 본다)
+MAINT_REG  = (140, 150, 410, 275) # 546 기준 — 가운데 창
+
+
+def maint_seen(anchor):
+    """🛠 그 클라에 '점검 중입니다' 창이 떠 있나 → (True/False, 점수)."""
+    try:
+        import cv2
+        import numpy as np
+        t = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, "maint_popup.png"), np.uint8), cv2.IMREAD_COLOR)
+        big = grab_window(anchor) if anchor else None
+        if t is None or big is None:
+            return False, 0.0
+        if big.shape[:2] != (307, 546):
+            big = cv2.resize(big, (546, 307), interpolation=cv2.INTER_AREA)
+        x0, y0, x1, y1 = MAINT_REG
+        sc = float(cv2.matchTemplate(np.ascontiguousarray(big[y0:y1, x0:x1, :3]), t, cv2.TM_CCOEFF_NORMED).max())
+        return sc >= MAINT_MIN, sc
+    except Exception:
+        return False, 0.0
 SLEEP_WAKE_KEY = "z"
 SLEEP_MATCH = 0.76      # 절전 화면 판정 기준.
 # 실측 491 창 — 자는 중 0.72~1.00 / 깨어 있을 때 0.39~0.50  → 0.68 이면 넉넉했다.
@@ -17762,7 +17789,7 @@ class App(tk.Tk):
         if not b or not b.winfo_exists():
             return
         try:
-            busy = self._is_busy()
+            busy = self._is_busy() or bool(getattr(self, "_bg_jobs", None))
         except Exception:
             busy = False
         if busy:
@@ -30086,6 +30113,19 @@ class App(tk.Tk):
 
         돌려주는 값 — 깨어났으면 True."""
         _who = f"#{si:02d} " if si else ""
+        if MAINT_ON:
+            if time.time() < getattr(self, "_maint_until", 0):
+                return False                       # 🛠 점검 중 — 아무것도 누르지 않는다
+            _mt, _ms = maint_seen(anchor)
+            if _mt:
+                self._maint_until = time.time() + MAINT_HOLD
+                click_log(f"[{tag}] {_who}🛠 **서버 점검 중** 창이 떠 있다 (일치도 {_ms:.2f}) — 깨우지도 누르지도 않고 "
+                          f"{MAINT_HOLD // 60}분 동안 깨우기·경고확인을 쉰다")
+                try:
+                    self.after(0, lambda: self.status.set("🛠 서버 점검 중 — 깨우기·경고확인을 쉽니다"))
+                except Exception:
+                    pass
+                return False
         self._wake_mark(anchor)      # F11 감시가 깨운 것도 런처가 알아야 한다
         for w in range(SLEEP_WAKE_TRIES):
             try:
@@ -32898,6 +32938,12 @@ class App(tk.Tk):
 
         ⚠ 버튼을 다시 그리는 것(`_warn_refresh`)과 감시 시작(`_check_watch_start`)은
            **Tk 위젯을 만지므로** `self.after(0, …)` 로 UI 에 넘긴다."""
+        if MAINT_ON and time.time() < getattr(self, "_maint_until", 0):
+            if not getattr(self, "_maint_noted", 0) or time.time() - self._maint_noted > MAINT_HOLD:
+                self._maint_noted = time.time()
+                click_log(f"[경고확인] 🛠 서버 점검으로 쉬는 중 — 이번 바퀴는 건너뛴다 "
+                          f"(약 {int(self._maint_until - time.time())}초 뒤 다시 본다)")
+            return
         hit = self._check_hits()
         if hit is None and quiet:
             try:      # 조용히 실패해도 이유는 기록해 둔다 (원격 확인용)
@@ -33061,7 +33107,28 @@ class App(tk.Tk):
         _ord = [int(s) for s in slots]
         random.shuffle(_ord)
         _skip = []
+        _bgn = f"자는 클라 깨우기 {len(_ord)}개 (경고확인)"
+        self._bg_begin(_bgn)
+        try:
+            self._wake_slots_loop(_ord, hw, _skip)
+        finally:
+            self._bg_end(_bgn)
+        if _skip:
+            click_log(f"[경고확인] 방금 깨운 {len(_skip)}개는 건너뜀 {_skip}")
+        nap(random.uniform(0.4, 0.7))      # 화면 안정화
+        try:
+            if _fg0:
+                import win32gui
+                win32gui.SetForegroundWindow(_fg0)
+        except Exception:
+            pass
+
+    def _wake_slots_loop(self, _ord, hw, _skip):
+        """`_wake_slots` 의 한 클라씩 — ■ 를 누르면 다음 클라로 안 넘어간다."""
         for si in _ord:
+            if getattr(self, "_bg_stop", False):
+                click_log(f"[경고확인] ■ 멈춤 — 남은 클라는 깨우지 않는다")
+                return
             i = int(si) - 1
             if i < 0 or i >= len(hw):
                 continue
@@ -33072,15 +33139,6 @@ class App(tk.Tk):
                 _skip.append(si)
                 continue
             self._wake_until((cx, cy), si, tag="경고확인")
-        if _skip:
-            click_log(f"[경고확인] 방금 깨운 {len(_skip)}개는 건너뜀 {_skip}")
-        nap(random.uniform(0.4, 0.7))      # 화면 안정화
-        try:
-            if _fg0:
-                import win32gui
-                win32gui.SetForegroundWindow(_fg0)
-        except Exception:
-            pass
 
     def _check_watch_start(self, minutes=5):
         """5분 동안 15초마다 다시 봐서, 마크가 사라진 슬롯의 경고를 지운다."""
@@ -48927,6 +48985,30 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def _bg_begin(self, name):
+        """🟥 **런처가 스스로 클라를 누르는 일**(자동 깨우기 등)을 '실행 중' 으로 건다 (2026-12-02 사용자:
+        *"뭔가 돌아가고 잇으면 실행중인거니까 멈춤 버튼을 활성화 되야하는거 아니냐 · 런처에서 모든 실행하는것들은
+        멈춤버튼을 활성화 시켜줘야지 그래야 내가 뭔지 알고 멈추지"*). ■ 가 빨갛게 되고 상태줄에 이름이 나온다.
+        ■ 를 누르면 `_bg_stop` 이 서고, 그 일은 **다음 클라로 넘어가기 전에** 멈춘다.
+        ⚠ `_is_busy` 에는 넣지 않는다 — 넣으면 깨우기가 '작업이 끝나기를' 자기 자신을 기다린다."""
+        try:
+            if not isinstance(getattr(self, "_bg_jobs", None), dict):
+                self._bg_jobs = {}
+            self._bg_jobs[name] = time.time()
+            self._bg_stop = False
+            click_log(f"[실행중] 🟥 {name} — ■ 멈춤으로 멈출 수 있다")
+            self.after(0, lambda: (self.status.set(f"🟥 {name} 도는 중 — ■ 멈춤으로 멈춘다"),
+                                   self._refresh_stop_btn()))
+        except Exception:
+            pass
+
+    def _bg_end(self, name):
+        try:
+            (getattr(self, "_bg_jobs", None) or {}).pop(name, None)
+            self.after(0, self._refresh_stop_btn)
+        except Exception:
+            pass
+
     def _is_busy(self, exclude=None):
         """개별 작업 / 다야 OCR / 섬·던전 실행기가 돌고 있으면 True. exclude 이름은 무시."""
         bt = getattr(self, "_busy_task", None)
@@ -52716,6 +52798,7 @@ class App(tk.Tk):
         except Exception:
             pass
         self._stop_flag      = True
+        self._bg_stop        = True          # 🟥 자동으로 누르던 일(깨우기 등)도
         self._past_stop      = True
         self._sched_stop     = True
         self._hunt_stop      = True
