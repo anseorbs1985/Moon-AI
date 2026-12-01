@@ -8586,6 +8586,19 @@ def find_repo_dir():
     return None
 
 
+def pc_memo_tag():
+    """🏷 이 컴퓨터가 **몇 번**인지 — 런처 위쪽 메모 칸(`fold_memo`) 앞 두 줄 (2026-12-01 사용자:
+    *"메인런처 상단에 번호 맞춰둔거랑 … 이름이 비교해줄래"*). 진단 기록 머리에 같이 적어
+    메인이 윈도 컴퓨터 이름 ↔ 사용자 번호를 잇는다. 메모 칸 글만 올린다 (좌표·계정은 안 올린다)."""
+    try:
+        with open(CONFIG_FILE, encoding="utf-8") as f:
+            memo = str(json.load(f).get("fold_memo") or "")
+        rows = [r.strip() for r in memo.splitlines() if r.strip()][:2]
+        return " / ".join(rows)[:60]
+    except Exception:
+        return ""
+
+
 def share_diag(fkey, lines, shots=()):
     """**진단 내용만** 저장소 `diag/` 에 올린다 — 메인에서 실시간으로 로컬 상태를 본다.
 
@@ -8602,6 +8615,15 @@ def share_diag(fkey, lines, shots=()):
         os.makedirs(dd, exist_ok=True)
         rel = []
         tf = os.path.join(dd, who + "_" + fkey + ".txt")
+        # 🏷 머리에 '메모 칸 = 사용자가 붙인 번호' 를 같이 적는다
+        lines = list(lines)
+        _memo = pc_memo_tag()
+        _i = next((i for i, x in enumerate(lines[:5]) if str(x).startswith("컴퓨터: ")), None)
+        _tagl = "메모(번호): " + (_memo or "(비어 있음)")
+        if _i is None:
+            lines.insert(1 if lines else 0, _tagl)
+        else:
+            lines.insert(_i + 1, _tagl)
         with open(tf, "w", encoding="utf-8") as f:
             f.write(NLCH.join(lines))
         rel.append("diag/" + os.path.basename(tf))
