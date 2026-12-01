@@ -1734,8 +1734,11 @@ def _show_launcher():
     for h in found:
         u.ShowWindow(h, 4)          # SW_SHOWNOACTIVATE — 보이게만, 앞으로는 안 올린다
         try:
-            # HWND_BOTTOM(1) + SWP_NOSIZE|NOMOVE|NOACTIVATE → 클라 뒤에 그대로
-            u.SetWindowPos(h, 1, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
+            # 🔓 2026-12-02 사용자: *"퍼플 위에 메인런처를 켜달라니까 왜 로컬들은 계속 뒤로 가냐고 · 업데이트를 햇자나"*
+            #    — 업데이트가 끝날 때 여기서 **맨 뒤(HWND_BOTTOM)** 로 밀어 퍼플(전체 화면) 뒤에 숨었다.
+            #    '작업 끝나면 맨 뒤' 규칙을 없앤 것과 같이 → **보이게만**: HWND_TOP(0) + NOSIZE|NOMOVE|NOACTIVATE (포커스는 안 뺏는다)
+            #    세로바(x 2408~)는 클라 격자(~x 2352)와 안 겹친다.
+            u.SetWindowPos(h, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)
         except Exception:
             pass
 

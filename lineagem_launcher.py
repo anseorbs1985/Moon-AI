@@ -4249,7 +4249,7 @@ WED_PURPLE_DAYS  = (2,)           # 월=0 … 수=2
 # 🚨 (같은 날 고침) 작업 중에 뜬 퍼플을 '미뤘다가' **작업이 끝나는 순간** 런처를 꺼냈다 — 사용자: *"실행하면 아래로
 #    가야하는건데 … 튀어나오는것들이 잇고 뒤로가버리는애들이 잇다"*. → 작업 중에 뜬 퍼플은 **본 것으로 치고 안 올린다** ·
 #    작업이 끝난 뒤 WED_AFTER_BUSY 초 동안도 안 올린다 (끝난 뒤 '맨 뒤' 규칙이 이긴다). 손으로 퍼플을 켰을 때만 올린다.
-WED_AFTER_BUSY   = 60
+WED_AFTER_BUSY   = 3              # 작업이 끝난 뒤 이만큼은 끝 복원에 맡긴다
 MAINT_ON   = True
 MAINT_MIN  = 0.80
 MAINT_HOLD = 600                  # 초 — 이 동안은 다시 보지도 않는다 (지나면 다시 본다)
@@ -49267,39 +49267,50 @@ class App(tk.Tk):
                   f"{'돎' if self._island_running() else '안 돎'}")
 
     def _wed_purple_loop(self):
-        """🟣 수요일 — 퍼플이 새로 뜨면 메인런처를 그 앞으로 (스레드 · 창 목록은 여기서만 본다)."""
+        """🟣 수요일 — 메인런처를 **늘 퍼플 위에** 둔다 (작업 중만 빼고 · 스레드).
+
+        2026-12-02 사용자: *"퍼플 위에 메인런처를 켜달라니까 왜 로컬들은 계속 뒤로 가냐고"* · *"업데이트를 햇자나"*.
+        예전(같은 날 아침)엔 퍼플 하나에 **한 번만** 올려서, 그 뒤 업데이트 프로그램(`_show_launcher` 의 HWND_BOTTOM)이
+        다시 밀어도 안 올렸다. → 2초쯤마다 **퍼플이 런처보다 위에 있으면** 런처를 올린다 (포커스는 안 뺏는다).
+        · 작업이 도는 중이면 안 올린다 (접속 중엔 퍼플이 맨 앞이어야 그림·클릭이 맞는다).
+        · 사용자가 런처를 최소화해 둔 것은 되살리지 않는다."""
         import ctypes
         u = ctypes.windll.user32
-        seen = None
+        try:
+            u.GetWindow.restype = ctypes.c_void_p
+            u.GetWindow.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        except Exception:
+            pass
+        last_log = 0.0
         while True:
             try:
-                time.sleep(random.uniform(2.0, 3.2))
+                time.sleep(random.uniform(1.5, 2.5))
                 if not WED_PURPLE_FRONT or time.localtime().tm_wday not in WED_PURPLE_DAYS:
-                    seen = None
                     continue
-                _busy = self._is_busy() or bool(getattr(self, "_bg_jobs", None))
-                if _busy:
-                    self._wed_busy_t = time.time()   # 작업 중 — 끝난 뒤 WED_AFTER_BUSY 초는 안 올린다
-                ph = self._purple_hwnd()
-                if not ph or u.IsIconic(ph):
-                    seen = None                      # 퍼플이 없거나 내려가 있다 — 다시 뜨면 또 올린다
-                    continue
-                if _busy:
-                    seen = ph                        # 작업 중에 뜬(보인) 퍼플 — 끝난 뒤에도 안 올린다
-                    continue
-                if ph == seen:
+                if self._is_busy() or getattr(self, "_bg_jobs", None):
+                    self._wed_busy_t = time.time()
                     continue
                 if time.time() - getattr(self, "_wed_busy_t", 0) < WED_AFTER_BUSY:
-                    seen = ph                        # 작업이 막 끝났다 — 런처는 맨 뒤에 둔다
-                    continue
+                    continue                         # 작업이 막 끝났다 — 끝 복원이 먼저
+                ph = self._purple_hwnd()
                 me = getattr(self, "_me_hwnd", None)
-                if not me:
+                if not ph or not me or u.IsIconic(ph) or u.IsIconic(me):
                     continue
-                if u.IsIconic(me):
-                    u.ShowWindow(me, 4)              # SW_SHOWNOACTIVATE — 포커스는 안 뺏는다
+                # 퍼플이 런처보다 **위**에 있나 — 런처에서 위로(GW_HWNDPREV) 올라가며 퍼플을 만나면 위다
+                above, h, n = False, u.GetWindow(me, 3), 0
+                while h and n < 4000:
+                    if int(h) == int(ph):
+                        above = True
+                        break
+                    h = u.GetWindow(h, 3)
+                    n += 1
+                if not above:
+                    continue
                 u.SetWindowPos(me, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # HWND_TOP · NOSIZE·NOMOVE·NOACTIVATE
-                seen = ph
-                click_log("[수요일] 🟣 퍼플이 떠서 메인런처를 퍼플 앞으로 올렸다 (포커스는 안 뺏음 · 아무것도 안 누름)")
+                if time.time() - last_log > 600:
+                    last_log = time.time()
+                    click_log("[수요일] 🟣 퍼플이 메인런처를 덮고 있어 런처를 퍼플 위로 올렸다 "
+                              "(포커스는 안 뺏음 · 아무것도 안 누름 · 이 줄은 10분에 한 번만)")
             except Exception:
                 pass
 
