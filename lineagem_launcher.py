@@ -49974,15 +49974,15 @@ class App(tk.Tk):
             try:
                 w, h = r[2] - r[0], r[3] - r[1]
                 nm = win32gui.GetWindowText(hw) or ""
-                try:
-                    win32gui.SetForegroundWindow(hw)
-                except Exception:
-                    pass
+                _fg = self._enter_front(hw)
                 nap(random.uniform(*ENTER_FOCUS))
                 # ① 맨 위 캐릭 줄을 눌러 **확실히** 고른다
                 tx = r[0] + int(w * ENTER_TOP_CHAR[0])
                 ty = r[1] + int(h * ENTER_TOP_CHAR[1])
                 pyautogui.click(tx, ty)
+                if not _fg:
+                    nap(random.uniform(0.66, 0.95))     # 🎯 맨 앞이 아니었다 — 한 번 더 (두 번 누르기 안 되게)
+                    pyautogui.click(tx + random.randint(-2, 2), ty + random.randint(-1, 1))
                 nap(random.uniform(*ENTER_PICK_GAP))
                 # ② [입장하기] — 🖱 **커서를 올린 뒤** 누른다. 그냥 누르면 씹힌다
                 #    (2026-11-04 실측: 캐릭은 선택됐는데 버튼만 안 먹었다).
@@ -50141,10 +50141,25 @@ class App(tk.Tk):
         return relo, chrs, logi, n
 
     def _enter_front(self, hw):
-        try:
-            win32gui.SetForegroundWindow(hw)
-        except Exception:
-            pass
+        """🎮 그 클라를 맨 앞으로 — **정말 맨 앞이 됐나** 돌려준다 (2026-12-02).
+
+        사용자: *"로컬에서 자꾸 제일 위에 케릭을 클릭해서 들어가야하는데 두번째 케릭을 접속하는 이유는 뭐냐"*.
+        예전엔 올리라고 **부탁만** 하고 바로 맨 위 캐릭을 눌렀다 → 윈도가 거부하거나 늦으면 그 클릭은
+        '창 활성화' 로만 먹히고, 뒤의 [입장하기] 는 먹혀서 **게임이 기억하던 마지막 캐릭(둘째)** 으로 들어갔다."""
+        import ctypes
+        u = ctypes.windll.user32
+        for _k in range(3):
+            try:
+                win32gui.SetForegroundWindow(hw)
+            except Exception:
+                pass
+            _t0 = time.time()
+            while time.time() - _t0 < 0.7:
+                if u.GetForegroundWindow() == hw:
+                    nap(random.uniform(0.12, 0.24))
+                    return True
+                time.sleep(0.05)
+        return False
 
     def _enter_game_all(self, tag="", wait=True):
         """🎮 **단계별로 16개를 한꺼번에** 들여보낸다.
@@ -50208,11 +50223,17 @@ class App(tk.Tk):
             for _k, (i, nm, hw, r, ee) in enumerate(chrs):
                 if getattr(self, "_stop_flag", False):
                     break
-                self._enter_front(hw)
+                _fg = self._enter_front(hw)
                 w, h = r[2] - r[0], r[3] - r[1]
                 tx = r[0] + int(w * ENTER_TOP_CHAR[0])
                 ty = r[1] + int(h * ENTER_TOP_CHAR[1])
                 pyautogui.click(tx, ty)             # ① 맨 위 캐릭
+                if not _fg:
+                    # 🎯 창이 맨 앞이 아니었다 — 첫 클릭은 '창 활성화' 로만 먹혔을 수 있다 → 맨 위 캐릭을 **한 번 더**
+                    #    (0.65초 넘게 띄운다 — 더 짧으면 두 번 누르기로 잡혀 바로 입장해 버린다)
+                    nap(random.uniform(0.66, 0.95))
+                    pyautogui.click(tx + random.randint(-2, 2), ty + random.randint(-1, 1))
+                    click_log("[입장] 🎯 #%02d %s — 창이 맨 앞이 안 돼 맨 위 캐릭을 한 번 더 눌렀다" % (i, nm))
                 nap(random.uniform(*ENTER_FAST_PICK))
                 # ② [입장하기] — 🖱 커서를 올린 뒤 (그냥 누르면 씹힌다)
                 hover_click(r[0] + ee[0], r[1] + ee[1], ENTER_FAST_HOVER)
@@ -53679,6 +53700,25 @@ class App(tk.Tk):
                 self._enter_game_all("[접속끝]")
             except Exception as _e:
                 click_log(f"[입장] ⚠ 오류 — {_e}")
+            # 🕳 **빈 자리 진단** (2026-12-02 사용자: *"다 접속을 하고 나서 접속이 안된 빈공간이 보이면 너가 다시 접속을
+            #    좀 해줫으면 좋겟는데 클라들이 빈 공간들이 많아"*). 다시 접속은 계정 전환이 들어가 위험해서,
+            #    먼저 **왜 비는지** 로컬 기록을 메인으로 올린다 (diag/ 만 · 좌표·계정은 안 올린다).
+            try:
+                _nw = self._game_win_count()
+                if _nw < ENTER_WAIT_N:
+                    click_log(f"[접속] 🕳 접속이 끝났는데 게임 창이 {_nw}/{ENTER_WAIT_N}개 — 빈 자리 {ENTER_WAIT_N - _nw}개")
+                    try:
+                        _ln = io.open(CLICK_LOG, encoding="utf-8", errors="replace").read().splitlines()[-1500:]
+                        _keep = [x for x in _ln if any(t in x for t in ("[접속]", "[입장]", "[퍼플", "[계정", "[재시작]"))][-400:]
+                        threading.Thread(target=share_diag, args=("login", [
+                            "=== 진단 접속 — 빈 자리 ===",
+                            "컴퓨터: " + __import__("socket").gethostname(),
+                            "게임 창: %d / %d" % (_nw, ENTER_WAIT_N), "", "[이번 접속 기록]"] + _keep),
+                            daemon=True).start()
+                    except Exception as _e2:
+                        click_log(f"[접속] 🕳 진단 올리기 실패 — {_e2}")
+            except Exception:
+                pass
 
             active = [(i, s) for i, s in enumerate(self.cfg.get("click_slots", []))
                       if s[0] and s[1]]
