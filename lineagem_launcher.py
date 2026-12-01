@@ -758,6 +758,15 @@ INV_QS_CNT_MIN  = 5               # 📏 노란 점 — 남아 있음 11·15 / �
 #    #04 는 둘째 칸에만 살아 있었다 → 첫째만 보면 또 올렸다. 숫자 점으로만 보면 '1,979' 가 9점·
 #    짧은 숫자는 4점(11-30 21:08 #01 — '비었다' 로 보고 또 올렸다).
 INV_QS_GEM_SLOTS = (1, 2)
+# 💎 빠른 칸이 비었는데 훑기에서 다이아몬드를 못 봤으면 **위로 올라가며 찾는다** (2026-12-01 사용자:
+#    *"드래곤다이아몬드 왜 아래에 배치를 안하냐 ? 너가 그냥 다 놓쳐버리는데"*). 11-25 부터 가방을
+#    아래쪽에서 열면 3~5칸만 올라가므로, 위쪽에 쌓인 다이아몬드는 한 번도 화면에 안 들어왔다.
+INV_GEM_HUNT     = True
+INV_GEM_HUNT_MAX = 160              # 휠 이만큼까지 올라가 본다 (맨 위에 닿으면 바로 멈춘다)
+INV_GEM_HUNT_K   = (1, 2)           # 한 번에 1~2칸 (한 줄 35px — 줄을 건너뛰지 않는다)
+# 🃏 같은 화면에서는 **카드를 상자보다 먼저** 깐다 (2026-12-01 사용자: *"상자를 까기전에 카드가 잇으면
+#    카드들을 먼저 까라"*) — 가방이 꽉 차도 카드를 까면 자리가 난다
+INV_CARD_FIRST   = ("card_", "syn_")
 INV_QS_LIVE_BR   = 220            # 아이콘 밝기(95%) — 살아 있음 255 / 흐림 ≤181
 INV_QS_GEM_MIN   = 0.78           # 다이아몬드 그림 점수
 INV_QS_GEM_GRP   = ("gem_pink2", "gem_pink", "gem_silver")
@@ -36792,7 +36801,8 @@ class App(tk.Tk):
                 hits = [h for h in hits if h[2] not in rank or (pick is not None and rank[h[2]] == pick
                                                                 and h[2] not in skip and not capped
                                                                 and not qs_busy and not qs_done)]
-                hits.sort(key=lambda h: (h[2] not in eatf, h[0], h[1]))   # 🥇 먼저 먹을 것 → 화면 위 → 아래
+                hits.sort(key=lambda h: (h[2] not in eatf, not h[2].startswith(INV_CARD_FIRST),
+                                         h[0], h[1]))   # 🥇 먼저 먹을 것 → 🃏 카드 → 화면 위 → 아래
                 # 🎯 누르기 시작한 칸이 아직 있으면 **그 칸부터** (2026-11-19 사용자: *"하나 누르고 다른 거
                 #    눌렀다가 또 있으니까 하나 누르고 이러지 말고 하나씩 끝까지 완벽하게"*)
                 if stick:
@@ -37024,6 +37034,13 @@ class App(tk.Tk):
                 click_log(f"[아이템정리] {tag} 🔁 상자를 깠다 — **아래쪽을 한 번 더 훑는다** "
                           f"(끝에서 {_cl}칸 올라갔다 다시 내려간다)")
                 continue
+            if (INV_GEM_HUNT and INV_QS_ON and fams and not qs_busy and not qs_done and pick is None
+                    and not capped and not self._item_stop and done < INV_OPEN_MAX):
+                self._inv_gem_hunt_run(tag, P, anc, grab, lx, ly, skip, rank, fam_done, _pos)
+                if getattr(self, "_inv_gem_pick", None) is not None:
+                    pick = self._inv_gem_pick
+                    qs_done = True
+                    done += 1
             break
         if pick is not None and _nf:
             try:
@@ -37781,6 +37798,49 @@ class App(tk.Tk):
                     pyautogui.mouseUp(x, y)
                 except Exception:
                     pass
+
+    def _inv_gem_hunt_run(self, tag, P, anc, grab, lx, ly, skip, rank, fam_done, pos):
+        """💎 빠른 칸이 비었는데 훑는 동안 다이아몬드를 못 봤다 — **위로 한두 칸씩** 올라가며 찾고,
+        보이면 차례가 가장 앞선 것을 빠른 칸에 올린다. 맨 위에 닿거나 못 찾으면 그냥 끝낸다.
+        올렸으면 self._inv_gem_pick = 그 차례 번호, 아니면 None."""
+        self._inv_gem_pick = None
+        _tc, _cl, _miss = time.time(), 0, 0
+        click_log(f"[아이템정리] {tag} 💎 빠른 칸이 비었는데 다이아몬드를 아직 못 봤다 → **위로 올라가며 찾는다**")
+        big = grab()
+        found = None
+        while big is not None and not self._item_stop:
+            hh = [h for h in inv_find(big, skip) if h[2] in rank and rank[h[2]] not in fam_done]
+            if hh:
+                found = min(hh, key=lambda h: (pos[rank[h[2]]], h[0], h[1]))
+                break
+            if _cl >= INV_GEM_HUNT_MAX or _miss >= 2:
+                break
+            if not self._inv_hand_wait(tag):
+                return
+            pv = inv_list(big)
+            k = random.randint(*INV_GEM_HUNT_K)
+            for i in range(k):
+                if i:
+                    nap(random.uniform(*INV_BURST_GAP))
+                wheel_at(lx, ly, 1)
+            _cl += k
+            nap(random.uniform(*INV_WHEEL_GAP))
+            b2 = grab()
+            if b2 is None:
+                break
+            _miss = _miss + 1 if not inv_moved(pv, inv_list(b2)) else 0
+            big = b2
+        if found is None:
+            click_log(f"[아이템정리] {tag} 💎 위로 {_cl}칸 올라가 봤는데 **다이아몬드가 없다** "
+                      f"({time.time() - _tc:.1f}초" + (" · 맨 위에 닿았다" if _miss >= 2 else "") + ")")
+            return
+        cy, cx, g, v, col = found
+        click_log(f"[아이템정리] {tag} 💎 위로 {_cl}칸 올라가 **{g}** 를 찾았다 (일치도 {v:.2f} · 색차 {col:.1f} · "
+                  f"{time.time() - _tc:.1f}초) → 아래 빠른 칸에 올린다")
+        if self._item_stop or not self._inv_hand_wait(tag):
+            return
+        if self._inv_qs_place(tag, P, anc, cx, cy, g):
+            self._inv_gem_pick = rank[g]
 
     def _inv_qs_place(self, tag, P, anc, cx, cy, g, slot=1):
         """🧺 가방 칸 한 번 클릭(고름) → 아래 빠른 칸 n번째 클릭(올림) → 그 칸을 아래로 끌기(자동 켬)."""
