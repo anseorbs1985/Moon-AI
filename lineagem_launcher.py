@@ -595,6 +595,11 @@ INV_CHOICE_MAX  = (275, 209)          # [Max]
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
 INV_PATIENT     = {"holy_water": 6}   # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
 INV_PATIENT_NAP = (1.4, 2.4)          # 그 종류가 안 먹어졌으면 이만큼 더 쉬고 다시
+# 🃏 그 밖의 종류도 **한 번 깐 뒤에는** 바로 포기하지 않는다 (2026-12-01 로컬 기록 — 카드를 1번 깐 직후
+#    두 번 누르기가 0.5초 만에 '변화 없음' 두 번 → 남은 카드 묶음을 통째로 건너뛰었다.
+#    결과 창이 막 닫힌 순간이라 게임이 입력을 안 받은 것이다). 쉬고 다시 · 3번까지.
+INV_SAME_TRIES  = 3                   # 이번에 한 번이라도 깐 종류는 '변화 없음' 이 이만큼이면 건너뛴다
+INV_SAME_NAP    = (0.9, 1.5)          # 변화 없음 뒤 쉬는 시간
 INV_TIDY_N      = 3                   # 🧹 끝날 때 ≡ 메뉴·가방이 남았으면 몇 번까지 닫나
 INV_TIDY_NAP    = (0.6, 1.0)          # 그 전에 화면이 가라앉기를 (닫히는 중인 창을 또 보지 않게)
 # 📚 **룬 선택 상자 (이벤트)** — 2026-11-29 사용자 #03 녹화
@@ -763,7 +768,8 @@ INV_QS_GEM_SLOTS = (1, 2)
 #    아래쪽에서 열면 3~5칸만 올라가므로, 위쪽에 쌓인 다이아몬드는 한 번도 화면에 안 들어왔다.
 INV_GEM_HUNT     = True
 INV_GEM_HUNT_MAX = 160              # 휠 이만큼까지 올라가 본다 (맨 위에 닿으면 바로 멈춘다)
-INV_GEM_HUNT_K   = (1, 2)           # 한 번에 1~2칸 (한 줄 35px — 줄을 건너뛰지 않는다)
+INV_GEM_HUNT_K   = (2, 3)           # 한 번에 2~3칸 (90px — 보이는 목록 150px 라 줄을 건너뛰지 않는다)
+INV_GEM_HUNT_RE  = 6 * 3600         # 위까지 다 봤는데 없었던 클라는 이만큼 다시 안 찾는다
 # 🃏 같은 화면에서는 **카드를 상자보다 먼저** 깐다 (2026-12-01 사용자: *"상자를 까기전에 카드가 잇으면
 #    카드들을 먼저 까라"*) — 가방이 꽉 차도 카드를 까면 자리가 난다
 INV_CARD_FIRST   = ("card_", "syn_")
@@ -36924,9 +36930,12 @@ class App(tk.Tk):
                     if r == "same":
                         fails[g] = fails.get(g, 0) + 1
                         click_log(f"[아이템정리] {tag} ⚠ {g} 를 두 번 눌렀는데 아무 변화가 없다 ({fails[g]}번째)")
+                        _lim = INV_PATIENT.get(g, INV_SAME_TRIES if oks.get(g) else 2)
                         if g in INV_PATIENT and fails[g] < INV_PATIENT[g]:
                             nap(random.uniform(*INV_PATIENT_NAP))   # 🧪 성수 — 잠깐 쉬고 다시 먹는다
-                        if fails[g] >= INV_PATIENT.get(g, 2):
+                        elif fails[g] < _lim:
+                            nap(random.uniform(*INV_SAME_NAP))      # 🃏 결과 창이 막 닫혔을 수 있다
+                        if fails[g] >= _lim:
                             skip.add(g)
                             stick = None
                             click_log(f"[아이템정리] {tag} ⏭ {g} 는 이 클라에서 더 누르지 않는다")
@@ -36939,8 +36948,7 @@ class App(tk.Tk):
                     else:
                         done += 1
                         oks[g] = oks.get(g, 0) + 1
-                        if g in INV_PATIENT:
-                            fails[g] = 0              # 🧪 먹어졌으면 '연달아 안 먹어짐' 을 다시 센다
+                        fails[g] = 0                  # 🧪🃏 먹어졌으면 '연달아 안 먹어짐' 을 다시 센다 (모든 종류)
                         stick = (g, cx, cy)
                         if r in ("reward", "choice", "qty", "synth"):
                             got_new[0] = True
@@ -37804,6 +37812,11 @@ class App(tk.Tk):
         보이면 차례가 가장 앞선 것을 빠른 칸에 올린다. 맨 위에 닿거나 못 찾으면 그냥 끝낸다.
         올렸으면 self._inv_gem_pick = 그 차례 번호, 아니면 None."""
         self._inv_gem_pick = None
+        _none = getattr(self, "_inv_gem_none", None)
+        if _none is None:
+            _none = self._inv_gem_none = {}
+        if time.time() - _none.get(tag, 0) < INV_GEM_HUNT_RE:
+            return
         _tc, _cl, _miss = time.time(), 0, 0
         click_log(f"[아이템정리] {tag} 💎 빠른 칸이 비었는데 다이아몬드를 아직 못 봤다 → **위로 올라가며 찾는다**")
         big = grab()
@@ -37831,8 +37844,11 @@ class App(tk.Tk):
             _miss = _miss + 1 if not inv_moved(pv, inv_list(b2)) else 0
             big = b2
         if found is None:
+            if _miss >= 2:
+                _none[tag] = time.time()            # 맨 위까지 봤는데 없다 — 한동안 다시 안 찾는다
             click_log(f"[아이템정리] {tag} 💎 위로 {_cl}칸 올라가 봤는데 **다이아몬드가 없다** "
-                      f"({time.time() - _tc:.1f}초" + (" · 맨 위에 닿았다" if _miss >= 2 else "") + ")")
+                      f"({time.time() - _tc:.1f}초" + (" · 맨 위에 닿았다 — 6시간 동안 다시 안 찾는다"
+                                                      if _miss >= 2 else "") + ")")
             return
         cy, cx, g, v, col = found
         click_log(f"[아이템정리] {tag} 💎 위로 {_cl}칸 올라가 **{g}** 를 찾았다 (일치도 {v:.2f} · 색차 {col:.1f} · "
