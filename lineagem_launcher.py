@@ -4250,6 +4250,7 @@ WED_PURPLE_DAYS  = (2,)           # 월=0 … 수=2
 #    가야하는건데 … 튀어나오는것들이 잇고 뒤로가버리는애들이 잇다"*. → 작업 중에 뜬 퍼플은 **본 것으로 치고 안 올린다** ·
 #    작업이 끝난 뒤 WED_AFTER_BUSY 초 동안도 안 올린다 (끝난 뒤 '맨 뒤' 규칙이 이긴다). 손으로 퍼플을 켰을 때만 올린다.
 WED_AFTER_BUSY   = 3              # 작업이 끝난 뒤 이만큼은 끝 복원에 맡긴다
+# 🎮 **리니지M 클라가 하나도 없을 때만** 퍼플 위로 올린다 (클라가 켜지면 손대지 않는다 — 같은 날 사용자 지시)
 MAINT_ON   = True
 MAINT_MIN  = 0.80
 MAINT_HOLD = 600                  # 초 — 이 동안은 다시 보지도 않는다 (지나면 다시 본다)
@@ -49306,6 +49307,14 @@ class App(tk.Tk):
                     continue
                 if time.time() - getattr(self, "_wed_busy_t", 0) < WED_AFTER_BUSY:
                     continue                         # 작업이 막 끝났다 — 끝 복원이 먼저
+                # 🎮 **리니지M 클라가 하나라도 켜져 있으면 손대지 않는다** (2026-12-02 사용자: *"메인런처 위로 올린다는건
+                #    클라가 안켜졌을때만 동의하는거야 클라가 켜지면 퍼플 뒤로 가는거야"* · *"클라가 잇는데 접속이 안된걸
+                #    접속할려는데 메인런처가 앞으로 오면 접속을 못하자나"*) — 빠진 캐릭을 퍼플에서 손으로 접속할 때 방해된다.
+                try:
+                    if self._game_win_count() > 0:
+                        continue
+                except Exception:
+                    continue
                 me = getattr(self, "_me_hwnd", None)
                 if not me:
                     _why("런처 창 손잡이를 아직 모른다")
