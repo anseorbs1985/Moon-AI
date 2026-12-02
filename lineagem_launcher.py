@@ -2128,7 +2128,17 @@ DGN2_REL = {
                          2: (428, 48),      # 칸3 거래소
                          3: (475, 18),      # 칸4 월드 거래소 탭
                          4: (131, 44)}),    # 칸5 판매 등록 탭
+    # 🎟 **인사이드 쿠폰등록!!** (2026-12-02 사용자: *"인사이드 쿠폰등록 100% 여기랑 똑같이 할수잇게 해죠"*)
+    #    메인 16슬롯을 창 기준으로 쟀다 — 가장 많은 7슬롯이 똑같고 나머지도 7칸 안 (창 546x307).
+    #    칸5 는 비어 있다 (붙여넣기는 칸4 를 누른 자리에서 한다). 칸15~19 도 비어 있다.
+    #    로컬은 🔄 뒤 **처음 [▶] 를 누를 때 한 번** 스스로 맞춘다 (`_incoupon_rel_once`) · 창의 [📐 좌표맞추기] 로도 된다.
+    "incoupon": (546, 307, {0: (523, 16), 1: (489, 202), 2: (423, 46), 3: (311, 93),
+                            5: (484, 93), 6: (281, 255), 7: (524, 16), 8: (524, 16),
+                            9: (525, 22), 10: (398, 52), 11: (242, 47), 12: (60, 76),
+                            13: (179, 94)}),
 }
+# 🎟 이 번호가 바뀌면 각 컴퓨터가 **한 번** 인사이드 쿠폰 좌표를 위 한 벌로 다시 맞춘다 (컴퓨터마다 한 번 · 기록은 LOCALAPPDATA)
+INCOUPON_REL_ID = "20261202a"
 RESC_SLOT_GAP = (1.5, 3.0)   # 슬롯 사이 (마지막 슬롯 뒤엔 생략)
 # 🎪 **보조 캐릭 서커스** (2026-11-18 사용자 요청)
 #    *"보조가 있는 케릭들은 서커스를 돌려야 하거든 … 좌측 퀘스트에 일일 신비한
@@ -21202,6 +21212,62 @@ class App(tk.Tk):
     INCOUPON_SNAP_KEEP = 5               # 실행 폴더를 몇 개까지 남기나
     INCOUPON_SNAP_DELAY = (0.9, 1.2)     # 누른 뒤 화면이 바뀔 때까지 (다음 클릭은 2초쯤 뒤)
 
+    def _incoupon_rel_once(self):
+        """🎟 이 컴퓨터에서 **한 번만** 인사이드 쿠폰 좌표를 `DGN2_REL["incoupon"]` 로 맞춘다 (2026-12-02).
+
+        로컬엔 2026-09-22 에 받은 **옛 창(491) 좌표**가 남아 있어 다른 곳을 누른다 — 사용자:
+        *"인사이드 쿠폰등록 100% 여기랑 똑같이 할수잇게 해죠"*. 좌표 파일을 보내지 않고 코드의 창 기준
+        한 벌을 **그 컴퓨터 클라 창 자리·크기**에 맞춰 넣는다. 끝나면 `incoupon_rel.json` 에 번호를 적어
+        **다시는 안 한다** (사용자가 나중에 직접 찍은 좌표를 건드리지 않게).
+        🚫 클라 16개를 못 찾으면 아무것도 안 하고 번호도 안 적는다 (다음 실행 때 다시 본다).
+        직전 좌표는 백업한다."""
+        try:
+            import shutil as _sh
+            mk = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "incoupon_rel.json")
+            try:
+                with open(mk, encoding="utf-8") as f:
+                    if (json.load(f) or {}).get("id") == INCOUPON_REL_ID:
+                        return
+            except Exception:
+                pass
+            rw, rh, rel = DGN2_REL["incoupon"]
+            rects = self._client_rects_by_slot()
+            if not rects or len(rects) < 16:
+                click_log("[incoupon] 📐 좌표를 창에 맞추려 했지만 리니지M 클라 16개를 못 찾았다 — 이번엔 그대로 (다음 실행 때 다시)")
+                return
+            bk = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "backups",
+                              time.strftime("%Y%m%d_%H%M%S") + "_before_incouponrel_coords.json")
+            try:
+                os.makedirs(os.path.dirname(bk), exist_ok=True)
+                _sh.copy2(CONFIG_FILE, bk)
+            except Exception:
+                bk = ""
+            cur = list(self.cfg.get("incoupon_slots") or [])
+            while len(cur) < 16:
+                cur.append({"name": "미등록", "enabled": True})
+            _old = sum(1 for _s in cur for _c in ((_s or {}).get("coords") or []) if _c)
+            for i in range(16):
+                L, T, R, B = rects[i][0], rects[i][1], rects[i][2], rects[i][3]
+                kx, ky = (R - L) / float(rw), (B - T) / float(rh)
+                sl = dict(cur[i]) if isinstance(cur[i], dict) else {"name": "미등록", "enabled": True}
+                cs = [None] * INCOUPON_CLICKS                 # 창 기준 한 벌 **그대로** (옛 칸은 지운다)
+                for j, (rx, ry) in rel.items():
+                    cs[j] = [int(round(L + rx * kx)), int(round(T + ry * ky))]
+                sl["coords"] = cs
+                cur[i] = sl
+            self.cfg["incoupon_slots"] = cur
+            save_cfg(self.cfg)
+            with open(mk, "w", encoding="utf-8") as f:
+                json.dump({"id": INCOUPON_REL_ID, "at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                           "backup": bk}, f, ensure_ascii=False)
+            click_log(f"[incoupon] 📐 인사이드 쿠폰 좌표를 이 컴퓨터 클라 창에 맞췄다 (한 번만 · {INCOUPON_REL_ID}) "
+                      f"— 전 {_old}개 → {len(rel) * 16}개 · #01 창 {tuple(rects[0][:2])} · 백업 {bk}")
+        except Exception as e:
+            try:
+                click_log(f"[incoupon] 📐 좌표 맞추기 오류 — {e!r}")
+            except Exception:
+                pass
+
     def _incoupon_snap_begin(self):
         try:
             import shutil
@@ -27890,6 +27956,8 @@ class App(tk.Tk):
         key, title, icon = self._dgn2_info(fkey)
         nclk = self._grid_spec(fkey)["clicks"]
         stop = f"_{fkey}_stop"
+        if fkey == "incoupon":
+            self._incoupon_rel_once()
         try:
             slots = self.cfg.get(key, [])
             if fkey in self.PASTE_FKEYS:
