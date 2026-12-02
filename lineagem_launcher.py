@@ -21193,6 +21193,97 @@ class App(tk.Tk):
         except Exception:
             return set()
 
+    # ── 🎟 인사이드 쿠폰등록 — **클릭마다 그 클라 화면을 찍어 둔다** (2026-12-02) ──
+    # 사용자: *"실패원인 분석하고 실수하지않도록 해줘 … 뭐가 실패한지를 모르겟어"*.
+    # 기록(click_log·coupon_debug)엔 16슬롯 전부 '좌표 14개 다 누름 · 붙여넣기 성공' 으로만 남아
+    # **어느 슬롯이 어디서 틀어졌는지 알 길이 없었다.** → 누른 뒤 화면을 찍고, 끝나면 한 장(슬롯 × 단계)으로 모은다.
+    # 찍기는 PrintWindow(가려져도 정확) · 별도 스레드 · 누르는 흐름은 기다리지 않는다.
+    INCOUPON_SNAP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", ""), "MoonAI", "incoupon_shots")
+    INCOUPON_SNAP_KEEP = 5               # 실행 폴더를 몇 개까지 남기나
+    INCOUPON_SNAP_DELAY = (0.9, 1.2)     # 누른 뒤 화면이 바뀔 때까지 (다음 클릭은 2초쯤 뒤)
+
+    def _incoupon_snap_begin(self):
+        try:
+            import shutil
+            d = os.path.join(self.INCOUPON_SNAP_DIR, time.strftime("%Y%m%d_%H%M%S"))
+            os.makedirs(d, exist_ok=True)
+            self._inc_snap_dir = d
+            self._inc_snap_threads = []
+            olds = sorted(x for x in os.listdir(self.INCOUPON_SNAP_DIR)
+                          if os.path.isdir(os.path.join(self.INCOUPON_SNAP_DIR, x)))
+            for x in olds[:-self.INCOUPON_SNAP_KEEP]:
+                shutil.rmtree(os.path.join(self.INCOUPON_SNAP_DIR, x), ignore_errors=True)
+        except Exception as e:
+            self._inc_snap_dir = None
+            click_log(f"[incoupon] 📷 사진 폴더 준비 실패 — {e!r}")
+
+    def _incoupon_snap(self, si, j, coord, tag=""):
+        d = getattr(self, "_inc_snap_dir", None)
+        if not d or not coord:
+            return
+
+        def _w():
+            try:
+                time.sleep(random.uniform(*self.INCOUPON_SNAP_DELAY))
+                img = grab_window(coord)
+                if img is None:
+                    return
+                import cv2
+                nm = "#%02d_c%02d%s.jpg" % (si + 1, j + 1, ("_" + tag) if tag else "")
+                cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])[1].tofile(os.path.join(d, nm))
+            except Exception:
+                pass
+        t = threading.Thread(target=_w, daemon=True)
+        t.start()
+        try:
+            self._inc_snap_threads.append(t)
+        except Exception:
+            pass
+
+    def _incoupon_snap_end(self):
+        """찍은 사진을 **한 장**으로 — 줄 = 슬롯, 칸 = 누른 차례. 끝나고 폴더에 `한눈에.jpg`."""
+        d = getattr(self, "_inc_snap_dir", None)
+        self._inc_snap_dir = None
+        if not d:
+            return
+        for t in list(getattr(self, "_inc_snap_threads", []) or []):
+            try:
+                t.join(3.0)
+            except Exception:
+                pass
+        try:
+            import cv2, numpy as np, re as _re
+            fs = sorted(x for x in os.listdir(d) if x.endswith(".jpg") and x.startswith("#"))
+            rows = {}
+            for x in fs:
+                m = _re.match(r"#(\d+)_c(\d+)", x)
+                if m:
+                    rows.setdefault(int(m.group(1)), []).append((int(m.group(2)), x))
+            if not rows:
+                return
+            TW, TH = 273, 154                  # 546×307 의 절반
+            ncol = max(len(v) for v in rows.values())
+            sheet = np.zeros((TH * len(rows), 60 + TW * ncol, 3), np.uint8)
+            for r, si in enumerate(sorted(rows)):
+                cv2.putText(sheet, "#%02d" % si, (4, r * TH + 85), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 255), 2)
+                for c, (j, x) in enumerate(sorted(rows[si])):
+                    a = cv2.imdecode(np.fromfile(os.path.join(d, x), np.uint8), cv2.IMREAD_COLOR)
+                    if a is None:
+                        continue
+                    a = cv2.resize(a, (TW, TH), interpolation=cv2.INTER_AREA)
+                    lab = ("c%d" % j) if j < 99 else "end"
+                    if "_붙임" in x:
+                        lab += " paste"
+                    cv2.rectangle(a, (0, 0), (TW - 1, TH - 1), (60, 60, 60), 1)
+                    cv2.putText(a, lab, (4, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
+                    sheet[r * TH:(r + 1) * TH, 60 + c * TW:60 + (c + 1) * TW] = a
+            out = os.path.join(d, "한눈에.jpg")
+            cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, 80])[1].tofile(out)
+            click_log(f"[incoupon] 📷 슬롯 {len(rows)}개 · 사진 {len(fs)}장 → {out}")
+            self.after(0, lambda: self.status.set(f"🎟 인사이드 쿠폰등록 끝 — 화면 사진: {out}"))
+        except Exception as e:
+            click_log(f"[incoupon] 📷 한 장 모으기 실패 — {e!r}")
+
     def _incoupon_mark(self, code, si=None):
         """넣은 코드를 기록에 더한다 (언제·몇 번 슬롯인지도 같이)."""
         code = str(code or "").strip()
@@ -27954,6 +28045,8 @@ class App(tk.Tk):
                 self.status.set(f"{icon} 슬롯 {_todo} 넣습니다"
                                 + (f" · 이미 넣은 {len(targets)-len(_todo)}개는 건너뜀"
                                    if len(_todo) < len(targets) else ""))
+            if fkey == "incoupon":
+                self._incoupon_snap_begin()
             for tn, (si, slot) in enumerate(targets):
                 if getattr(self, stop, False): break
                 name = slot.get("name", f"#{si+1}")
@@ -28069,6 +28162,8 @@ class App(tk.Tk):
                             self.status.set(f"{icon} [{name}] 글이 비어 있어 붙여넣기 건너뜀")
                             continue
                         _ok = self._paste_at(coords[j], _t, f"슬롯{si+1} [{name}]")
+                        if fkey == "incoupon":
+                            self._incoupon_snap(si, j, coords[j], "붙임")
                         if _ok and fkey == "incoupon":
                             # 넣은 코드를 적어둔다 → 다시 돌려도 같은 코드를 또 넣지 않는다
                             self._incoupon_mark(_t.strip(), si)
@@ -28079,6 +28174,8 @@ class App(tk.Tk):
                                    if fkey == "herox" else None)
                         _act = self._do_click_or_wheel(
                             fkey, j, coords[j] or _anchor, slot)
+                        if fkey == "incoupon":
+                            self._incoupon_snap(si, j, coords[j] or _anchor)
                         if _act == "이미지없음":
                             break        # 이 슬롯만 끝 — 다음 슬롯으로 넘어간다
                     # 🚨 이 두 줄은 **`break` 뒤에 있어 영영 안 돌던 죽은 코드**였다
@@ -28163,6 +28260,8 @@ class App(tk.Tk):
                                            else RESC_SLOT_GAP))
                     click_log(f"[{fkey}] 슬롯 [{name}] 끝 → 다음 슬롯까지 {_rg:.1f}초")
                     self._wait_gap(stop, f"{name} → 다음", -1, _rg)
+                if fkey == "incoupon":
+                    self._incoupon_snap(si, 99, _anchor or next((c for c in coords if c), None), "끝")
                 if fkey in self.PASTE_FKEYS:
                     self._coupon_log(f"[{fkey}] 슬롯 [{name}] 끝 (클릭간격 배수 {c_mult:.2f})")
                     # 슬롯 간 간격 — 기본 3초의 +2%~18% 랜덤 (마지막 슬롯 뒤엔 생략)
@@ -28170,6 +28269,8 @@ class App(tk.Tk):
                         g = COUPON_SLOT_GAP * random.uniform(1.02, 1.18)
                         self._coupon_log(f"슬롯 간격 {g:.2f}초 대기")
                         nap(g)
+            if fkey == "incoupon":
+                self._incoupon_snap_end()
             if fkey == "dragon":
                 _bud = int((getattr(self, "_run_budget", {}) or {}).get("dragon")
                            or RUN_BUDGET.get("dragon", DRAGON_BUDGET))
