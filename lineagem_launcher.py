@@ -1157,6 +1157,39 @@ AWAKEN_LIT     = 60.0  # (참고용) 버튼 자리 밝기 — 회색 34 · 빨�
 # ⚠ 찾을 구역을 **창 기준 비율**로 제한한다. 안 그러면 '각성' 글자가 결과 화면의
 #    엉뚱한 자리에서 0.88 로 잡혀 '버튼이 있다' 고 오인한다 (2026-09-28 실측).
 #    창을 얼마나 키웠든 비율이라 그대로 맞는다.
+# 🔨 **장비강화!!** (2026-12-03 사용자: *"각성강화처럼 장비강화도 좀 햇으면 좋겠는데"* ·
+#    *"저렇게 강화시작 버튼이 활성화되면은 각성강화시작 처럼 창의 띄워주면되거든"* ·
+#    *"지금처럼 저렇게 성공하면 멈추면 되거든"* · *"계속 똑같은곳을 클릭하면되 빠르게"*)
+#    📼 녹화(아웃로 2504x1352): [강화 시작] → 「결과 확인 · 화면을 터치하세요.」 를 같은 자리로 0.2~0.5초마다
+#       빠르게 눌러 넘긴다 → 「강화에 성공하였습니다.」 가 뜨면 사람이 멈췄다.
+#    그림은 큰 창(2504x1352)에서 잘랐다 — 각성처럼 **크게 띄운 창 하나**에서만 돈다.
+ENCH_GO    = "ench_go"      # [강화 시작] 빨간 버튼 글자 — **빨개야(켜져야) 누른다**
+ENCH_TAB   = "ench_tab"     # 「단일 강화」 탭 — 강화 화면이다
+ENCH_TOUCH = "ench_touch"   # 「화면을 터치하세요.」 — 결과 연출 · 성공 화면 아래에도 뜬다
+ENCH_OK    = "ench_ok"      # 「강화에 성공하였습니다.」 — **이게 보이면 멈춘다**
+ENCH_OKW   = "ench_okw"     # 그 안의 '성공' 두 글자 (실패 글자와 겨룰 때 쓴다)
+ENCH_BOX = {                # 찾을 구역 (창 비율) — 녹화에서 잰 자리 둘레
+    ENCH_GO:    (0.38, 0.68, 0.64, 0.88),
+    ENCH_TAB:   (0.30, 0.08, 0.55, 0.25),
+    ENCH_TOUCH: (0.30, 0.50, 0.70, 0.95),
+    ENCH_OK:    (0.30, 0.06, 0.70, 0.28),
+    ENCH_OKW:   (0.30, 0.06, 0.70, 0.28),
+}
+ENCH_TITLE_BOX  = (0.395, 0.200, 0.611, 0.248)   # 「+4 축복받은 … 강화」 주황 글줄 — 장비가 바뀌었나
+ENCH_MATCH      = 0.80      # 버튼·터치 글자
+ENCH_OK_MATCH   = 0.88      # 성공 글자 (실패 글자와 '강화에 …하였습니다.' 를 같이 쓴다 → 높게)
+ENCH_SEEN_MATCH = 0.90      # 자동 띄우기 — 「단일 강화」 탭
+ENCH_RED        = 40        # [강화 시작] 이 켜졌나 — 버튼 자리 (빨강 − 초록) 평균
+ENCH_TITLE_SAME = 0.85      # 처음 글줄과 이만큼 닮아야 '같은 장비'
+ENCH_GAP        = (0.18, 0.38)   # 클릭 간격 (녹화: 사람 0.2~0.5초)
+ENCH_PAUSE_P    = 0.07
+ENCH_PAUSE      = (0.3, 0.8)
+ENCH_MAX        = 30        # [강화 시작] 을 최대 몇 번 누르나 (창에서 바꾼다)
+ENCH_LOST_WAIT  = 8.0       # 모르는 화면이 이만큼 이어지면 멈춘다
+ENCH_SEE_WAIT   = (0.7, 1.1, 1.6)
+ENCH_SEE_COOL   = 2.0
+ENCH_OPEN_COOL  = 8.0
+
 AWAKEN_BOX = {
     AWAKEN_AUTO:  (0.74, 0.77, 0.97, 0.93),   # [자동 등록] — 오른쪽 아래
     AWAKEN_GO:    (0.38, 0.77, 0.64, 0.93),   # [각성] — 가운데 아래
@@ -17001,6 +17034,342 @@ class App(tk.Tk):
             except Exception:
                 pass
 
+    # ── 🔨 장비강화!! — 크게 띄운 창 하나에만 돌린다 (각성강화와 같은 틀) ──────────────
+    def _ench_scan(self, rect, names):
+        """크게 띄운 창을 **한 번** 찍어 그림 여럿을 찾는다 → ({이름: (화면x, 화면y, 점수, 빨강)}, 그림).
+        빨강 = 찾은 자리의 (R − G) 평균 — [강화 시작] 이 켜졌나 가린다 (matchTemplate 은 밝기에 둔감하다)."""
+        #   ⚡ **회색 · 반 크기**로 본다 — 색 그대로 2504 창을 보면 한 장에 0.45초(실측)라
+        #      '빠르게 누르기' 를 못 따라간다. 그림은 한 번 읽어 둔다(`_ench_tpl`).
+        import cv2, numpy as np
+        out = {}
+        big = grab_window((rect[1] + 40, rect[2] + 40))
+        if big is None:
+            return out, None
+        H, W = big.shape[0], big.shape[1]
+        g = cv2.resize(cv2.cvtColor(big, cv2.COLOR_BGR2GRAY), (W // 2, H // 2), interpolation=cv2.INTER_AREA)
+        cache = getattr(self, "_ench_tpl", None)
+        if not isinstance(cache, dict):
+            cache = self._ench_tpl = {}
+        k = W / 2504.0 * 0.5                         # 그림은 2504 창에서 잘랐다 · 반 크기로 본다
+        for nm in names:
+            try:
+                p = os.path.join(IMG_DIR, f"{nm}.png")
+                if not os.path.exists(p):
+                    out[nm] = (None, None, -1.0, 0.0)
+                    continue
+                key = (nm, os.path.getmtime(p), round(k, 3))
+                tl = cache.get(key)
+                if tl is None:
+                    t = cv2.cvtColor(cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR), cv2.COLOR_BGR2GRAY)
+                    tl = [cv2.resize(t, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
+                          for s in (k, k * 0.93, k * 1.07)]
+                    cache[key] = tl
+                bx = ENCH_BOX.get(nm, (0, 0, 1, 1))
+                ox, oy = int(bx[0] * W / 2), int(bx[1] * H / 2)
+                sub = g[oy:int(bx[3] * H / 2), ox:int(bx[2] * W / 2)]
+                bv, bl, bt = -1.0, None, None
+                for tt in tl:
+                    if tt.shape[0] < 6 or tt.shape[1] < 6 or tt.shape[0] > sub.shape[0] or tt.shape[1] > sub.shape[1]:
+                        continue
+                    _, v, _, lo = cv2.minMaxLoc(cv2.matchTemplate(sub, tt, cv2.TM_CCOEFF_NORMED))
+                    if v > bv:
+                        bv, bl, bt = v, lo, tt
+                if bl is None:
+                    out[nm] = (None, None, bv, 0.0)
+                    continue
+                hh, ww = bt.shape[:2]
+                x0, y0 = (ox + bl[0]) * 2, (oy + bl[1]) * 2       # 원래 크기 자리
+                band = big[y0:y0 + hh * 2, x0:x0 + ww * 2].astype(np.float32)
+                red = float(band[:, :, 2].mean() - band[:, :, 1].mean()) if band.size else 0.0
+                out[nm] = (rect[1] + x0 + ww, rect[2] + y0 + hh, float(bv), red)
+            except Exception:
+                out[nm] = (None, None, 0.0, 0.0)
+        return out, big
+
+    def _ench_title(self, big):
+        """「+4 축복받은 … 강화」 주황 글줄 자리를 잘라 돌려준다 (회색) — 장비가 바뀌었나 볼 때."""
+        import cv2
+        try:
+            H, W = big.shape[0], big.shape[1]
+            b = ENCH_TITLE_BOX
+            return cv2.cvtColor(big[int(b[1] * H):int(b[3] * H), int(b[0] * W):int(b[2] * W)], cv2.COLOR_BGR2GRAY)
+        except Exception:
+            return None
+
+    def _ench_same_title(self, t0, big):
+        """처음 글줄(t0)과 지금 글줄이 같은 장비인가 → (같나, 점수)."""
+        import cv2
+        t1 = self._ench_title(big)
+        if t0 is None or t1 is None or t0.shape != t1.shape:
+            return True, -1.0
+        m = 6
+        a = t0[m:-m, m:-m]
+        v = float(cv2.minMaxLoc(cv2.matchTemplate(t1, a, cv2.TM_CCOEFF_NORMED))[1])
+        return v >= ENCH_TITLE_SAME, v
+
+    def _ench_shot(self, big, tag):
+        try:
+            import cv2
+            d = os.path.join(LOCAL_DATA, "click_templates", "_ench")
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, time.strftime("%m%d_%H%M%S_") + tag + ".png")
+            cv2.imencode(".png", big)[1].tofile(p)
+            return p
+        except Exception:
+            return ""
+
+    def _run_ench(self, times=None, by_user=False, src=""):
+        """🔨 장비강화 — [강화 시작] → 「화면을 터치하세요」 를 **같은 자리로 빠르게** 되풀이한다.
+
+        멈추는 때 (하나라도):
+          ✔ 「강화에 성공하였습니다.」 가 보인다 (사용자 지시 — *"성공하면 멈추면 되거든"*)
+          ✔ 강화 화면의 **장비 글줄이 처음과 다르다** — 성공해 +1 이 됐거나, 실패로 장비가 사라졌다.
+            (성공 화면을 터치로 넘겨버려도 여기서 한 번 더 막힌다 — **다음 강화를 누르지 않는다**)
+          ✔ [강화 시작] 이 꺼졌다(빨갛지 않다) — 주문서·아데나가 없다
+          ✔ 정한 횟수만큼 [강화 시작] 을 눌렀다 · 모르는 화면이 8초 이어졌다 · 창이 바뀌었다 · [■ 멈춤]
+        🚫 사용자가 ▶ 를 눌렀을 때만 돈다 (`by_user=True`). 🚫 다야·구매 버튼은 누르지 않는다."""
+        if not by_user:
+            click_log("[장비강화] 🚫 ▶ 를 누르지 않았는데 시작하려 했다 — 막았다")
+            return
+        if getattr(self, "_ench_busy", False):
+            self.status.set("🔨 장비강화가 이미 돌고 있습니다 — 멈추려면 ■")
+            return
+        rect = self._awaken_win_rect()
+        if not rect:
+            self.status.set("🔨 리니지M 창을 못 찾았습니다"); return
+        for nm in (ENCH_GO, ENCH_TAB, ENCH_TOUCH, ENCH_OK):
+            if not os.path.exists(os.path.join(IMG_DIR, f"{nm}.png")):
+                self.status.set(f"🔨 버튼 그림이 없습니다 ({nm}.png) — 업데이트를 받아주세요"); return
+        n_max = int(times or self.cfg.get("ench_times") or ENCH_MAX)
+        self._ench_stop = False
+        self._ench_busy = True
+        nap_clear()
+        _bn = "🔨 장비강화"
+        self._bg_begin(_bn)
+        _win = getattr(self, "_ench_win", None)
+        try:
+            if _win and _win.winfo_exists():
+                _win.withdraw()                  # -topmost 창이 클릭을 먹지 않게 숨긴다
+        except Exception:
+            pass
+        try:
+            self._minimize_claude()
+        except Exception:
+            pass
+        self._send_to_back()
+        self._stay_back(300)
+
+        def _nap():
+            t_ = random.uniform(*ENCH_GAP)
+            if random.random() < ENCH_PAUSE_P:
+                t_ += random.uniform(*ENCH_PAUSE)
+            nap(t_)
+
+        def _go():
+            nonlocal rect
+            tries, touches = 0, 0
+            last = None                          # 마지막으로 누른 [강화 시작] 자리 — 터치도 거기를 누른다
+            title0 = None
+            lost = None
+            why, big = "", None
+            t0 = time.time()
+            try:
+                click_log(f"[장비강화] 시작 — {rect[5]} ({rect[3]}x{rect[4]}) · [강화 시작] 최대 {n_max}번"
+                          f" · 누른 곳: {src or '?'}")
+                self._focus_client_at((rect[1] + 40, rect[2] + 40))
+                nap(random.uniform(0.25, 0.45))
+                while True:
+                    if getattr(self, "_ench_stop", False):
+                        why = "■ 멈춤"; break
+                    r2 = self._awaken_win_rect()
+                    if not r2:
+                        why = "리니지M 창을 못 찾음"; break
+                    if r2[0] != rect[0] or abs(r2[3] - rect[3]) > 40:
+                        why = f"창이 바뀌었다 ([{rect[5]}] {rect[3]}x{rect[4]} → [{r2[5]}] {r2[3]}x{r2[4]})"; break
+                    rect = r2
+                    sc, big = self._ench_scan(rect, (ENCH_OK, ENCH_OKW, ENCH_TOUCH, ENCH_GO, ENCH_TAB))
+                    if big is None:
+                        why = "창을 못 찍음"; break
+                    ok, okw = sc.get(ENCH_OK), sc.get(ENCH_OKW)
+                    if ok and ok[2] >= ENCH_OK_MATCH and (okw is None or okw[2] >= ENCH_MATCH):
+                        why = f"✔ 강화 성공 (일치도 {ok[2]:.2f})"; break
+                    tc, go, tb = sc.get(ENCH_TOUCH), sc.get(ENCH_GO), sc.get(ENCH_TAB)
+                    if tc and tc[2] >= ENCH_MATCH:
+                        lost = None
+                        x, y = last if last else (tc[0], tc[1])
+                        click_hold(x + random.randint(-6, 6), y + random.randint(-4, 4), ms=random.uniform(50, 95))
+                        touches += 1
+                        _nap()
+                        continue
+                    if go and go[2] >= ENCH_MATCH and tb and tb[2] >= ENCH_MATCH:
+                        lost = None
+                        if go[3] < ENCH_RED:
+                            why = f"[강화 시작] 이 꺼졌다 (빨강 {go[3]:.0f} < {ENCH_RED}) — 주문서·아데나가 없나 봅니다"; break
+                        if title0 is None:
+                            title0 = self._ench_title(big)
+                        else:
+                            same, tv = self._ench_same_title(title0, big)
+                            if not same:
+                                why = (f"장비 글줄이 처음과 다르다 (닮음 {tv:.2f}) — 성공해 올랐거나 장비가 바뀌었다"
+                                       " → 다음 강화를 누르지 않는다"); break
+                        if tries >= n_max:
+                            why = f"정한 {n_max}번을 다 눌렀다"; break
+                        last = (go[0], go[1])
+                        click_hold(go[0] + random.randint(-12, 12), go[1] + random.randint(-5, 5),
+                                   ms=random.uniform(50, 95))
+                        tries += 1
+                        self.after(0, lambda a=tries: self.status.set(f"🔨 장비강화 — [강화 시작] {a}/{n_max}번째"))
+                        _nap()
+                        continue
+                    # 연출 중(빛·글자 없음) — 조금 기다린다
+                    if lost is None:
+                        lost = time.time()
+                    elif time.time() - lost > ENCH_LOST_WAIT:
+                        why = (f"모르는 화면이 {ENCH_LOST_WAIT:.0f}초 이어졌다 (성공 {ok[2] if ok else 0:.2f}"
+                               f" · 터치 {tc[2] if tc else 0:.2f} · 강화시작 {go[2] if go else 0:.2f})")
+                        break
+                    nap(random.uniform(0.15, 0.3))
+            except Exception as e:
+                why = f"오류 {e!r}"
+            finally:
+                self._ench_busy = False
+                self._bg_end(_bn)
+                _p = self._ench_shot(big, "end") if big is not None else ""
+                click_log(f"[장비강화] 끝 — {why} · [강화 시작] {tries}번 · 터치 {touches}번 · "
+                          f"{time.time() - t0:.1f}초" + (f" · 화면 {os.path.basename(_p)}" if _p else ""))
+                self.after(0, lambda: self.status.set(f"🔨 장비강화 끝 — {why} ([강화 시작] {tries}번)"))
+                self.after(0, self._restore_back_quiet)
+
+                def _back():
+                    try:
+                        w = getattr(self, "_ench_win", None)
+                        if w and w.winfo_exists():
+                            w.deiconify()
+                            if getattr(self, "_ench_info", None):
+                                self._ench_info.config(text=f"끝 — {why}")
+                    except Exception:
+                        pass
+                self.after(0, _back)
+
+        threading.Thread(target=_go, daemon=True).start()
+
+    def _open_ench_win(self, reuse=False):
+        """🔨 장비강화!! 창 — 강화 화면에서 [강화 시작] 이 켜지면 저절로 뜬다 (실행은 ▶ 로만)."""
+        win = getattr(self, "_ench_win", None)
+        if win and win.winfo_exists():
+            if reuse:
+                try:
+                    win.deiconify(); win.lift()
+                except Exception:
+                    pass
+                return win
+            try:
+                win.destroy()
+            except Exception:
+                pass
+        win = tk.Toplevel(self); self._ench_win = win
+        win.title("🔨 장비강화!!"); win.geometry("470x285")
+        win.attributes("-topmost", True)
+        if not hasattr(self, "_section_attrs"):
+            self._section_attrs = set()
+        self._section_attrs.add("_ench_win")
+        tk.Label(win, font=("맑은 고딕", 10, "bold"), fg="#c0392b",
+                 text="강화 화면을 크게 띄워두고 ▶ 를 누르세요").pack(pady=(10, 2))
+        _ob = tk.Button(win, font=("맑은 고딕", 8, "bold"), pady=1)
+
+        def _paint():
+            on = bool(self.cfg.get("ench_open_on", True))
+            _ob.config(text=("✨ 강화 화면이면 창 자동 띄우기 ON" if on else "강화 화면이면 창 자동 띄우기 OFF"),
+                       bg=("#1e8449" if on else "#7f8c8d"), fg="white")
+
+        def _tog():
+            self.cfg["ench_open_on"] = not bool(self.cfg.get("ench_open_on", True))
+            save_cfg(self.cfg); _paint()
+        _ob.config(command=_tog); _ob.pack(pady=(0, 4)); _paint()
+        tk.Label(win, font=("맑은 고딕", 9), justify="left", fg="#888",
+                 text=("[강화 시작] → 「화면을 터치하세요」 를 같은 자리로 빠르게 누릅니다."
+                       + chr(10) + "「강화에 성공하였습니다」 가 뜨면 멈춥니다."
+                       + chr(10) + "장비 글줄이 바뀌거나 [강화 시작] 이 꺼지면(주문서 없음) 멈춥니다.")
+                 ).pack(padx=12, pady=(0, 6))
+        info = tk.Label(win, font=("맑은 고딕", 9, "bold"), fg="#117864")
+        info.pack(pady=(0, 4))
+        self._ench_info = info
+        r = self._awaken_win_rect()
+        info.config(text=(f"대상: {r[5]}  ({r[3]}×{r[4]})" if r else "⚠ 리니지M 창을 못 찾았습니다"))
+        rw = tk.Frame(win); rw.pack(pady=(2, 4))
+        tk.Label(rw, text="[강화 시작] 최대:", font=("맑은 고딕", 9)).pack(side="left")
+        tv = tk.StringVar(value=str(self.cfg.get("ench_times") or ENCH_MAX))
+        tk.Entry(rw, textvariable=tv, width=5, justify="center",
+                 font=("맑은 고딕", 10, "bold")).pack(side="left", padx=4)
+        tk.Label(rw, text="번", font=("맑은 고딕", 9)).pack(side="left")
+
+        def _start():
+            try:
+                n = max(1, min(999, int(tv.get().strip())))
+            except Exception:
+                n = ENCH_MAX
+            self.cfg["ench_times"] = n; save_cfg(self.cfg)
+            self._run_ench(n, by_user=True, src="장비강화 창 [▶ 강화 시작]")
+
+        br = tk.Frame(win); br.pack(pady=(8, 4))
+        tk.Button(br, text="▶ 강화 시작", font=("맑은 고딕", 12, "bold"),
+                  bg="#c0392b", fg="white", width=13, height=2,
+                  command=_start).pack(side="left", padx=4)
+        tk.Button(br, text="■ 멈춤", font=("맑은 고딕", 11, "bold"),
+                  bg="#566573", fg="white", width=8, height=2,
+                  command=lambda: (setattr(self, "_ench_stop", True),
+                                   self.status.set("🔨 멈추는 중…"))).pack(side="left", padx=4)
+        try:
+            apply_dark(win, bool(self.cfg.get("dark_ui", True)))
+        except Exception:
+            pass
+        return win
+
+    def _ench_autoshow(self, xy):
+        """사람이 **크게 띄운 창**을 클릭했을 때 강화 화면이고 [강화 시작] 이 켜져 있으면 🔨 창을 띄운다.
+        띄우기만 한다 (실행은 ▶). 걸쇠: 띄우면 걸고, 강화 화면이 아닌 것을 보면 푼다 (각성과 같다)."""
+        try:
+            if not self.cfg.get("ench_open_on", True) or getattr(self, "_ench_busy", False):
+                return
+            if time.time() - getattr(self, "_ench_see_at", 0.0) < ENCH_SEE_COOL:
+                return
+            self._ench_see_at = time.time()
+            rect = self._awaken_win_rect()
+            if not rect:
+                return
+            _h, rx, ry, rw, rh, _nm = rect
+            if not (rx <= xy[0] <= rx + rw and ry <= xy[1] <= ry + rh) or rw < 900:
+                return
+            if getattr(self, "_ench_who", None) != (_h, rw, rh):
+                self._ench_latch = False
+                self._ench_who = (_h, rw, rh)
+            ok, sc = False, {}
+            _t0 = time.time()
+            for _w in ENCH_SEE_WAIT:
+                nap(max(0.0, _w - (time.time() - _t0)))
+                sc, _b = self._ench_scan(rect, (ENCH_TAB, ENCH_GO))
+                tb, go = sc.get(ENCH_TAB), sc.get(ENCH_GO)
+                if tb and tb[2] >= ENCH_SEEN_MATCH and go and go[2] >= ENCH_MATCH and go[3] >= ENCH_RED:
+                    ok = True
+                    break
+            if not ok:
+                if getattr(self, "_ench_latch", False):
+                    self._ench_latch = False
+                    click_log("[장비강화] 강화 화면을 벗어났다 — 다음에 뜨면 다시 띄운다")
+                return
+            if getattr(self, "_ench_latch", False):
+                return
+            if time.time() - getattr(self, "_ench_open_at", 0.0) < ENCH_OPEN_COOL:
+                return
+            self._ench_latch = True
+            self._ench_open_at = time.time()
+            self.after(0, lambda: self._open_ench_win(reuse=True))
+            self.after(220, self._send_to_back)
+            click_log(f"[장비강화] 강화 화면 확인 (탭 {sc[ENCH_TAB][2]:.2f} · 강화시작 {sc[ENCH_GO][2]:.2f}"
+                      f" 빨강 {sc[ENCH_GO][3]:.0f}) → 🔨 창을 띄웠다 (실행은 ▶)")
+        except Exception as e:
+            click_log(f"[장비강화] 자동 띄우기 실패 {e!r}")
+
     def _open_awaken_win(self, reuse=False):
         """✨ 각성강화 — 크게 띄운 창 하나에만 돌린다 (좌표 등록 없음).
 
@@ -30585,7 +30954,7 @@ class App(tk.Tk):
           고쳐야 한다. 🚫 돌려주지도 않는데 `if _fn(xy): return` 으로 적어
           **거짓 주석**을 만들지 말 것 (2026-11-09 에 한 번 그랬다).
         🚫 기능은 그대로다 — 순서와 동시성만 바꿨다."""
-        for _fn in (self._awaken_autoshow, self._cardfix_click_check):
+        for _fn in (self._awaken_autoshow, self._ench_autoshow, self._cardfix_click_check):
             try:
                 _fn(xy)
             except Exception:
@@ -53590,6 +53959,7 @@ class App(tk.Tk):
         self._circus2_stop   = True
         self._circus3_stop   = True
         self._tj_stop        = True
+        self._ench_stop      = True          # 🔨 장비강화
         self._reroll_running = False  # 오림의일기장도 정지
         # ⛔ 위 목록은 **손으로 나열한 것**이라 런처를 새로 만들 때마다 빠진다.
         #    실제로 작위(jakwi)가 빠져 있어서 [■ 전체멈춤] 을 눌러도 계속 돌았다
