@@ -611,7 +611,8 @@ INV_OPEN_ON   = True              # False 면 예전 아이템정리(좌표 클�
 INV_BASE_W, INV_BASE_H = 546, 307 # 아래 자리의 기준 창 크기
 INV_BAG       = (428, 17)         # 가방 버튼 (오른쪽 위 왼쪽에서 두 번째 — 예전 아이템정리 클릭2 자리)
 INV_CLOSE     = (523, 48)         # 가방 창 ✕
-INV_REPASS    = 1                 # 🔁 상자를 깠으면 **아래쪽을 한 번 더** 훑는다 (2026-11-25 사용자)
+# 2026-12-02 사용자: *"각 클라마다 아래쪽을 좀 꼼꼼히 보고 안까진거 잇나 좀 잘 까줘 계속 인벤토리가 쌓여서 힘들다"* → 1 → 2
+INV_REPASS    = 2                 # 🔁 상자를 깠으면 **아래쪽을 한 번 더** 훑는다 (2026-11-25 사용자)
 INV_REPASS_UP = (5, 7)            #    끝에서 휠 이만큼 올라갔다(약 4~6줄) 다시 내려간다 — 맨 위로는 안 간다
 INV_REPASS_WAIT = (0.8, 1.3)      #    나온 물건이 가방에 그려질 틈
 INV_LIST      = (388, 64, 528, 214)   # 가방 목록 칸 (x0, y0, x1, y1)
@@ -622,6 +623,20 @@ INV_QTY_BOX   = (140, 170, 245, 240)  # 「아이템 수량 선택」
 INV_CHOICE_BOX  = (200, 50, 350, 95)  # 「원하는 보상을 선택해 주세요.」 제목 (Choice 상자)
 INV_CHOICE_PICK = (185, 160)          # 그 창의 **맨 앞 카드**
 INV_CHOICE_MAX  = (275, 209)          # [Max]
+# 🃏 **제목이 「보 상」 인 선택 창** (파란 Choice — 신비한 변신 뽑기팩 · 2026-12-02)
+#    제목 칸에 「원하는 보상을 선택해 주세요.」 가 없어 수량 창으로 보고 [모두 확인] 만 눌렀다 → 안 닫혀
+#    **'가방 꽉 참'** 으로 착각 → 그 클라의 **상자를 전부 미뤘다** (12-02 13시 정리 16클라 중 13개).
+#    → 그 아래 줄(주황 「원하는 보상을 선택해 주세요. 0/1」)로 알아본다.
+#    📏 그 창 18장 1.00 · 진짜 수량 창 34장 ≤0.40 · 그 밖 화면 1120장 ≤0.48 (룬·카드 선택 창 0.91 — 같은 길이라 괜찮다)
+INV_CHOICE_SUB_BOX = (155, 115, 300, 150)
+# 2026-12-02 사용자: *"무조건 변신카드 까주면 된다"* → 세 칸 중 **변신 뽑기팩** 칸을 그림으로 골라 누른다
+#    (녹화 rec5 — 맨 앞 칸 = 「신비한 변신 뽑기팩 (이벤트)」). 📏 그 칸 1.00 · 옆 두 칸 ≤0.76 (491 로 줄여도 0.84 · 0.73) · 고른 뒤(빛남) 0.44
+#    못 찾으면(겨루기 실패) 제목이 「보 상」 인 창은 **[취소]** — 모르는 것을 고르지 않는다.
+INV_POLY_X   = (185, 222, 260)        # 세 칸 가운데 x (546x307)
+INV_POLY_Y   = 161                    # 그림을 대는 가운데 y
+INV_POLY_CLK = 160                    # 누르는 y (사용자 157)
+INV_POLY_MIN = 0.80
+INV_POLY_GAP = 0.08                   # 1등 − 2등
 # 🧪 먹는 것(성수)은 한 번 먹으면 잠깐 다음 것이 안 먹어진다 — '변화 없음' 두 번이면 건너뛰던 것을
 #    그 종류만 더 기다리며 더 해본다 (2026-11-26 사용자: *"성수는 2개씩만 먹어버리는 로컬들이 있어 끝까지 먹도록"*)
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
@@ -6431,6 +6446,31 @@ def _inv_fit(t, kx, ky):
     if abs(kx - 1) > 0.02 or abs(ky - 1) > 0.02:
         t = cv2.resize(t, (max(4, int(round(t.shape[1] * kx))), max(4, int(round(t.shape[0] * ky)))))
     return t
+
+
+def inv_choice_poly(big):
+    """🃏 선택 창 세 칸 중 **변신 뽑기팩** 칸 → (칸 번호 or None, [점수 셋])."""
+    import cv2
+    sc = []
+    try:
+        t = inv_tpl("inv_choice_poly")
+        if big is None or t is None:
+            return None, sc
+        kx, ky = _inv_k(big)
+        t = _inv_fit(t, kx, ky)
+        y = INV_POLY_Y
+        for x in INV_POLY_X:
+            a = big[int((y - 16) * ky):int((y + 16) * ky), int((x - 16) * kx):int((x + 16) * kx)]
+            if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+                sc.append(-1.0)
+                continue
+            sc.append(float(cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED).max()))
+        o = sorted(range(len(sc)), key=lambda i: -sc[i])
+        if sc[o[0]] >= INV_POLY_MIN and sc[o[0]] - sc[o[1]] >= INV_POLY_GAP:
+            return o[0], sc
+    except Exception:
+        pass
+    return None, sc
 
 
 def inv_win_score(big, name, box):
@@ -39055,8 +39095,13 @@ class App(tk.Tk):
                 if inv_win_score(b, "inv_info", INV_INFO_BOX) >= INV_WIN_MATCH:
                     seen = "info"
                     break
+                _csub = False
                 if inv_win_score(b, "inv_choice", INV_CHOICE_BOX) >= INV_WIN_MATCH:
                     seen = "choice"
+                    break
+                if inv_win_score(b, "inv_choice_sub", INV_CHOICE_SUB_BOX) >= INV_WIN_MATCH:
+                    seen = "choice"          # 🃏 제목이 「보 상」 인 선택 창 (파란 Choice)
+                    _csub = True
                     break
                 if inv_win_score(b, "inv_qty", INV_QTY_BOX) >= INV_WIN_MATCH:
                     seen = "qty"
@@ -39145,8 +39190,46 @@ class App(tk.Tk):
                     return "stop"
                 if _coin == "cancel":
                     return "same"
+                _pick = "맨 앞 카드"
                 if _coin is None:
-                    click_at(*P(INV_CHOICE_PICK))             # 맨 앞 카드 (카드 Choice)
+                    _pi, _ps = inv_choice_poly(b)
+                    _pss = " · ".join(f"{v:.2f}" for v in _ps)
+                    if _pi is not None:
+                        click_at(*P((INV_POLY_X[_pi], INV_POLY_CLK)))   # 🃏 변신 뽑기팩 칸
+                        _pick = f"🃏 변신 뽑기팩 ({_pi + 1}번째 칸 · {_pss})"
+                    elif _csub:
+                        # 제목이 「보 상」 인 선택 창인데 변신 칸을 못 찾았다.
+                        # 📏 [모두 확인] 뒤에도 창이 ~1초 남고 고른 칸이 빛나 그림이 안 맞는다(녹화 #43~45)
+                        #    → 한 번 쉬고 다시 본다: 창이 닫혔으면 이어서 · 다시 보여서 찾으면 그 칸
+                        nap(random.uniform(0.9, 1.3))
+                        b5 = grab_window(anc)
+                        if b5 is None or inv_win_score(b5, "inv_choice_sub", INV_CHOICE_SUB_BOX) < INV_WIN_MATCH:
+                            self._inv_choice_n = max(0, _chn - 1)
+                            continue
+                        b = b5
+                        _pi, _ps = inv_choice_poly(b)
+                        _pss = " · ".join(f"{v:.2f}" for v in _ps)
+                    if _pi is not None:
+                        if "변신" not in _pick:
+                            click_at(*P((INV_POLY_X[_pi], INV_POLY_CLK)))   # 🃏 변신 뽑기팩 칸 (다시 보고 찾았다)
+                            _pick = f"🃏 변신 뽑기팩 ({_pi + 1}번째 칸 · {_pss} · 다시 봄)"
+                    elif _csub:
+                        # 다시 봐도 변신 칸이 없다 → 모르는 것은 고르지 않는다
+                        x, y, v = inv_ok_find(b)
+                        p = self._inv_shot(b, tag, "nopoly")
+                        if not self._inv_hand_wait(tag):
+                            return "stop"
+                        if x is not None:
+                            L, T = P((0, 0))
+                            click_at(L + x + INV_QTY_CANCEL_DX, T + y)
+                        else:
+                            click_at(*P(INV_COIN_CANCEL))
+                        nap(random.uniform(*INV_SHUT_NAP))
+                        click_log(f"[아이템정리] 🚫 {tag} 🃏 보상 선택 창에서 **변신 뽑기팩 칸을 못 찾았다** "
+                                  f"({_pss}) → [취소] · 이 상자는 이 클라에서 건너뛴다 · 화면 {p}")
+                        return "skip"
+                    else:
+                        click_at(*P(INV_CHOICE_PICK))             # 맨 앞 카드 (카드 Choice)
                 nap(random.uniform(0.35, 0.55))
                 click_at(*P(INV_CHOICE_MAX))                  # [Max]
                 nap(random.uniform(0.30, 0.50))
@@ -39162,7 +39245,7 @@ class App(tk.Tk):
                 L, T = P((0, 0))
                 click_at(L + x, T + y)
                 click_log(f"[아이템정리] {tag} 🎁 보상 선택 창 — "
-                          f"{'🪙 명예 코인 상자' if _coin == 'ok' else '맨 앞 카드'} → Max → 모두 확인 ({v:.2f})")
+                          f"{'🪙 명예 코인 상자' if _coin == 'ok' else _pick} → Max → 모두 확인 ({v:.2f})")
                 nap(random.uniform(0.45, 0.70))
                 continue
             if seen == "qty":
@@ -39211,7 +39294,8 @@ class App(tk.Tk):
                     if (quest_reward_open(_w3, _m3, m0)
                             or inv_win_score(b, "inv_result", INV_RES_BOX) >= INV_WIN_MATCH
                             or inv_win_score(b, "inv_qty", INV_QTY_BOX) >= INV_WIN_MATCH
-                            or inv_win_score(b, "inv_choice", INV_CHOICE_BOX) >= INV_WIN_MATCH):
+                            or inv_win_score(b, "inv_choice", INV_CHOICE_BOX) >= INV_WIN_MATCH
+                            or inv_win_score(b, "inv_choice_sub", INV_CHOICE_SUB_BOX) >= INV_WIN_MATCH):
                         click_log(f"[아이템정리] {tag} 🕐 가방 위로 **늦게 뜬 창**이다 (흰 점 {_w3} · 밝기 {_m3:.0f}) "
                                   f"— 닫고 이어서 한다")
                         continue
