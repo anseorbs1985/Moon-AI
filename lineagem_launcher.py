@@ -625,7 +625,9 @@ INV_CHOICE_MAX  = (275, 209)          # [Max]
 # 🧪 먹는 것(성수)은 한 번 먹으면 잠깐 다음 것이 안 먹어진다 — '변화 없음' 두 번이면 건너뛰던 것을
 #    그 종류만 더 기다리며 더 해본다 (2026-11-26 사용자: *"성수는 2개씩만 먹어버리는 로컬들이 있어 끝까지 먹도록"*)
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
-INV_PATIENT     = {"holy_water": 6}   # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+# 2026-12-02 사용자: *"큰물약은 안먹어지면 안먹어도 된다 먹을만큼 먹어주고 축복의성수는 계속 다 먹어줘야한다"*
+#    → 성수만 6 → 12 (큰물약 = bead_red 는 그 밖 종류처럼 안 먹어지면 넘어간다)
+INV_PATIENT     = {"holy_water": 12}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
 INV_PATIENT_NAP = (1.4, 2.4)          # 그 종류가 안 먹어졌으면 이만큼 더 쉬고 다시
 # 🃏 그 밖의 종류도 **한 번 깐 뒤에는** 바로 포기하지 않는다 (2026-12-01 로컬 기록 — 카드를 1번 깐 직후
 #    두 번 누르기가 0.5초 만에 '변화 없음' 두 번 → 남은 카드 묶음을 통째로 건너뛰었다.
@@ -714,7 +716,16 @@ INV_ELX_TIP_BOX  = (150, 120, 400, 165)  # 이름표 '퓨어 엘릭서' — 📏
 #    가방 칸을 한 번 눌러 고르고 → 빠른 칸을 눌러 올리고 → 아래로 짧게 끌어 자동 사용을 켠다 (첫째 칸과 같은 방법).
 #    그 칸에 **남은 숫자가 있으면** 건드리지 않는다 · 가방에서 두 번 눌러 먹지 않는다
 INV_QS2_ON       = True
-INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4}
+INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4, "qs_cube": 10}
+# 🎲 **수호자의 행운 큐브 (이벤트)** → 오른쪽 아래 빠른 칸 줄 **4번째** (2026-12-02 사용자 #01 녹화 rec5 ·
+#    *"그리고 아래에 배치하는것도 해줘야해 그 위치에"*). 그 줄도 칸 사이가 31.6 이라 첫째(211)부터 세면 **10번째**(495,274).
+#    사용자 시범: 가방에서 큐브 한 번 → 그 칸 → 아래로 끌기(자동) — 3·4번째와 같은 방법.
+#    그 칸은 숫자 점으로 못 가린다(📏 LUK 글자·고를 때 빛) → **큐브 그림**으로 본다:
+#    📏 큐브 0.87~0.95 · 색차 22~24 (끈 직후 금빛 73) · 다른 칸·다른 화면 ≤0.84(색차 ≥67) · 아이콘 밝기 250~252.
+INV_QS_CUBE_GRP  = "qs_cube"
+INV_QS_CUBE_MIN  = 0.86
+INV_QS_CUBE_COL  = 90.0
+INV_QS_CUBE_BR   = 220
 INV_QS_STEP      = 31.6                  # 빠른 칸 사이 (546 기준) — 첫째 211 · 셋째 274 · 넷째 306
 INV_QS2_CNT_MIN  = 15                    # 📏 남은 숫자 있음 26~50 · 비었음 0~1 · 고를 때 테두리 빛 ≤9
 # 🪙 명예 코인 Choice 상자 — **늘 명예 코인 상자만** 고른다 (2026-11-26 사용자 #04 녹화:
@@ -6926,6 +6937,32 @@ def inv_qs_gem_live(big, slot=1):
         return (br >= INV_QS_LIVE_BR and best >= INV_QS_GEM_MIN), best, br
     except Exception:
         return None, -1.0, -1.0
+
+
+def inv_qs_cube_live(big, slot=10):
+    """🎲 빠른 칸 n번째에 **살아 있는 행운 큐브**가 있나 → (True/False/None, 그림 점수, 색차, 밝기)."""
+    import cv2
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        t0 = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, "inv_qs_cube_1.png"), np.uint8), cv2.IMREAD_COLOR)
+        if t0 is None:
+            return None, -1.0, -1.0, -1.0
+        t = _inv_fit(t0, kx, ky)
+        x = INV_QS[0] + INV_QS_STEP * (slot - 1)
+        a = big[int(252 * ky):int(296 * ky), int((x - 22) * kx):int((x + 20) * kx)]
+        if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+            return None, -1.0, -1.0, -1.0
+        r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+        _, v, _, (lx, ly) = cv2.minMaxLoc(r)
+        pp = a[ly:ly + t.shape[0], lx:lx + t.shape[1]].astype(np.float32)
+        col = float(np.abs(pp.mean((0, 1)) - t.astype(np.float32).mean((0, 1))).max())
+        ic = big[int(260 * ky):int(280 * ky), int((x - 14) * kx):int((x + 10) * kx)].astype(int)
+        br = float(np.percentile(ic.max(2), 95))
+        live = v >= INV_QS_CUBE_MIN and col <= INV_QS_CUBE_COL and br >= INV_QS_CUBE_BR
+        return live, float(v), col, br
+    except Exception:
+        return None, -1.0, -1.0, -1.0
 
 
 def inv_qs_count(big, slot=1):
@@ -37371,6 +37408,16 @@ class App(tk.Tk):
             if not INV_QS2_ON:
                 skip.add(_g2)
                 continue
+            if _g2 == INV_QS_CUBE_GRP:
+                _cl, _cv, _cc, _cb = inv_qs_cube_live(big, _sl)
+                if _cl:
+                    skip.add(_g2)
+                    click_log(f"[아이템정리] {tag} 🎲 빠른 칸 {_sl}번째(오른쪽 줄 4번째)에 **행운 큐브가 있다** "
+                              f"(그림 {_cv:.2f} · 색차 {_cc:.0f} · 밝기 {_cb:.0f}) — 가방 큐브는 건드리지 않는다")
+                elif _cl is None:
+                    skip.add(_g2)
+                    click_log(f"[아이템정리] {tag} 🎲 빠른 칸 큐브 자리를 못 봤다 — 이번엔 큐브를 건드리지 않는다")
+                continue
             _c2 = inv_qs_count(big, _sl)
             if _c2 >= INV_QS2_CNT_MIN:
                 skip.add(_g2)
@@ -38559,6 +38606,16 @@ class App(tk.Tk):
             p = self._inv_shot(b, tag, "qs%d" % slot) if b is not None else ""
             click_log(f"[아이템정리] ⚠ {tag} 🧺 {g} 를 빠른 칸 {slot}번째에 올렸는데 **살아 있는 다이아몬드로 안 보인다** "
                       f"(그림 {_lg:.2f} · 밝기 {_lb:.0f}) · 화면 {p}")
+            return False
+        if g == INV_QS_CUBE_GRP:
+            _cl, _cv, _cc, _cb = inv_qs_cube_live(b, slot) if b is not None else (None, -1.0, -1.0, -1.0)
+            if _cl:
+                click_log(f"[아이템정리] {tag} 🎲 **행운 큐브**를 오른쪽 아래 빠른 칸 4번째에 올리고 자동 사용을 켰다 "
+                          f"(그림 {_cv:.2f} · 색차 {_cc:.0f} · 밝기 {_cb:.0f} · 파란 점 {qa})")
+                return True
+            p = self._inv_shot(b, tag, "qscube") if b is not None else ""
+            click_log(f"[아이템정리] ⚠ {tag} 🎲 행운 큐브를 빠른 칸에 올렸는데 **큐브로 안 보인다** "
+                      f"(그림 {_cv:.2f} · 색차 {_cc:.0f} · 밝기 {_cb:.0f}) · 화면 {p}")
             return False
         if slot > 1:
             # 셋째·넷째 칸은 고를 때 빠른 칸 줄 전체가 파랗게 빛나 자동 표시로는 못 가린다 → 남은 숫자로 본다
