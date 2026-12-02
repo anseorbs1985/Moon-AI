@@ -13880,11 +13880,22 @@ class App(tk.Tk):
         # 🪟 **재배치 — 옆으로 펼치는 판** (2026-11-04 사용자 지시).
         #    [📍 위치 전체저장]·[📐 창 전체복원]·[🔢 번호 재지정]·슬롯 16칸이
         #    그 판 **안에** 들어 있다 (`_build_winmgmt` 그대로).
-        self._wm_btn = tk.Button(_k2, text="🪟 재배치  ◀",
+        # 🟥 그 옆 **[종료!!]** — 리니지M 창을 전부 닫는다 (2026-12-02 사용자: *"시작표시줄에서 리니지 끄는것도
+        #    버튼을 하나 만들엇으면 좋겠다 재배치 옆에 영우템 체크 실행 < 이만한 크기로 … 시작 표시줄에서 오른쪽버튼에
+        #    닫기하면 전체 종료가 되거든 빨간색 버튼으로 종료!!"*) — `_lin_close_all`
+        _wr = tk.Frame(_k2)
+        _wr.pack(side="top", fill="x", pady=(3, 0))
+        self._wm_btn = tk.Button(_wr, text="🪟 재배치  ◀",
                   font=("맑은 고딕", 8, "bold"),
                   bg="#1a5276", fg="white", activebackground="#154360",
                   height=1, pady=2, command=self._winmgmt_win)
-        self._wm_btn.pack(side="top", fill="x", pady=(3, 0))
+        self._wm_btn.pack(side="left", fill="x", expand=True)
+        self._linx_btn = tk.Button(_wr, text="종료!!",
+                  font=("맑은 고딕", 8, "bold"), width=4,
+                  bg="#c0392b", fg="white", activebackground="#922b21",
+                  height=1, pady=2, command=self._lin_close_all)
+        #   ⚠ 오른쪽 8px 는 화면 밖이다 — [▶실행] 과 똑같이 띄운다
+        self._linx_btn.pack(side="left", padx=(2, 8))
         # 🟣 **영웅템 체크 — 옆으로 펼치는 판** (2026-11-04 사용자 지시:
         #    *"재배치 밑에 영웅템 체크 … 재배치처럼 옆으로 확장될 수 있게"*)
         #    ⚠ 판은 `_build_hero_grid` 를 그대로 쓴다 — 점을 새로 만들면
@@ -51402,6 +51413,64 @@ class App(tk.Tk):
         except Exception:
             pass
         return sorted(out)
+
+    def _lin_close_all(self):
+        """🟥 [종료!!] — 리니지M **게임 창 전부**를 닫는다 (사용자가 누를 때만 · 먼저 묻는다).
+
+        작업줄에서 오른쪽 단추 → [모든 창 닫기] 와 같은 신호(WM_SYSCOMMAND · SC_CLOSE)를 창마다 보낸다.
+        🚫 게임 창만 (`_get_purple_hwnds` — 클래스 GLFW30 · 제목 '리니지' · 퍼플 런처·상단바·메인런처는 빠진다).
+        돌고 있는 작업이 있으면 ■ 멈춤을 먼저 누른 것과 같게 멈춘 뒤 닫는다."""
+        try:
+            wins = self._get_purple_hwnds()
+        except Exception:
+            wins = []
+        if not wins:
+            self.status.set("🟥 종료 — 떠 있는 리니지M 창이 없다")
+            return
+        _busy = getattr(self, "_busy_task", None) or (", ".join(getattr(self, "_bg_jobs", {}) or {}) or None)
+        if _busy is None and self._is_busy():
+            _busy = "섬/던전 실행기 등"
+        _q = f"리니지M 창 {len(wins)}개를 **전부** 닫을까요?" + chr(10) + chr(10) + "게임이 모두 꺼집니다."
+        if _busy:
+            _q += chr(10) + f"돌고 있는 작업({_busy})도 먼저 멈춥니다."
+        if not messagebox.askyesno("🟥 리니지 종료", _q.replace("**", ""), parent=self):
+            self.status.set("🟥 종료 — 취소했다")
+            return
+        if _busy:
+            try:
+                self._stop()
+            except Exception:
+                pass
+        hw = [w[0] for w in wins]
+        click_log(f"[리니지종료] 🟥 사용자가 [종료!!] — 리니지M 창 {len(hw)}개를 닫는다"
+                  + (f" (돌던 작업 {_busy} 먼저 멈춤)" if _busy else ""))
+        self.status.set(f"🟥 리니지M 창 {len(hw)}개를 닫는 중…")
+
+        def _work():
+            import ctypes
+            u = ctypes.windll.user32
+            random.shuffle(hw)
+            for h in hw:
+                try:
+                    u.PostMessageW(h, 0x0112, 0xF060, 0)        # WM_SYSCOMMAND · SC_CLOSE (작업줄 닫기와 같다)
+                except Exception:
+                    pass
+                time.sleep(random.uniform(0.05, 0.18))
+            left = []
+            for _i in range(12):                                 # 최대 6초 — 다 닫히면 바로 끝
+                time.sleep(0.5)
+                left = [h for h in hw if u.IsWindow(h) and u.IsWindowVisible(h)]
+                if not left:
+                    break
+            if left:
+                click_log(f"[리니지종료] ⚠ {len(hw) - len(left)}개 닫힘 · {len(left)}개는 아직 떠 있다")
+                self.after(0, lambda: self.status.set(
+                    f"🟥 {len(hw) - len(left)}개 닫음 · ⚠ {len(left)}개가 아직 떠 있다 — 한 번 더 누르면 다시 보낸다"))
+            else:
+                click_log(f"[리니지종료] ✔ 리니지M 창 {len(hw)}개를 전부 닫았다")
+                self.after(0, lambda: self.status.set(f"✔ 리니지M 창 {len(hw)}개를 전부 닫았다"))
+
+        threading.Thread(target=_work, daemon=True).start()
 
     def _herox_run(self):
         """▶ 🟣 점이 켜진 클라만 돌며 거래소를 연다 (사용자가 누를 때만).
