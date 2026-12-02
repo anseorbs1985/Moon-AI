@@ -1190,6 +1190,13 @@ ENCH_LOST_WAIT  = 8.0       # 모르는 화면이 이만큼 이어지면 멈춘�
 ENCH_SEE_WAIT   = (0.7, 1.1, 1.6)
 ENCH_SEE_COOL   = 2.0
 ENCH_OPEN_COOL  = 8.0
+# 🔨 **강화 화면을 떠나면 창을 닫는다** (2026-12-03 사용자: *"창이 완전이 바뀌고 최소화가 됫는데 왜 켜져잇냐... 꺼줘야지"*)
+#    창이 떠 있는 동안만 0.8초마다 본다 (스레드 · 큰 창 한 장 ≈ 0.03초).
+#    리니지 창이 최소화·사라짐·다른 창으로 바뀜 → 바로 닫는다.
+#    강화 화면(탭)·터치·성공 글자가 **연달아 4번(≈3초)** 안 보이면 닫는다 — 연출(빛)이 1~2초 가려도 버틴다.
+#    도는 중·끝난 뒤 4초는 보지 않는다. 닫으면 걸쇠를 풀어 다음 강화 화면에서 다시 뜬다.
+ENCH_WATCH_GAP  = 0.8
+ENCH_WATCH_MISS = 4
 
 AWAKEN_BOX = {
     AWAKEN_AUTO:  (0.74, 0.77, 0.97, 0.93),   # [자동 등록] — 오른쪽 아래
@@ -17243,6 +17250,7 @@ class App(tk.Tk):
                 why = f"오류 {e!r}"
             finally:
                 self._ench_busy = False
+                self._ench_end_at = time.time()
                 self._bg_end(_bn)
                 _p = self._ench_shot(big, "end") if big is not None else ""
                 click_log(f"[장비강화] 끝 — {why} · [강화 시작] {tries}번 · 터치 {touches}번 · "
@@ -17263,6 +17271,56 @@ class App(tk.Tk):
 
         threading.Thread(target=_go, daemon=True).start()
 
+    def _ench_watch(self):
+        """🔨 창이 떠 있는 동안 — 강화 화면을 떠났으면 창을 닫는다 (스레드 · 화면 갱신만 after)."""
+        miss = 0
+        try:
+            while getattr(self, "_ench_win_open", False):
+                time.sleep(ENCH_WATCH_GAP)
+                if not getattr(self, "_ench_win_open", False):
+                    break
+                if getattr(self, "_ench_busy", False) or time.time() - getattr(self, "_ench_end_at", 0.0) < 4.0:
+                    miss = 0
+                    continue
+                why = ""
+                try:
+                    rect = self._awaken_win_rect()
+                    who = getattr(self, "_ench_who", None)
+                    if not rect or rect[3] < 900:
+                        why = "리니지 창이 최소화됐거나 크게 띄운 창이 없다"
+                    elif who and rect[0] != who[0]:
+                        why = f"다른 창([{rect[5]}])으로 바뀌었다"
+                    else:
+                        sc, big = self._ench_scan(rect, (ENCH_TAB, ENCH_TOUCH, ENCH_OK))
+                        if big is None:
+                            why = "창을 못 찍음"
+                        else:
+                            tb, tc, ok = sc.get(ENCH_TAB), sc.get(ENCH_TOUCH), sc.get(ENCH_OK)
+                            seen = ((tb and tb[2] >= ENCH_MATCH) or (tc and tc[2] >= ENCH_MATCH)
+                                    or (ok and ok[2] >= ENCH_OK_NEAR))
+                            miss = 0 if seen else miss + 1
+                            if miss >= ENCH_WATCH_MISS:
+                                why = (f"강화 화면이 아니다 ({miss}번 연달아 · 탭 {tb[2] if tb else 0:.2f}"
+                                       f" · 터치 {tc[2] if tc else 0:.2f})")
+                except Exception:
+                    continue
+                if not why:
+                    continue
+                click_log(f"[장비강화] 🔨 창을 닫는다 — {why}")
+                self._ench_latch = False
+
+                def _close():
+                    try:
+                        w = getattr(self, "_ench_win", None)
+                        if w and w.winfo_exists() and not getattr(self, "_ench_busy", False):
+                            w.destroy()
+                    except Exception:
+                        pass
+                self.after(0, _close)
+                break
+        finally:
+            self._ench_watching = False
+
     def _open_ench_win(self, reuse=False):
         """🔨 장비강화!! 창 — 강화 화면에서 [강화 시작] 이 켜지면 저절로 뜬다 (실행은 ▶ 로만)."""
         win = getattr(self, "_ench_win", None)
@@ -17279,6 +17337,15 @@ class App(tk.Tk):
                 pass
         win = tk.Toplevel(self); self._ench_win = win
         win.title("🔨 장비강화!!"); win.geometry("470x285")
+        self._ench_win_open = True
+
+        def _gone(e, w=win):
+            if e.widget is w:
+                self._ench_win_open = False
+        win.bind("<Destroy>", _gone)
+        if not getattr(self, "_ench_watching", False):
+            self._ench_watching = True
+            threading.Thread(target=self._ench_watch, daemon=True).start()
         win.attributes("-topmost", True)
         if not hasattr(self, "_section_attrs"):
             self._section_attrs = set()
