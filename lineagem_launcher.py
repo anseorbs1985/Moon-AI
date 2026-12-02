@@ -703,6 +703,13 @@ INV_INFO_X      = (523, 48)              # 정보 창 ✕
 INV_QTY_FULL_N   = 2                     # 수량 창 [모두 확인] 을 이만큼 눌러도 안 닫히면 가방이 꽉 찬 것
 INV_FULL_SKIP    = ("box_", "chest_", "gift_", "honor_", "jewel_", "choice_", "coin_choice")  # 꽉 차면 미룰 상자
 INV_FULL_UP      = (18, 24)              # 미룬 상자를 다시 볼 때 끝에서 올라가는 휠 칸 수
+# 📦 **상자는 맨 나중에** (2026-12-02 사용자: *"아이템 정리하면 먹거나 아니면 카드를 까거나 이런걸 먼저해
+#    상자를 까면은 아이템이 나오니까 다시 인벤토리가 차거든"*)
+#    → 처음 훑을 때는 상자(INV_FULL_SKIP + 룬 상자)를 건드리지 않고 먹을 것·카드·나머지를 끝까지 다 쓴다.
+#      다 훑으면 내려온 만큼 다시 올라가 **상자만** 한 번 더 훑는다 (그 뒤 '아래쪽 다시 보기' 는 예전 그대로).
+#    끄려면 False (예전처럼 같은 화면 안에서만 카드 → 상자).
+INV_BOX_LAST     = True
+INV_BOX_LAST_PAD = (1, 2)               # 상자 훑기 — 처음 내려온 칸 수에 이만큼 더 올라간다
 INV_QTY_CANCEL_DX = -74                  # [취소] = [모두 확인] 가운데에서 왼쪽으로 (📏 #12 확인 304 · 취소 213~251)
 INV_AUTO_ON      = True
 INV_AUTO_BTN_BOX = (400, 258, 506, 296)  # 결과 창 오른쪽 아래 단추 (모두 확인 · 재사용 · 자동 사용 · 중지)
@@ -37470,6 +37477,14 @@ class App(tk.Tk):
         got_new = [False]
         full_skip = set()                # 🎒 가방이 꽉 차서 미룬 상자 종류
         full_at = [None]                 # 그때까지 깐 수
+        box_later = set()                # 📦 상자는 맨 나중에 (먹을 것·카드를 다 쓴 뒤)
+        if INV_BOX_LAST:
+            box_later = {x for x in (inv_meta().get("groups") or {})
+                         if (x.startswith(INV_FULL_SKIP) or x == RUNE_GRP) and x not in skip}
+            if box_later:
+                skip.update(box_later)
+                click_log(f"[아이템정리] {tag} 📦 상자는 **맨 나중에** — 먹을 것·카드·나머지를 끝까지 다 쓰고 "
+                          f"상자를 깐다 (상자 {len(box_later)}종)")
         while True:
             late_n = 0                   # 🕐 늦게 뜬 창을 닫아준 횟수 (끝없이 돌지 않게)
             _last_ok = None              # 덮이지 않은 마지막 화면 (보상 창 밝기 비교용)
@@ -37759,6 +37774,37 @@ class App(tk.Tk):
                     click_log(f"[아이템정리] {tag} 휠을 굴려도 안 움직인다 — 맨 " + ("아래" if sdir < 0 else "위")
                               + f" (휠 {downs}번 · {1 + INV_STALL_TRY}번 굴려봤다)")
                     break
+            if box_later and not self._item_stop and done < INV_OPEN_MAX:
+                # 📦 먹을 것·카드를 다 썼다 → 이제 상자. 내려온 만큼 다시 올라가 아래로 훑는다
+                #    (위로 훑으며 끝났으면 그 자리에서 아래로 — 지나온 곳이 그 아래다)
+                _bl = box_later
+                box_later = set()
+                skip.difference_update(_bl)
+                full_skip.difference_update(_bl)
+                if not full_skip:
+                    full_at[0] = None
+                _b0 = grab()
+                if _b0 is None or not tab_open(_b0):
+                    break
+                big = _b0
+                nap(random.uniform(*INV_REPASS_WAIT))
+                _up = 0 if sdir > 0 else min(INV_CLIMB_MAX, downs + random.randint(*INV_BOX_LAST_PAD))
+                _tc, _cl = time.time(), 0
+                while _cl < _up and not self._item_stop:
+                    if not self._inv_hand_wait(tag):
+                        break
+                    wheel_at(lx, ly, 1)
+                    _cl += 1
+                    nap(random.uniform(*INV_BURST_GAP))
+                    if _cl % random.randint(5, 8) == 0:
+                        nap(random.uniform(0.15, 0.4))           # 사람처럼 가끔 멈칫
+                nap(random.uniform(*INV_WHEEL_GAP))
+                if self._item_stop:
+                    break
+                sdir, since, stick, deferred, moved_any, downs = -1, 0, None, False, True, 0
+                click_log(f"[아이템정리] {tag} 📦 먹을 것·카드를 다 썼다 — 이제 **상자**를 깐다 "
+                          f"(위로 {_cl}칸 올라가 아래로 · {time.time() - _tc:.1f}초)")
+                continue
             _full_retry = bool(full_skip and full_at[0] is not None and done > full_at[0])
             if _full_retry and not self._item_stop and done < INV_OPEN_MAX:
                 # 🎒 카드를 깠다 → 자리가 났을 수 있다 → 미뤘던 상자를 한 번 더 (위로 넉넉히 올라가 다시 내려온다)
