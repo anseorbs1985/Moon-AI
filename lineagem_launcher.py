@@ -1185,7 +1185,7 @@ ENCH_TITLE_SAME = 0.85      # 처음 글줄과 이만큼 닮아야 '같은 장�
 ENCH_GAP        = (0.18, 0.38)   # 클릭 간격 (녹화: 사람 0.2~0.5초)
 ENCH_PAUSE_P    = 0.07
 ENCH_PAUSE      = (0.3, 0.8)
-ENCH_MAX        = 30        # [강화 시작] 을 최대 몇 번 누르나 (창에서 바꾼다)
+ENCH_MAX        = 40        # [강화 시작] 을 최대 몇 번 누르나 (창에서 바꾼다) · 2026-12-03 사용자 *"최대 40회로 해줘"*
 ENCH_LOST_WAIT  = 8.0       # 모르는 화면이 이만큼 이어지면 멈춘다
 ENCH_SEE_WAIT   = (0.7, 1.1, 1.6)
 ENCH_SEE_COOL   = 2.0
@@ -17375,6 +17375,11 @@ class App(tk.Tk):
         info.config(text=(f"대상: {r[5]}  ({r[3]}×{r[4]})" if r else "⚠ 리니지M 창을 못 찾았습니다"))
         rw = tk.Frame(win); rw.pack(pady=(2, 4))
         tk.Label(rw, text="[강화 시작] 최대:", font=("맑은 고딕", 9)).pack(side="left")
+        if self.cfg.get("ench_times") == 30 and not self.cfg.get("ench_max40"):
+            # 예전 기본값(30)이 저장돼 있으면 한 번만 40 으로 올린다 (사용자가 다시 바꾸면 그 값을 쓴다)
+            self.cfg["ench_times"] = ENCH_MAX
+            self.cfg["ench_max40"] = True
+            save_cfg(self.cfg)
         tv = tk.StringVar(value=str(self.cfg.get("ench_times") or ENCH_MAX))
         tk.Entry(rw, textvariable=tv, width=5, justify="center",
                  font=("맑은 고딕", 10, "bold")).pack(side="left", padx=4)
