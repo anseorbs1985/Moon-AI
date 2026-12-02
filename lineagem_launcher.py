@@ -1178,6 +1178,7 @@ ENCH_BOX = {                # 찾을 구역 (창 비율) — 녹화에서 잰 �
 ENCH_TITLE_BOX  = (0.395, 0.200, 0.611, 0.248)   # 「+4 축복받은 … 강화」 주황 글줄 — 장비가 바뀌었나
 ENCH_MATCH      = 0.80      # 버튼·터치 글자
 ENCH_OK_MATCH   = 0.88      # 성공 글자 (실패 글자와 '강화에 …하였습니다.' 를 같이 쓴다 → 높게)
+ENCH_OK_NEAR    = 0.72      # 성공 글줄이 떠오르는 중 — 누르지 않고 다음 장을 본다 (실측 떠오름 0.80 · 실패 ≤0.62)
 ENCH_SEEN_MATCH = 0.90      # 자동 띄우기 — 「단일 강화」 탭
 ENCH_RED        = 40        # [강화 시작] 이 켜졌나 — 버튼 자리 (빨강 − 초록) 평균
 ENCH_TITLE_SAME = 0.85      # 처음 글줄과 이만큼 닮아야 '같은 장비'
@@ -17170,6 +17171,7 @@ class App(tk.Tk):
             tries, touches = 0, 0
             last = None                          # 마지막으로 누른 [강화 시작] 자리 — 터치도 거기를 누른다
             title0 = None
+            self._ench_tnote = False
             lost = None
             why, big = "", None
             t0 = time.time()
@@ -17194,6 +17196,11 @@ class App(tk.Tk):
                     if ok and ok[2] >= ENCH_OK_MATCH and (okw is None or okw[2] >= ENCH_MATCH):
                         why = f"✔ 강화 성공 (일치도 {ok[2]:.2f})"; break
                     tc, go, tb = sc.get(ENCH_TOUCH), sc.get(ENCH_GO), sc.get(ENCH_TAB)
+                    if ok and ok[2] >= ENCH_OK_NEAR:
+                        # 🔆 성공 글줄이 **떠오르는 중**(실측 0.80) — 터치로 넘겨버리지 않게 다음 장을 본다
+                        lost = None
+                        nap(random.uniform(0.08, 0.15))
+                        continue
                     if tc and tc[2] >= ENCH_MATCH:
                         lost = None
                         x, y = last if last else (tc[0], tc[1])
@@ -17205,13 +17212,16 @@ class App(tk.Tk):
                         lost = None
                         if go[3] < ENCH_RED:
                             why = f"[강화 시작] 이 꺼졌다 (빨강 {go[3]:.0f} < {ENCH_RED}) — 주문서·아데나가 없나 봅니다"; break
+                        # 🚫 **장비 글줄이 달라도 멈추지 않는다** (2026-12-03 사용자: *"왜 멈추냐 성공을 안햇는데
+                        #    성공일때는 화면을 꺼줘 … 그게 아니면 계속 켜주고"*). [강화 시작] 을 누를 때의 **빛 연출이
+                        #    글줄 위를 지나가** 같은 귀걸이를 닮음 0.57 로 보고 멈췄다 (07:52:03). 기록만 남긴다.
                         if title0 is None:
                             title0 = self._ench_title(big)
-                        else:
+                        elif not getattr(self, "_ench_tnote", False):
                             same, tv = self._ench_same_title(title0, big)
                             if not same:
-                                why = (f"장비 글줄이 처음과 다르다 (닮음 {tv:.2f}) — 성공해 올랐거나 장비가 바뀌었다"
-                                       " → 다음 강화를 누르지 않는다"); break
+                                self._ench_tnote = True
+                                click_log(f"[장비강화] (참고) 장비 글줄이 처음과 다르게 보인다 (닮음 {tv:.2f}) — 멈추지 않고 계속")
                         if tries >= n_max:
                             why = f"정한 {n_max}번을 다 눌렀다"; break
                         last = (go[0], go[1])
@@ -17289,7 +17299,7 @@ class App(tk.Tk):
         tk.Label(win, font=("맑은 고딕", 9), justify="left", fg="#888",
                  text=("[강화 시작] → 「화면을 터치하세요」 를 같은 자리로 빠르게 누릅니다."
                        + chr(10) + "「강화에 성공하였습니다」 가 뜨면 멈춥니다."
-                       + chr(10) + "장비 글줄이 바뀌거나 [강화 시작] 이 꺼지면(주문서 없음) 멈춥니다.")
+                       + chr(10) + "그 밖에는 계속 합니다 ([강화 시작] 이 꺼지면 — 주문서 없음 — 멈춤).")
                  ).pack(padx=12, pady=(0, 6))
         info = tk.Label(win, font=("맑은 고딕", 9, "bold"), fg="#117864")
         info.pack(pady=(0, 4))
