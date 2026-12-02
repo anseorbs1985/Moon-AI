@@ -950,6 +950,14 @@ SEQ_MAX        = 0.44  # 절전해제·절전모드 슬롯간 최대 간격(초)
 #    그 클릭이 씹히면 그 클라만 자는 채로 남았고, 뒤에 도는 런처가 Z 로 또 깨웠다.
 #    성공한 클라는 **확인 한 번(약 60ms)** 만 더 드니 전체 시간에 거의 영향이 없다.
 SEQ_VERIFY_GAP   = (0.30, 0.45)  # 누른 뒤 깨어났는지 보기까지
+# 🔆 F11 도중 **사람이 리니지M 창을 키우면 멈춘다** (2026-12-03 사용자: *"f11 절전 해제 이것도 내가 창을
+#    확대하면은 멈춰"* → 물으니 *"멈춰야해"*). 키운 창이 다른 클라를 덮어 그 자리 클릭이 키운 창으로 간다.
+#    시작할 때의 창 크기와 비교한다 — 이미 키워져 있던 창은 따지지 않는다 (그대로면 멈추지 않는다).
+SEQ_BIG_STOP     = True
+SEQ_BIG_EVERY    = 0.05          # 창 크기를 보는 간격(초) — 창 목록 한 번 3.6ms (실측 16창)
+# 🔆 **다 깨어난 것을 확인하면 바로 끝** (2026-12-03 사용자: *"질질끌지마 마지막을 딱 마지막까지
+#    완료가 되면 바로 끝난걸로해야지"*). 확인이 끝난 뒤의 ESC 닫기를 2초 → 이만큼 뒤로 당긴다.
+SEQ_ESC_AFTER_OK = (450, 700)    # ms — 전부 깨어난 것을 **이미 확인했을 때만** (못 했으면 예전 2000)
 SEQ_VERIFY_SEE   = 3             # 그 간격으로 몇 번까지 지켜볼지
 SEQ_VERIFY_TRIES = 3             # 안 깨어나면 몇 번까지 다시 누를지 (처음 포함)
 #   2026-10-05 에 0.37~0.81 -> 0.28~0.61 (25% 단축), 2026-11-03 에 사용자 요청으로
@@ -40625,6 +40633,14 @@ class App(tk.Tk):
         #   여기서 내리는 것이 맞다.
         #   ⚠ 클로드는 이 한 줄을 지우지 말 것 — 지우면 F11 이 조용히 죽는다.
         self._stop_flag = False
+        self._seq_big_cut = None
+        self._seq_t0 = time.time()
+        _all_ok = False                  # 전부 깨어난 것을 확인했다
+        try:
+            self._seq_big0 = self._seq_win_sizes() if SEQ_BIG_STOP else {}
+        except Exception:
+            self._seq_big0 = {}
+        self._seq_big_t = 0.0
         try:
             # 클릭 좌표를 런처/연속클릭 창이 가리지 않도록 확실히 최소화 후 실행
             self.after(0, self._seq_hide)
@@ -40717,7 +40733,9 @@ class App(tk.Tk):
                     if find_sleep_img("fix", (_x, _y))[0] is None:
                         continue                 # 깨어났다
                     _left.append((_sn, _x, _y))
-                if not _left:
+                if not _left and not self._seq_stop_now():
+                    _done = []               # 🔆 다 깨어났다 — 한 바퀴 더 보지 않고 바로 끝
+                    _all_ok = True
                     break
                 self.after(0, lambda c=len(_left): self.status.set(
                     f"😴 아직 자는 {c}개를 다시 누릅니다…"))
@@ -40739,7 +40757,14 @@ class App(tk.Tk):
             # 🗒 **왜 그렇게 했는지 항상 남긴다** (2026-10-20).
             #   예전엔 건너뛴 수가 0 이면 아무 말도 없어서, 멈춤 깃발 때문에
             #   아무것도 안 했을 때도 `0개 깨움` 한 줄뿐이라 원인을 짚을 수 없었다.
-            if _cut:
+            if _chk and not _cut and not _done and not self._seq_stop_now():
+                _all_ok = True               # 누른 것이 없거나 확인에서 다 깨어났다
+            _cut = _cut or self._seq_stop_now()
+            _el = time.time() - getattr(self, "_seq_t0", time.time())
+            if _cut and self._seq_big_cut:
+                _msg = (f"⏹ 절전해제 멈춤 — 창을 키웠습니다 ({self._seq_big_cut}) "
+                        f"({_hit}개 깨움 · {_skip}개 건너뜀)")
+            elif _cut:
                 _msg = (f"⏹ 절전해제 중단 — [■ 전체멈춤] 이 눌렸습니다 "
                         f"({_hit}개 깨움 · {_skip}개 건너뜀)")
             elif not _chk:
@@ -40747,7 +40772,7 @@ class App(tk.Tk):
                         f"(절전 그림이 없어 '이미 깨어 있나' 확인을 못 했습니다)")
             else:
                 _msg = (f"✔ 절전해제 완료 — 😴 {_hit}개 깨움 · "
-                        f"✔ {_skip}개는 이미 깨어 있어 건너뜀")
+                        f"✔ {_skip}개는 이미 깨어 있어 건너뜀 · {_el:.1f}초")
             click_log("[절전해제] " + _msg.replace("✔ ", "", 1))
             if _sc:
                 click_log(f"[절전해제] 점수 {' '.join(_sc)} "
@@ -40772,6 +40797,9 @@ class App(tk.Tk):
         # 🔆 **ESC 닫기(2000ms) 뒤에 본다** (2026-11-06). 그 전에는 절전 화면이
         #    아직 남아 있거나 인벤토리가 십자가를 가려서 전부 0.4대로 나왔다.
         #    🚫 1200ms 로 되돌리지 말 것.
+        if getattr(self, "_seq_big_cut", None):
+            # 🔆 사람이 창을 키워 멈췄다 — 그 창에 ESC 를 누르거나 뒤이어 무엇을 하지 않는다
+            return
         try:
             self.after(WARN_AFTER_WAKE, lambda: self._check_scan(quiet=True))
             self.after(WARN_WAKE_AGAIN, lambda: self._check_scan(quiet=True))
@@ -40780,10 +40808,51 @@ class App(tk.Tk):
         # 🚪 (2026-10-17) 절전이 풀렸을 때 **인벤토리·상점이 열려 있으면 닫는다.**
         #    사용자: "절전이 해제되면 **저 상태**(창이 다 닫힌 화면)일 때 좌표가
         #    클릭이 되어야 한다는 거야." 창이 떠 있으면 그 자리 좌표가 창에 먹힌다.
+        #    🔆 전부 깨어난 것을 **이미 확인했으면** 2초를 기다리지 않는다 (2026-12-03 "질질끌지마").
+        #       절전 글자가 사라진 것을 본 뒤라 절전 화면이 남아 있을 걱정이 없다.
         try:
-            self.after(2000, self._esc_close_all)
+            _ed = int(random.uniform(*SEQ_ESC_AFTER_OK)) if _all_ok else 2000
+            self.after(_ed, self._esc_close_all)
         except Exception:
             pass
+
+    def _seq_win_sizes(self):
+        """리니지M 게임 창마다 (가로, 세로, 최대화) — F11 도중 사람이 창을 키웠나 볼 때 쓴다."""
+        out = {}
+        u = ctypes.windll.user32
+        for w in (self._get_purple_hwnds() or []):
+            try:
+                out[w[0]] = (int(w[3]), int(w[4]), bool(u.IsZoomed(w[0])))
+            except Exception:
+                pass
+        return out
+
+    def _seq_big_check(self):
+        """🔆 F11 도중 **사람이 창을 키웠나** → 설명 글 (아니면 None). 시작할 때 크기와 비교한다."""
+        if not SEQ_BIG_STOP:
+            return None
+        t = time.time()
+        if t - getattr(self, "_seq_big_t", 0.0) < SEQ_BIG_EVERY:
+            return None
+        self._seq_big_t = t
+        b0 = getattr(self, "_seq_big0", None) or {}
+        if not b0:
+            return None
+        try:
+            now = self._seq_win_sizes()
+        except Exception:
+            return None
+        for h, (w, ht, z) in now.items():
+            o = b0.get(h)
+            if not o:
+                continue
+            if (z and not o[2]) or w > o[0] + KEEP_BIG_MARGIN or ht > o[1] + KEEP_BIG_MARGIN:
+                try:
+                    nm = win32gui.GetWindowText(h) or ""
+                except Exception:
+                    nm = ""
+                return f"{nm[:20]} {o[0]}x{o[1]} → {w}x{ht}" + (" 최대화" if z else "")
+        return None
 
     def _esc_close_all(self):
         """🚪 16클라를 훑어 **열려 있는 창만** ESC 로 닫는다 (F11 절전해제 뒤).
@@ -40855,7 +40924,24 @@ class App(tk.Tk):
 
         ⚠ `_stop()` 이 세우는 **실제 플래그**를 본다 — 없는 이름을 보면
           늘 False 라 멈춤이 안 먹는다 (만들다 한 번 밟았다)."""
-        return bool(getattr(self, "_stop_flag", False))
+        if getattr(self, "_stop_flag", False):
+            return True
+        if not getattr(self, "_seq_running", False) or getattr(self, "_seq_big_cut", None):
+            return bool(getattr(self, "_seq_big_cut", None))
+        why = self._seq_big_check()
+        if not why:
+            return False
+        # 🔆 사람이 창을 키웠다 → **[■ 멈춤] 을 누른 것과 같게** 멈춘다
+        #    (F11 뒤에 이어 도는 것 — 전부복구·용던고고·주문서 사진 — 까지 같이 끊는다)
+        self._seq_big_cut = why
+        click_log(f"[절전해제] ⏹ 사람이 창을 키웠다 ({why}) — F11 을 멈춘다 (이어서 도는 것도 끊는다)")
+        nap_stop()
+        self._stop_flag = True
+        try:
+            self.after(0, self._stop)
+        except Exception:
+            pass
+        return True
 
     def _assign_seq_hotkey(self):
         self.status.set("지정할 키를 누르세요... (5초 안에, ESC=취소)")
