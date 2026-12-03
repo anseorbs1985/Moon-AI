@@ -874,6 +874,12 @@ INV_GEM_EAT_GRP  = "gem_eat"      # 먹을 다이아몬드 칸은 이 이름으�
 INV_GEM_EAT_BR   = 180            # 아이콘 밝기(p95) — 이 밑이면 덮인 칸 (밝음 230~255 · 덮임 52~71)
 INV_GEM_TEN_SQ   = 850            # "10" 그림 차이 (진짜 10 0~732 · 다른 수 ≥954)
 INV_GEM_TEN_IMG  = "cnt_ten"      # click_templates/cnt_ten.png — 은빛 다이아몬드 칸의 '10' (546 창 · 10x9)
+# ⚡ **작은 다이아몬드는 빠르게 연달아 먹는다** (2026-12-03 사용자: *"금방 먹은 빨간색 드래곤의 다이아몬드는 그냥
+#    빨리 먹어버려"*). 📏 11:18 #09 — 2개 먹는 데 9초 (두 번 누름 → 창 기다림 1.6초 → '변화 없음' → 참을성 쉼 1.4~2.4초).
+#    시범(사용자)은 그 칸을 계속 따닥따닥 눌렀다 → 창을 기다리지 않고 **두 번 누름 → 짧게 쉼 → 칸만 다시 본다**.
+INV_GEM_FAST_NAP  = (0.30, 0.55)  # 두 번 누른 뒤 칸을 다시 보기까지
+INV_GEM_FAST_SAME = 4             # 칸이 이만큼 연달아 안 바뀌면 그만 (재사용 대기 등)
+INV_GEM_FAST_MAX  = 14            # 한 칸에 최대 몇 번 (10개 + 여유)
 #   🚨 자동 표시는 **다 먹은 뒤에도 남는다** (#04·#08·#12 실측 — 회색 다이아몬드 + 파란 표시 + 숫자 없음).
 #      그래서 '자동이 켜져 있나' 가 아니라 **'숫자가 남아 있나'** 로 다 먹었는지 본다.
 INV_SEL_RING    = 45              # 📏 고른 가방 칸 테두리 밝기 — 고름 65.5 / 평소 22~27
@@ -38275,6 +38281,23 @@ class App(tk.Tk):
                             done += 1
                         nap(random.uniform(*INV_GAP))
                         continue
+                    if g == INV_GEM_EAT_GRP:
+                        # ⚡ 10개 이하 다이아몬드 — 창을 기다리지 않고 그 칸을 빠르게 연달아 먹는다
+                        _fr = self._inv_gem_eat_fast(anc, tag, P, L, T, cx, cy, big, grab)
+                        if _fr == "stop":
+                            return done
+                        stick = None
+                        if _fr > 0:
+                            done += _fr
+                            oks[g] = oks.get(g, 0) + _fr
+                            fails[g] = 0
+                        else:
+                            fails[g] = fails.get(g, 0) + 1
+                            if fails[g] >= 2:
+                                skip.add(g)
+                                click_log(f"[아이템정리] {tag} ⏭ 작은 다이아몬드가 안 먹어진다 — 이 클라에서 더 누르지 않는다")
+                        nap(random.uniform(*INV_GAP))
+                        continue
                     before = big
                     x, y = L + cx, T + cy
                     self._inv_last_grp = g
@@ -39190,6 +39213,80 @@ class App(tk.Tk):
         p = self._inv_shot(b, tag, "noreopen") if b is not None else ""
         click_log(f"[아이템정리] 🚫 {tag} 가방을 다시 못 열었다 — 이 클라는 여기서 끝낸다 · 화면 {p}")
         return False
+
+    def _inv_gem_eat_fast(self, anc, tag, P, L, T, cx, cy, big, grab):
+        """⚡ 다이아몬드 칸(cx,cy) 을 빠르게 연달아 먹는다 → 먹은 수 · 'stop'.
+        두 번 누름 → 0.30~0.55초 → 칸만 다시 본다 (그림이 바뀌었나 · 개수 숫자가 바뀌었나).
+        그 칸에 다이아몬드가 없거나 10개를 넘으면(다른 묶음이 밀려 들어옴) 그만 · 가방이 안 보이면 _inv_after 에 맡긴다."""
+        import numpy as np
+        t0 = time.time()
+        n, same = 0, 0
+        kx = big.shape[1] / float(INV_BASE_W)
+        h = int(14 * kx)
+        before = big
+        why = "다 먹었다"
+        for _i in range(INV_GEM_FAST_MAX):
+            if self._item_stop:
+                return "stop"
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            self._inv_dbl(L + cx, T + cy)
+            nap(random.uniform(*INV_GEM_FAST_NAP))
+            if random.random() < 0.08:
+                nap(random.uniform(0.3, 0.7))                 # 가끔 멈칫 (사람처럼)
+            b = grab()
+            if b is None:
+                why = "화면을 못 찍었다"
+                break
+            if inv_win_score(b, "inv_open", INV_TAB_BOX) < INV_WIN_MATCH:
+                # 가방 위로 무언가 떴다 — 아는 창이면 닫고, 모르면 멈춘다 (늘 하던 대로)
+                self._inv_last_grp = INV_GEM_EAT_GRP
+                self._inv_multi = False
+                r = self._inv_after(anc, tag, P, before, cx, cy)
+                if r == "stop":
+                    return "stop"
+                why = f"가방 위로 창이 떴다 ({r})"
+                break
+            try:
+                a1 = before[cy - h:cy + h, cx - h:cx + h].astype(np.float32)
+                a2 = b[cy - h:cy + h, cx - h:cx + h].astype(np.float32)
+                d = float(np.abs(a1 - a2).mean())
+                n1 = before[cy + int(4 * kx):cy + int(17 * kx), cx - int(3 * kx):cx + int(17 * kx)].astype(np.float32)
+                n2 = b[cy + int(4 * kx):cy + int(17 * kx), cx - int(3 * kx):cx + int(17 * kx)].astype(np.float32)
+                dn = float(np.abs(n1 - n2).mean())
+            except Exception:
+                d, dn = 0.0, 0.0
+            if d < 6.0 and dn < INV_CNT_DIFF:
+                same += 1
+                if same >= INV_GEM_FAST_SAME:
+                    why = f"{same}번 연달아 안 바뀐다 (재사용 대기?)"
+                    break
+                continue
+            same = 0
+            n += 1
+            before = b
+            # 그 칸에 아직 다이아몬드가 있고 10개 이하인가 (밀려 들어온 다른 묶음은 그 개수로 다시 판단)
+            hit = [x for x in (inv_find(b) or []) if x[2] in INV_QS_GEM_GRP
+                   and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
+            if not hit:
+                # 📏 먹은 칸은 잠깐 빛난다(녹화 rec6) — 그림이 안 맞을 수 있다 → 한 번 쉬고 다시 본다
+                nap(random.uniform(0.45, 0.70))
+                b3 = grab()
+                if b3 is not None:
+                    b = before = b3
+                    hit = [x for x in (inv_find(b) or []) if x[2] in INV_QS_GEM_GRP
+                           and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
+            if not hit:
+                why = "그 칸에 다이아몬드가 없다 (다 먹었다)"
+                break
+            k, kw = inv_gem_small(b, hit[0][1], hit[0][0])
+            if not (k in ("one", "ten") or k == "none"):
+                why = f"그 칸이 10개 넘는 묶음이다 ({kw}) — 그대로 둔다"
+                break
+            cx, cy = hit[0][1], hit[0][0]
+        click_log(f"[아이템정리] {tag} ⚡ 💎 작은 다이아몬드를 **빠르게 연달아** 먹었다 — {n}개 · "
+                  f"{time.time() - t0:.1f}초 · {why}")
+        return n
 
     def _inv_gem_small_mark(self, tag, big, hits, skip, stick):
         """💎 다이아몬드 칸 중 **10개 이하**는 이름을 INV_GEM_EAT_GRP 로 바꿔 돌려준다 (두 번 눌러 먹는다).
