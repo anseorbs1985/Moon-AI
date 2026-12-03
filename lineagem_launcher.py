@@ -642,7 +642,9 @@ INV_POLY_GAP = 0.08                   # 1등 − 2등
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
 # 2026-12-02 사용자: *"큰물약은 안먹어지면 안먹어도 된다 먹을만큼 먹어주고 축복의성수는 계속 다 먹어줘야한다"*
 #    → 성수만 6 → 12 (큰물약 = bead_red 는 그 밖 종류처럼 안 먹어지면 넘어간다)
-INV_PATIENT     = {"holy_water": 12}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+INV_PATIENT     = {"holy_water": 12, "food_soup": 12, "gem_eat": 4}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+#   🍲 food_soup — 2026-12-03 사용자: *"스프처럼 생긴거는 그냥 다 먹어 시간이 좀 걸리는데 그냥 먹어"* ·
+#      시범 녹화: 누르면 '재사용 대기 시간입니다. 다시 시도해주세요.' 가 뜨고 안 먹어진다 → 성수처럼 쉬었다 다시
 INV_PATIENT_NAP = (1.4, 2.4)          # 그 종류가 안 먹어졌으면 이만큼 더 쉬고 다시
 # 🃏 그 밖의 종류도 **한 번 깐 뒤에는** 바로 포기하지 않는다 (2026-12-01 로컬 기록 — 카드를 1번 깐 직후
 #    두 번 누르기가 0.5초 만에 '변화 없음' 두 번 → 남은 카드 묶음을 통째로 건너뛰었다.
@@ -857,6 +859,21 @@ INV_CARD_FIRST   = ("card_", "syn_")
 INV_QS_LIVE_BR   = 220            # 아이콘 밝기(95%) — 살아 있음 255 / 흐림 ≤181
 INV_QS_GEM_MIN   = 0.78           # 다이아몬드 그림 점수
 INV_QS_GEM_GRP   = ("gem_pink2", "gem_pink", "gem_silver")
+# 💎 **작은 다이아몬드 묶음은 그냥 먹는다** (2026-12-03 사용자: *"붉은색다이아몬드 10개 이하면 그냥 먹고 이상이면
+#    냅두고"* — 시범에서 은빛 다이아몬드 10개도 먹었다). 가방 칸 오른쪽 아래 **노란 개수 숫자**를 읽는다:
+#      · 한 자리(1~9) · "10" → 두 번 눌러 먹는다 (다 먹을 때까지 그 칸을 이어서)
+#      · 그 밖(11 이상 · 읽기 애매) → 예전 그대로 둔다 (빠른 칸 차례)
+#      · 숫자가 안 보이면(1개) → **그 칸을 먹던 중일 때만** 먹는다. 📏 11-19 qsel 화면 — 창이 칸 아래를 덮어
+#        '2,983' 이 안 보이는데 아이콘은 밝았다(230~242) → 처음 보는 '숫자 없음' 칸은 1개로 믿지 않는다.
+#      · 칸이 어두우면(아이콘 밝기 p95 < 180 · 창에 덮임 · 실측 52~71) 아무것도 하지 않는다.
+#    📏 2026-12-03 가방 화면 1,042장: "10" 은 그림 비교(SQDIFF ≤ 850)나 '세로줄 셋' 모양(1 · 0 의 양옆)으로 읽는다.
+#       다른 수가 "10" 으로 읽힌 적 없다 (가장 가까운 '19' 954 · 세로줄 규칙은 5,289가지 숫자 모양 중 진짜 10 만).
+#       배경이 밝아 못 읽은 10 은 '애매' → 둔다 (안전한 쪽).
+INV_GEM_EAT      = True
+INV_GEM_EAT_GRP  = "gem_eat"      # 먹을 다이아몬드 칸은 이 이름으로 바꿔 '먹을 것' 처럼 두 번 누른다
+INV_GEM_EAT_BR   = 180            # 아이콘 밝기(p95) — 이 밑이면 덮인 칸 (밝음 230~255 · 덮임 52~71)
+INV_GEM_TEN_SQ   = 850            # "10" 그림 차이 (진짜 10 0~732 · 다른 수 ≥954)
+INV_GEM_TEN_IMG  = "cnt_ten"      # click_templates/cnt_ten.png — 은빛 다이아몬드 칸의 '10' (546 창 · 10x9)
 #   🚨 자동 표시는 **다 먹은 뒤에도 남는다** (#04·#08·#12 실측 — 회색 다이아몬드 + 파란 표시 + 숫자 없음).
 #      그래서 '자동이 켜져 있나' 가 아니라 **'숫자가 남아 있나'** 로 다 먹었는지 본다.
 INV_SEL_RING    = 45              # 📏 고른 가방 칸 테두리 밝기 — 고름 65.5 / 평소 22~27
@@ -7111,6 +7128,73 @@ def inv_cnt_digits2(big, cx, cy):
         return int(m[:, z0:z1 + 1].sum()) >= INV_CNT_TENS
     except Exception:
         return None
+
+
+def _inv_ymask(a):
+    """가방 칸 개수 숫자(노랑) 점 — 📏 분홍 다이아몬드(R 높고 B 도 높음)·은빛(무채)은 안 걸린다."""
+    a = a.astype(int)
+    R, G, B = a[:, :, 2], a[:, :, 1], a[:, :, 0]
+    return (R >= 150) & (G >= 110) & (B <= 110) & (R - B >= 70)
+
+
+def _inv_is_ten(m):
+    """숫자 줄 점(m) 이 '10' 인가 — 세로줄 셋: '1' 기둥 · '0' 왼쪽 · '0' 오른쪽 (0 가운데는 비었다).
+    '1' 위 갈고리는 기둥 왼쪽 1~2칸 (2점 이하) · 그보다 왼쪽은 비어야 한다 (100 · 1,000 은 안 걸린다)."""
+    import numpy as np
+    cs = m.sum(0)
+    cols = np.where(cs >= 1)[0]
+    if len(cols) == 0:
+        return False
+    r = int(cols.max())
+    if r < 7:
+        return False
+    hook = int(cs[r - 6:r - 4].sum())
+    return (int(cs[r]) >= 4 and int(cs[r - 1]) == 0 and int(cs[r - 2]) >= 3 and int(cs[r - 3]) == 0
+            and int(cs[r - 4]) >= 4 and hook <= 2 and int(cs[:r - 6].sum()) == 0)
+
+
+def inv_gem_small(big, cx, cy):
+    """💎 다이아몬드 칸(가방 · 찾은 자리 cx,cy) 의 개수 → (종류, 설명).
+    종류: 'one'(1~9) · 'ten'(10) · 'none'(숫자 안 보임) · 'many'(11 이상·애매) · 'dim'(덮임) · '?'(못 봄)."""
+    import cv2
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        x0, x1 = cx + int(round(-8 * kx)), cx + int(round(18 * kx))
+        y0, y1 = cy + int(round(3 * ky)), cy + int(round(13 * ky))
+        a = big[y0:y1, x0:x1]
+        ic = big[cy - int(round(11 * ky)):cy + int(round(3 * ky)), cx - int(round(10 * kx)):cx + int(round(10 * kx))]
+        if a.size == 0 or ic.size == 0:
+            return "?", "칸 밖"
+        br = float(np.percentile(ic.max(2), 95))
+        if br < INV_GEM_EAT_BR:
+            return "dim", f"아이콘 밝기 {br:.0f}"
+        m = _inv_ymask(a)
+        cols = np.where(m.sum(0) >= 2)[0]
+        if len(cols) == 0:
+            return ("none" if int(m.sum()) <= 2 else "many"), f"숫자 안 보임 (노란 점 {int(m.sum())})"
+        span = int(cols.max() - cols.min())
+        if span <= int(round(3 * kx)):
+            return "one", f"한 자리 (폭 {span + 1})"
+        if span > int(round(7 * kx)):
+            return "many", f"세 자리 이상 (폭 {span + 1})"
+        rows = np.where(m.sum(1) >= 1)[0]
+        if _inv_is_ten(m[rows.min():rows.max() + 1]):
+            return "ten", "10 (세로줄 셋)"
+        t0 = inv_tpl(INV_GEM_TEN_IMG)
+        if t0 is None:
+            return "many", "두 자리 (10 그림 없음)"
+        tg = cv2.cvtColor(_inv_fit(t0, kx, ky), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        tm = cv2.dilate(_inv_ymask(_inv_fit(t0, kx, ky)).astype(np.uint8), np.ones((3, 3), np.uint8)).astype(np.float32)
+        g = cv2.cvtColor(big[max(0, y0 - 3):y1 + 3, x0:x1 + 3], cv2.COLOR_BGR2GRAY).astype(np.float32)
+        if g.shape[0] < tg.shape[0] or g.shape[1] < tg.shape[1] or tm.sum() < 10:
+            return "many", "두 자리"
+        sq = float(cv2.matchTemplate(g, tg, cv2.TM_SQDIFF, mask=tm).min()) / float(tm.sum())
+        if sq <= INV_GEM_TEN_SQ:
+            return "ten", f"10 (그림 차이 {sq:.0f})"
+        return "many", f"두 자리 (10 그림 차이 {sq:.0f})"
+    except Exception as e:
+        return "?", f"오류 {e}"
 
 
 # 🎯 던전충전 = 가방을 열어 **충전석**을 빠르게 누른다 (2026-11-22 사용자 지시)
@@ -38081,6 +38165,9 @@ class App(tk.Tk):
                             click_log(f"[아이템정리] {tag} 🎣 + 없는 {_h[2]} 가 있다 (일치도 {_h[3]:.2f}) — "
                                       f"끝나면 낚시에서 **고급**을 녹인다")
                     hits = _keep
+                # 💎 10개 이하 다이아몬드 묶음 → 그냥 먹을 것 (빠른 칸 차례와 상관없이)
+                if INV_GEM_EAT and hits:
+                    hits = self._inv_gem_small_mark(tag, big, hits, skip, stick)
                 # 🥇 먼저 쓸 것은 한 가지만 — 처음 보일 때 차례가 가장 앞선 것을 고른다
                 deferred = False
                 if pick is None and not capped and not qs_busy and not qs_done:
@@ -39103,6 +39190,34 @@ class App(tk.Tk):
         p = self._inv_shot(b, tag, "noreopen") if b is not None else ""
         click_log(f"[아이템정리] 🚫 {tag} 가방을 다시 못 열었다 — 이 클라는 여기서 끝낸다 · 화면 {p}")
         return False
+
+    def _inv_gem_small_mark(self, tag, big, hits, skip, stick):
+        """💎 다이아몬드 칸 중 **10개 이하**는 이름을 INV_GEM_EAT_GRP 로 바꿔 돌려준다 (두 번 눌러 먹는다).
+        숫자가 안 보이는 칸은 **그 칸을 먹던 중일 때만** (stick) — 덮여서 숫자가 안 보인 큰 묶음을 먹지 않게."""
+        out = []
+        kx = big.shape[1] / float(INV_BASE_W)
+        logs = getattr(self, "_inv_gem_logs", None)
+        if logs is None:
+            logs = self._inv_gem_logs = {}
+        for h in hits:
+            if h[2] in INV_QS_GEM_GRP:
+                k, why = inv_gem_small(big, h[1], h[0])
+                near = bool(stick and stick[0] == INV_GEM_EAT_GRP and abs(h[1] - stick[1]) < 14 * kx
+                            and abs(h[0] - stick[2]) < 24 * kx)
+                eat = k in ("one", "ten") or (k == "none" and near)
+                if eat and INV_GEM_EAT_GRP in skip:
+                    continue
+                _lk = (tag, h[2], k)
+                if time.time() - logs.get(_lk, 0.0) > 60.0:
+                    logs[_lk] = time.time()
+                    click_log(f"[아이템정리] {tag} 💎 {h[2]} 칸 개수 — {why} → "
+                              + ("**10개 이하라 그냥 먹는다**" if eat else
+                                 ("먹던 칸이 아니라 1개로 믿지 않는다 (덮였을 수 있다) — 그대로 둔다" if k == "none"
+                                  else "10개가 넘거나 못 읽었다 — 그대로 둔다")))
+                if eat:
+                    h = (h[0], h[1], INV_GEM_EAT_GRP, h[3], h[4])
+            out.append(h)
+        return out
 
     def _inv_dbl(self, x, y):
         """🖱 두 번 누르기 — 따닥 (누르고 40~60ms 있다 떼고, 60~100ms 뒤 다시).
