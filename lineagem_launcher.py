@@ -17271,7 +17271,9 @@ class App(tk.Tk):
                 click_log(f"[장비강화] 끝 — {why} · [강화 시작] {tries}번 · 터치 {touches}번 · "
                           f"{time.time() - t0:.1f}초" + (f" · 화면 {os.path.basename(_p)}" if _p else ""))
                 self.after(0, lambda: self.status.set(f"🔨 장비강화 끝 — {why} ([강화 시작] {tries}번)"))
-                self.after(0, self._restore_back_quiet)
+                # 🔙 **메인런처를 앞으로 올리지 않는다** (2026-12-03 사용자: *"강화종료하거나 뭐하거나 그러면 메인런처
+                #    앞으로 튀어나오지않게 해죠 좀 불편해"*). 🚫 `_restore_back_quiet` 를 부르지 말 것 — 그것은
+                #    BACK_AFTER_RUN=False 라 런처를 **맨 위(HWND_TOP)** 로 올린다. 🔨 창만 다시 보이고 런처는 맨 뒤.
 
                 def _back():
                     try:
@@ -17282,9 +17284,19 @@ class App(tk.Tk):
                                 self._ench_info.config(text=f"끝 — {why}")
                     except Exception:
                         pass
+                    self._ench_keep_back()
                 self.after(0, _back)
 
         threading.Thread(target=_go, daemon=True).start()
+
+    def _ench_keep_back(self):
+        """🔙 🔨 창을 닫거나 다시 보일 때 **메인런처를 맨 뒤에 둔다** (UI 스레드에서).
+        윈도는 주인 창이 있는 창을 닫으면 **주인 창(메인런처)을 앞으로 올린다** — 바로, 그리고 조금 뒤 한 번 더 내린다."""
+        try:
+            self._send_to_back()
+            self.after(int(random.uniform(180, 260)), self._send_to_back)
+        except Exception:
+            pass
 
     def _ench_watch(self):
         """🔨 창이 떠 있는 동안 — 강화 화면을 떠났으면 창을 닫는다 (스레드 · 화면 갱신만 after)."""
@@ -17331,6 +17343,7 @@ class App(tk.Tk):
                             w.destroy()
                     except Exception:
                         pass
+                    self._ench_keep_back()        # 🔙 주인 창(메인런처)이 앞으로 따라 나오지 않게
                 self.after(0, _close)
                 break
         finally:
@@ -17353,6 +17366,14 @@ class App(tk.Tk):
         win = tk.Toplevel(self); self._ench_win = win
         win.title("🔨 장비강화!!"); win.geometry("470x285")
         self._ench_win_open = True
+
+        def _x(w=win):
+            try:
+                w.destroy()
+            except Exception:
+                pass
+            self._ench_keep_back()
+        win.protocol("WM_DELETE_WINDOW", _x)
 
         def _gone(e, w=win):
             if e.widget is w:
