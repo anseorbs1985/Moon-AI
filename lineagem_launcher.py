@@ -1196,6 +1196,12 @@ ENCH_OPEN_COOL  = 8.0
 #    강화 화면(탭)·터치·성공 글자가 **연달아 4번(≈3초)** 안 보이면 닫는다 — 연출(빛)이 1~2초 가려도 버틴다.
 #    도는 중·끝난 뒤 4초는 보지 않는다. 닫으면 걸쇠를 풀어 다음 강화 화면에서 다시 뜬다.
 ENCH_WATCH_GAP  = 0.8
+# 🔨 **「단일 강화」 탭일 때만** (2026-12-03 사용자: *"강화하는거 단독으로 하는것만 띄워주라"*).
+#    두 탭 글자가 늘 같이 떠 있어 그림만으로는 못 가른다(matchTemplate 은 밝기에 둔감하다) →
+#    **고른 탭 글자가 밝다**: 단일 글자 p95 221 · 다중 글자 p95 73 (녹화 5장 실측 · 차 148).
+#    단일 글자 밝기 − 다중 글자 밝기 가 이만큼은 돼야 '단일 강화 탭' 이다.
+ENCH_TAB_SEL    = 60
+ENCH_TAB_DX     = 440       # 2504 창에서 「단일 강화」 그림 왼쪽 → 「다중 강화」 글자 왼쪽
 ENCH_WATCH_MISS = 4
 
 AWAKEN_BOX = {
@@ -17089,6 +17095,13 @@ class App(tk.Tk):
                 x0, y0 = (ox + bl[0]) * 2, (oy + bl[1]) * 2       # 원래 크기 자리
                 band = big[y0:y0 + hh * 2, x0:x0 + ww * 2].astype(np.float32)
                 red = float(band[:, :, 2].mean() - band[:, :, 1].mean()) if band.size else 0.0
+                if nm == ENCH_TAB:
+                    # 🔨 탭은 4번째 값이 '빨강' 이 아니라 **「단일」 − 「다중」 글자 밝기(p95)** 다 — 고른 탭이 밝다
+                    dx = int(ENCH_TAB_DX * W / 2504.0)
+                    a1 = cv2.cvtColor(big[y0:y0 + hh * 2, x0:x0 + ww * 2], cv2.COLOR_BGR2GRAY)
+                    a2 = cv2.cvtColor(big[y0:y0 + hh * 2, x0 + dx:x0 + dx + ww * 2], cv2.COLOR_BGR2GRAY)
+                    red = (float(np.percentile(a1, 95)) - float(np.percentile(a2, 95))
+                           if a1.size and a2.size else 0.0)
                 out[nm] = (rect[1] + x0 + ww, rect[2] + y0 + hh, float(bv), red)
             except Exception:
                 out[nm] = (None, None, 0.0, 0.0)
@@ -17217,6 +17230,8 @@ class App(tk.Tk):
                         continue
                     if go and go[2] >= ENCH_MATCH and tb and tb[2] >= ENCH_MATCH:
                         lost = None
+                        if tb[3] < ENCH_TAB_SEL:
+                            why = f"「다중 강화」 탭이다 (단일−다중 밝기 {tb[3]:.0f}) — 단일 강화에서만 누른다"; break
                         if go[3] < ENCH_RED:
                             why = f"[강화 시작] 이 꺼졌다 (빨강 {go[3]:.0f} < {ENCH_RED}) — 주문서·아데나가 없나 봅니다"; break
                         # 🚫 **장비 글줄이 달라도 멈추지 않는다** (2026-12-03 사용자: *"왜 멈추냐 성공을 안햇는데
@@ -17296,7 +17311,7 @@ class App(tk.Tk):
                             why = "창을 못 찍음"
                         else:
                             tb, tc, ok = sc.get(ENCH_TAB), sc.get(ENCH_TOUCH), sc.get(ENCH_OK)
-                            seen = ((tb and tb[2] >= ENCH_MATCH) or (tc and tc[2] >= ENCH_MATCH)
+                            seen = ((tb and tb[2] >= ENCH_MATCH and tb[3] >= ENCH_TAB_SEL) or (tc and tc[2] >= ENCH_MATCH)
                                     or (ok and ok[2] >= ENCH_OK_NEAR))
                             miss = 0 if seen else miss + 1
                             if miss >= ENCH_WATCH_MISS:
@@ -17432,6 +17447,13 @@ class App(tk.Tk):
                 sc, _b = self._ench_scan(rect, (ENCH_TAB, ENCH_GO))
                 tb, go = sc.get(ENCH_TAB), sc.get(ENCH_GO)
                 if tb and tb[2] >= ENCH_SEEN_MATCH and go and go[2] >= ENCH_MATCH and go[3] >= ENCH_RED:
+                    if tb[3] < ENCH_TAB_SEL:
+                        # 「다중 강화」 탭이다 — 띄우지 않는다 (사용자: "단독으로 하는것만")
+                        if time.time() - getattr(self, "_ench_multi_log", 0.0) > 10.0:
+                            self._ench_multi_log = time.time()
+                            click_log(f"[장비강화] 「다중 강화」 탭이라 띄우지 않는다 (단일−다중 글자 밝기 {tb[3]:.0f}"
+                                      f" < {ENCH_TAB_SEL})")
+                        break
                     ok = True
                     break
             if not ok:
