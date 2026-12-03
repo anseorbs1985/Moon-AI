@@ -677,6 +677,11 @@ RUNE_HOLD_8   = "000000000000000000000000000000000110000000010001010000000000011
 RUNE_HOLD_7   = "000000000000000000000000000000000111000000010000000000000000001000000000000010000000010000000000000000000000000000000000000000"   # 2026-11-29 #06 실측
 RUNE_HOLD_2   = "000000000000000000000000000000000110000000010001010000000000001000000000000100000000010001000000000000000000000000000000000000"
 RUNE_STEP     = (0.40, 0.65)
+# 📚 **2026-12-03 부터 전부 성장의 룬** (사용자: *"룬 선택상자 왜 열어서 계속 확인하냐 지금부터 룬 선택상자 전부 성장으로
+#    바꿔줘 몇개가 됫건 전부 성장으로 교체해죠"*). 예전(8→6→4→2 나누기)은 개수를 못 읽으면 [취소] 하고 다음에 또 열어
+#    확인만 했다 (12-02 #10 — '남은 상자가 1' 로 실행마다 열고 취소). 이제 개수는 안 읽는다:
+#    성장 칸 → [Max] → [모두 확인] — 한 번에 전부.
+RUNE_ALL_GROWTH = True
 INV_CHOICE_N    = 3                   # 한 번 열 때 이 창을 몇 번까지 처리하나 (끝없이 돌지 않게)
 # 🃏 **합성 카드**(변신·마법인형·성물) — 2026-11-30 사용자 #01 녹화
 #    두 번 누르면 카드 네 장(희귀·영웅·전설·신화 도전)이 뜨고 **다음 단계 카드에 불이 들어와 있다.**
@@ -695,6 +700,14 @@ INV_SYN_CLOSE   = (526, 19)              # 두 창 모두 오른쪽 위 ✕
 #    14번 잘 깐 뒤 한 번 정보 창이 떠 '모르는 창' 으로 멈췄다). 가방 자리에 뜬다 → ✕ 로 닫고 가방을 다시 연다.
 INV_INFO_BOX    = (370, 60, 430, 140)    # 「클래스·등급·재질·무게」 글자 — 📏 그 창 1.00 · 다른 화면 481장 ≤0.40
 INV_INFO_X      = (523, 48)              # 정보 창 ✕
+# 🧪 **하프 엘릭서** (2026-12-03 사용자 #01 녹화: *"하프엘릭서잇거든 그것도 클릭해서 먹어죠 먹고 esc눌러야해"*)
+#    두 번 누르면 「엘릭서」 창(능력치 · '하프 엘릭서 포인트를 획득하였습니다.')이 화면을 통째로 덮고 가방이 닫힌다.
+#    사용자는 오른쪽 위 ✕ 를 누르고 가방을 다시 열었다 (3개 → 세 번). ✕ 로 닫는다 (ESC 와 같음 · 키는 맨 앞 창만 받는다).
+#    📏 창 그림(제목 '엘릭서 도움말 · 엘릭서') — 그 창 1.00 · 녹화의 다른 화면 ≤0.26 · 저장 화면 4,169장 ≤0.41
+INV_ELX_WIN_ON  = True
+INV_ELX_WIN     = "elx_win"                # click_templates/elx_win.png (546 창 · 130x24)
+INV_ELX_WIN_BOX = (300, 0, 546, 40)
+INV_ELX_WIN_X   = (526, 18)                # 엘릭서 창 ✕ (빨간 칸 가운데 실측 525.5, 18.5)
 # 🃏 카드 묶음이 **두 자리(10장 이상)** 면 「뽑기 결과」 창의 **[자동 사용]** 으로 한 번에 깐다
 #    (2026-11-30 사용자 #01 녹화 — *"카드 깔게 20장 이상이면 … 다른 방식"* → *"자리수가 두자리면 자동 하고
 #    1자리숫자면 그냥 까자"* · *"넌 좀 천천히 눌러도 되는데 랜덤으로 어떨땐 더블클릭 어떨땐 원클릭"*)
@@ -39798,6 +39811,28 @@ class App(tk.Tk):
         kd = rune_kinds(b)
         if kd is None:
             return cancel("네 칸을 **색으로 못 가렸다** (칸이 바뀌었거나 다른 창)")
+        if RUNE_ALL_GROWTH:
+            # 📚 몇 개든 **전부 성장의 룬** — 성장 칸 → [Max] → [모두 확인]
+            b1 = None
+            for _t in range(2):
+                if not self._inv_hand_wait(tag):
+                    return "stop"
+                click_at(*P((kd["성장"], RUNE_SLOT_Y)))
+                nap_s()
+                b1 = grab_window(anc)
+                if rune_btn_on(b1):
+                    break
+            if not rune_btn_on(b1):
+                return cancel("성장의 룬을 눌렀는데 [모두 확인] 이 안 켜졌다", b1)
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            click_at(*P(RUNE_MAX))
+            nap_s()
+            self._inv_rune = None
+            cur = grab_window(anc)
+            _n = rune_hold_n(b)
+            return self._inv_rune_ok(anc, tag, P, cur if cur is not None else b1,
+                                     f"성장의 룬 **전부** (Max · 보유 {_n if _n else '?'})")
         n = rune_hold_n(b)
         if n not in RUNE_STEP_BY_N:
             self._inv_rune = None
@@ -39869,6 +39904,9 @@ class App(tk.Tk):
                 if inv_win_score(b, "inv_result", INV_RES_BOX) >= INV_WIN_MATCH:
                     seen = "result"
                     break
+                if INV_ELX_WIN_ON and inv_win_score(b, INV_ELX_WIN, INV_ELX_WIN_BOX) >= INV_WIN_MATCH:
+                    seen = "elixir"
+                    break
                 if inv_win_score(b, "invsyn_sel", INV_SYN_SEL_BOX) >= INV_WIN_MATCH:
                     seen = "synth"
                     break
@@ -39898,6 +39936,18 @@ class App(tk.Tk):
                         break
             if seen == "synth":
                 return self._inv_synth(anc, tag, P, b)
+            if seen == "elixir":
+                # 🧪 하프 엘릭서를 먹었다 — 「엘릭서」 창을 ✕ 로 닫고 가방을 다시 연다
+                nap(random.uniform(0.5, 0.9))
+                if not self._inv_hand_wait(tag):
+                    return "stop"
+                click_at(*P(INV_ELX_WIN_X))
+                nap(random.uniform(*INV_SHUT_NAP))
+                click_log(f"[아이템정리] {tag} 🧪 하프 엘릭서를 먹었다 → 「엘릭서」 창을 ✕ 로 닫고 가방을 다시 연다")
+                if not self._invx_reopen(anc, tag, P,
+                                         lambda bb: inv_win_score(bb, "inv_open", INV_TAB_BOX) >= INV_WIN_MATCH):
+                    return "stop"
+                return "open"
             if seen == "info":
                 # ℹ 아이템 정보 창 — 닫고 가방을 다시 연 뒤 '변화 없음' 으로 돌려준다 (그 칸을 다시 두 번 누른다)
                 nap(random.uniform(*INV_SEE_NAP))
