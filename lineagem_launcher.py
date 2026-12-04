@@ -1261,6 +1261,15 @@ ENCH_SCROLL_MISS  = 3          # 도는 중 [강화 시작] 앞에서 이만큼 
 #    단일 강화 화면(터치·성공 글자 없음)에서 이만큼 연달아(0.8초 간격 · 약 2.4초) 아니면 닫는다 → 금색으로 돌아오면 다시 뜬다.
 #    📏 [강화 시작] 을 누른 순간의 빛(저장 화면 075203 · 주문서 0.51)은 곧 「화면을 터치하세요」 로 바뀌어 세기가 처음으로 간다.
 ENCH_SCROLL_WATCH_MISS = 3
+# 📜 **왼쪽 칸이 비어도 마지막까지** (2026-12-04 사용자: *"마지막까지 눌러줘야지 왜 마지막은 안누르냐"*).
+#    13:50:04 도로 — 금색 주문서가 **3장 남았는데**(한 번 분량) 강화 화면 왼쪽 칸이 **비어** 보였다 ([강화 시작] 은 켜짐) →
+#    '금색 주문서가 아니다 (0.09)' 로 멈춰 마지막 한 번을 안 눌렀다.
+#    이제 왼쪽 칸이 비었으면(밝기 p95 < 40 · 빈 칸 0 · 평소 115 이상) **오른쪽 주문서 목록에서 골라 둔(✔) 칸**을 본다 —
+#    그림 `ench_scroll_sel.png` (✔ 가 덮인 금색 주문서 · 장수 뺌). 📏 금색을 골라둠 1.000 (60장·3장 화면) ·
+#    다른 주문서를 골라둠 0.744 · 그 밖 ≤0.607. 목록이 '장비' 탭이라 못 보면 — 이번 판에 금색을 봤을 때만 누른다.
+ENCH_SCROLL_SEL     = "ench_scroll_sel"
+ENCH_SCROLL_SEL_BOX = (0.69, 0.20, 0.96, 0.70)     # 오른쪽 목록 둘레 (창 비율)
+ENCH_SCROLL_EMPTY   = 40                           # 왼쪽 칸 밝기(p95) 이 밑이면 빈 칸
 
 AWAKEN_BOX = {
     AWAKEN_AUTO:  (0.74, 0.77, 0.97, 0.93),   # [자동 등록] — 오른쪽 아래
@@ -17174,14 +17183,15 @@ class App(tk.Tk):
                 pass
 
     # ── 🔨 장비강화!! — 크게 띄운 창 하나에만 돌린다 (각성강화와 같은 틀) ──────────────
-    def _ench_scan(self, rect, names):
+    def _ench_scan(self, rect, names, big=None):
         """크게 띄운 창을 **한 번** 찍어 그림 여럿을 찾는다 → ({이름: (화면x, 화면y, 점수, 빨강)}, 그림).
         빨강 = 찾은 자리의 (R − G) 평균 — [강화 시작] 이 켜졌나 가린다 (matchTemplate 은 밝기에 둔감하다)."""
         #   ⚡ **회색 · 반 크기**로 본다 — 색 그대로 2504 창을 보면 한 장에 0.45초(실측)라
         #      '빠르게 누르기' 를 못 따라간다. 그림은 한 번 읽어 둔다(`_ench_tpl`).
         import cv2, numpy as np
         out = {}
-        big = grab_window((rect[1] + 40, rect[2] + 40))
+        if big is None:
+            big = grab_window((rect[1] + 40, rect[2] + 40))
         if big is None:
             return out, None
         H, W = big.shape[0], big.shape[1]
@@ -17234,36 +17244,56 @@ class App(tk.Tk):
 
     def _ench_scroll(self, big):
         """📜 강화 화면 왼쪽 칸이 **금색 주문서**인가 → 닮음 (그림이 없으면 -1 · 못 보면 0).
-        장수 숫자는 그림에 없다 (지르면 줄어든다) — 모양만 본다. 색 그대로 · 창 가로에 맞춰 0.93~1.07."""
-        import cv2, numpy as np
+        장수 숫자는 그림에 없다 (지르면 줄어든다) — 모양만 본다. 색 그대로 · 창 가로에 맞춰 0.93~1.07.
+        왼쪽 칸이 **비었으면**(남은 장수가 한 번 분량일 때) 오른쪽 목록에서 골라 둔(✔) 칸을 본다."""
         try:
-            p = os.path.join(IMG_DIR, f"{ENCH_SCROLL}.png")
-            if not os.path.exists(p):
-                return -1.0
-            H, W = big.shape[0], big.shape[1]
-            k = W / 2504.0
-            cache = getattr(self, "_ench_tpl", None)
-            if not isinstance(cache, dict):
-                cache = self._ench_tpl = {}
-            key = (ENCH_SCROLL, "color", os.path.getmtime(p), round(k, 3))
-            tl = cache.get(key)
-            if tl is None:
-                t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
-                tl = [cv2.resize(t, None, fx=s_, fy=s_, interpolation=cv2.INTER_AREA)
-                      for s_ in (k, k * 0.97, k * 1.03, k * 0.93, k * 1.07)]
-                cache[key] = tl
-            b = ENCH_SCROLL_BOX
-            sub = big[int(b[1] * H):int(b[3] * H), int(b[0] * W):int(b[2] * W)]
-            best = 0.0
-            for tt in tl:
-                if tt.shape[0] < 6 or tt.shape[1] < 6 or tt.shape[0] > sub.shape[0] or tt.shape[1] > sub.shape[1]:
-                    continue
-                v = float(cv2.minMaxLoc(cv2.matchTemplate(sub, tt, cv2.TM_CCOEFF_NORMED))[1])
-                if v > best:
-                    best = v
+            best = self._ench_tpl_best(big, ENCH_SCROLL, ENCH_SCROLL_BOX)
+            if 0 <= best < ENCH_SCROLL_MATCH and self._ench_scroll_empty(big):
+                sel = self._ench_tpl_best(big, ENCH_SCROLL_SEL, ENCH_SCROLL_SEL_BOX)
+                if sel >= ENCH_SCROLL_MATCH:
+                    return sel
             return best
         except Exception:
             return 0.0
+
+    def _ench_tpl_best(self, big, name, box):
+        """그림 `name` 을 창 비율 구역 `box` 에서 색 그대로 찾는다 → 가장 높은 닮음 (그림이 없으면 -1)."""
+        import cv2, numpy as np
+        p = os.path.join(IMG_DIR, f"{name}.png")
+        if not os.path.exists(p):
+            return -1.0
+        H, W = big.shape[0], big.shape[1]
+        k = W / 2504.0
+        cache = getattr(self, "_ench_tpl", None)
+        if not isinstance(cache, dict):
+            cache = self._ench_tpl = {}
+        key = (name, "color", os.path.getmtime(p), round(k, 3))
+        tl = cache.get(key)
+        if tl is None:
+            t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+            tl = [cv2.resize(t, None, fx=s_, fy=s_, interpolation=cv2.INTER_AREA)
+                  for s_ in (k, k * 0.97, k * 1.03, k * 0.93, k * 1.07)]
+            cache[key] = tl
+        sub = big[int(box[1] * H):int(box[3] * H), int(box[0] * W):int(box[2] * W)]
+        best = 0.0
+        for tt in tl:
+            if tt.shape[0] < 6 or tt.shape[1] < 6 or tt.shape[0] > sub.shape[0] or tt.shape[1] > sub.shape[1]:
+                continue
+            v = float(cv2.minMaxLoc(cv2.matchTemplate(sub, tt, cv2.TM_CCOEFF_NORMED))[1])
+            if v > best:
+                best = v
+        return best
+
+    def _ench_scroll_empty(self, big):
+        """강화 화면 왼쪽 주문서 칸이 비었나 (밝기 p95 < ENCH_SCROLL_EMPTY) — 📏 빈 칸 0 · 주문서 115~255."""
+        import numpy as np
+        try:
+            H, W = big.shape[0], big.shape[1]
+            k = W / 2504.0
+            c = big[int(347 * k):int(425 * k), int(975 * k):int(1098 * k)]
+            return c.size > 0 and float(np.percentile(c.max(2), 95)) < ENCH_SCROLL_EMPTY
+        except Exception:
+            return False
 
     def _ench_title(self, big):
         """「+4 축복받은 … 강화」 주황 글줄 자리를 잘라 돌려준다 (회색) — 장비가 바뀌었나 볼 때."""
@@ -17353,6 +17383,7 @@ class App(tk.Tk):
             #    뜨면** 한 번으로 센다 → '최대 n번' 은 진짜 강화 n번이다.
             done, armed = 0, False
             smiss = 0                            # 📜 금색 주문서가 아닌 것을 연달아 본 수
+            gold_seen, empty_note = False, False # 📜 이번 판에 금색을 봤나 (빈 칸 — 마지막 한 번 분량 — 이면 그대로 누른다)
             last = None                          # 마지막으로 누른 [강화 시작] 자리 — 터치도 거기를 누른다
             title0 = None
             self._ench_tnote = False
@@ -17408,6 +17439,15 @@ class App(tk.Tk):
                         if ENCH_SCROLL_ON:
                             # 📜 **금색 주문서만** — 다른 주문서면 누르지 않는다 (사용자: "다른주문서는 잡으면안돼")
                             sv = self._ench_scroll(big)
+                            if sv >= ENCH_SCROLL_MATCH:
+                                gold_seen = True
+                            elif gold_seen and self._ench_scroll_empty(big):
+                                # 📜 왼쪽 칸이 비었다 — 남은 장수가 한 번 분량. 주문서를 바꾸지 않았으니 그대로 누른다
+                                if not empty_note:
+                                    empty_note = True
+                                    click_log("[장비강화] 📜 주문서 칸이 비어 보인다 (남은 장수가 한 번 분량) — "
+                                              "이번 판에 금색을 봤으니 마지막까지 누른다")
+                                sv = ENCH_SCROLL_MATCH
                             if sv < ENCH_SCROLL_MATCH:
                                 smiss += 1
                                 if sv < 0:
@@ -17691,6 +17731,8 @@ class App(tk.Tk):
         fx, fy = (xy[0] - rx) / float(rw), (xy[1] - ry) / float(rh)
         on_go = gb[0] <= fx <= gb[2] and gb[1] <= fy <= gb[3]
         screen = False
+        aw = (False, "", 0.0)                  # ✨ 같은 화면으로 본 각성 (각성 확인이 다시 찍지 않게)
+        aw_on = bool(self.cfg.get("awaken_open_on", True))
         for _round in range(3):
             self._ench_again = False
             self._ench_see_at = time.time()
@@ -17703,6 +17745,15 @@ class App(tk.Tk):
                 sc, _b = self._ench_scan(rect, (ENCH_TAB, ENCH_GO))
                 tb, go = sc.get(ENCH_TAB), sc.get(ENCH_GO)
                 if not (tb and tb[2] >= ENCH_SEEN_MATCH):
+                    if aw_on and not screen and _b is not None:
+                        # ✨ **각성 화면인가 — 같은 화면으로 바로 본다** (2026-12-04 사용자: *"각성 이것도 인식률을
+                        #    좀 높여줬으면 좋겠어 빠릇빠릇하게"*). 예전엔 강화 확인이 다 끝난 뒤 각성이 0.7초부터 다시 찍었다.
+                        _a = self._awaken_screen_seen(big=_b)
+                        if _a[2] > aw[2]:
+                            aw = _a
+                        if _a[0]:
+                            self._ench_last_screen = False
+                            return ("aw", (True, _a[1], _a[2], time.time() - _t0))
                     continue
                 screen = True
                 if tb[3] < ENCH_TAB_SEL:
@@ -17757,6 +17808,8 @@ class App(tk.Tk):
             if not getattr(self, "_ench_again", False):
                 break
             on_go = False
+        if not screen and aw_on:
+            return ("aw", (False, aw[1], aw[2], None))
         return screen
 
     def _ench_close_win(self, why):
@@ -31362,16 +31415,25 @@ class App(tk.Tk):
         🚫 기능은 그대로다 — 순서와 동시성만 바꿨다.
         ⚡ 2026-12-04 — 🔨 장비강화를 **맨 앞**으로 (클릭 뒤 0.25초에 본다). `_ench_autoshow` 는 **강화 화면이었으면
           True** 를 돌려준다 → 그때는 각성·카드 확인을 건너뛴다 (서로 다른 화면 · 큰 창 찍기 72~87ms 를 아낀다)."""
+        r = None
         try:
-            if self._ench_autoshow(xy) is True:
-                return
+            r = self._ench_autoshow(xy)
         except Exception:
             pass
-        for _fn in (self._awaken_autoshow, self._cardfix_click_check):
-            try:
-                _fn(xy)
-            except Exception:
-                pass
+        if r is True:
+            return
+        # ✨ 강화 확인이 같은 화면으로 각성도 봤으면 그 결과를 넘긴다 (다시 찍지 않는다 · 클릭 뒤 0.25초부터)
+        pre = r[1] if isinstance(r, tuple) and len(r) == 2 and r[0] == "aw" else None
+        try:
+            self._awaken_autoshow(xy, pre=pre)
+        except Exception:
+            pass
+        if pre is not None and pre[0]:
+            return                       # 각성 화면이었다 — 카드 확인은 건너뛴다 (서로 다른 화면)
+        try:
+            self._cardfix_click_check(xy)
+        except Exception:
+            pass
 
     def _fix_click_check(self, si):
         """클릭한 그 슬롯 하나만 십자가를 본다.
@@ -31510,7 +31572,7 @@ class App(tk.Tk):
             pass
 
     # ── ✨ 각성 화면에 들어가면 런처를 자동으로 띄운다 (2026-10-01 사용자 요청) ──
-    def _awaken_screen_seen(self, thr=None):
+    def _awaken_screen_seen(self, thr=None, big=None):
         """지금 **제일 큰 리니지M 창**이 각성 화면인가 → (맞나, 무엇으로, 점수).
 
         `thr` 을 주면 그 기준으로 본다 — **머무는 동안**(멈춤·닫기 판정)은
@@ -31532,7 +31594,7 @@ class App(tk.Tk):
             # ⚠ `has_img(fkey, 좌표번호)` 는 dgn2 런처용이라 여기선 쓸 수 없다.
             # 🖼 사용자가 직접 등록한 '각성화면 표시' 가 있으면 **그것만** 본다
             if os.path.exists(awaken_screen_img_path()):
-                return self._awaken_seen_by_img(rect, thr)
+                return self._awaken_seen_by_img(rect, thr, big=big)
 
             def _have(nm):
                 return os.path.exists(os.path.join(IMG_DIR, f"{nm}.png"))
@@ -31559,7 +31621,7 @@ class App(tk.Tk):
         except Exception:
             return False, "", 0.0
 
-    def _awaken_seen_by_img(self, rect, thr=None):
+    def _awaken_seen_by_img(self, rect, thr=None, big=None):
         """🖼 사용자가 등록한 '각성화면 표시' 로 판정한다 → (맞나, 이름, 점수).
 
         등록할 때 **드래그한 자리를 창 왼쪽위 기준으로** 함께 저장해뒀으므로
@@ -31570,7 +31632,8 @@ class App(tk.Tk):
             _thr = AWAKEN_SEEN_MATCH if thr is None else float(thr)
             t = cv2.imdecode(np.fromfile(awaken_screen_img_path(), np.uint8),
                              cv2.IMREAD_COLOR)
-            big = grab_window((rect[1] + 40, rect[2] + 40))
+            if big is None:
+                big = grab_window((rect[1] + 40, rect[2] + 40))
             if t is None or big is None:
                 return False, AWAKEN_SCREEN, 0.0
             ar = awaken_screen_area()
@@ -31799,7 +31862,7 @@ class App(tk.Tk):
         except Exception:
             pass
 
-    def _awaken_autoshow(self, xy):
+    def _awaken_autoshow(self, xy, pre=None):
         """사람이 **크게 띄운 리니지M 창**을 클릭했을 때, 각성 화면이면 런처를 띄운다.
 
         · **띄우기만 한다** — 실행은 사용자가 [▶] 를 눌러야 시작된다
@@ -31819,7 +31882,8 @@ class App(tk.Tk):
             #    여기서 막으면 '각성 화면이 아님' 을 볼 기회가 없어 걸쇠가 안 풀린다.
             #    (열기 직전에만 본다 — 아래)
             # 화면을 보는 것 자체에도 쿨다운을 둔다 — 연달아 클릭할 때 아깝다
-            if time.time() - getattr(self, "_awaken_see_at", 0.0) < AWAKEN_SEE_COOL:
+            # ⚡ `pre` = 🔨 강화 확인이 **같은 화면으로 이미 본** 각성 결과 (맞나, 무엇, 점수, 클릭 뒤 초) — 다시 찍지 않는다
+            if pre is None and time.time() - getattr(self, "_awaken_see_at", 0.0) < AWAKEN_SEE_COOL:
                 return
             self._awaken_see_at = time.time()
             rect = self._awaken_win_rect()
@@ -31841,11 +31905,15 @@ class App(tk.Tk):
             # 클릭 직후에는 화면이 덜 그려져 있다 → 늦게, 여러 번 본다
             ok, which, sc = False, "", 0.0
             _t0 = time.time()
-            for _w in AWAKEN_SEE_WAIT:
-                nap(max(0.0, _w - (time.time() - _t0)))
-                ok, which, sc = self._awaken_screen_seen()
-                if ok:
-                    break
+            _pt = None
+            if pre is not None:
+                ok, which, sc, _pt = pre
+            else:
+                for _w in AWAKEN_SEE_WAIT:
+                    nap(max(0.0, _w - (time.time() - _t0)))
+                    ok, which, sc = self._awaken_screen_seen()
+                    if ok:
+                        break
             if not ok:
                 # 🔓 각성 화면이 아니다 → **걸쇠를 푼다.**
                 #    다음에 각성 화면이 뜨면 그때 다시 띄운다.
@@ -31885,7 +31953,8 @@ class App(tk.Tk):
             #   각성강화 창은 `-topmost` 라 그대로 앞에 남는다.
             #   ⚠ `_send_to_back()` 은 **최소화가 아니라 맨 뒤**다 (2026-10-06 규칙).
             self.after(220, self._send_to_back)
-            click_log(f"[각성자동] 각성 화면 확인 ({which} 일치도 {sc:.2f}) → "
+            click_log(f"[각성자동] 각성 화면 확인 ({which} 일치도 {sc:.2f}"
+                      + (f" · 클릭 뒤 {_pt:.2f}초" if _pt is not None else "") + ") → "
                       + ("창을 앞으로 올림" if _had else "런처 창을 띄웠다")
                       + " (실행은 사용자가 ▶ 를 눌러야 시작 · 끄면 다시 안 띄움)")
             self.after(0, lambda: self.status.set(
