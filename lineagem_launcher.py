@@ -1239,6 +1239,18 @@ ENCH_WATCH_GAP  = 0.8
 ENCH_TAB_SEL    = 60
 ENCH_TAB_DX     = 440       # 2504 창에서 「단일 강화」 그림 왼쪽 → 「다중 강화」 글자 왼쪽
 ENCH_WATCH_MISS = 4
+# 📜 **금색 주문서일 때만** (2026-12-04 사용자: *"주문서를 지금 띄워둔 저 금색 주문서만 햇을때 장비 강화시작을
+#    띄워주라 저 주문서만 해야해 다른주문서는 잡으면안돼"* · *"장수는 중요하지않아 모양만 저장해야해 장수는 지르면 줄어들거든"*)
+#    그림 `click_templates/ench_scroll.png` — 도로 2504 창 강화 화면 왼쪽 칸(시계 표시 · 흰 종이 · 금색 손)의
+#    **위쪽만** (975,347)~(1098,425) · 장수 숫자 칸은 뺐다. 색 그대로 대조 (금색을 본다).
+#    📏 진짜 — 저장 화면 장수 7·21·42·51·60·120 전부 1.000 · 창 가로 1600~2560 0.995 이상
+#       가짜 — 빠른 칸의 다른 주문서 9가지 ≤0.70 · 장비 아이콘 ≤0.48 · 빈 칸 0.06
+#              같은 종이에 손을 지운 것 0.883 · 시계 표시를 지운 것 0.896 → 기준 0.95
+ENCH_SCROLL_ON    = True
+ENCH_SCROLL       = "ench_scroll"
+ENCH_SCROLL_BOX   = (0.365, 0.225, 0.465, 0.375)   # 주문서 칸 둘레 (창 비율)
+ENCH_SCROLL_MATCH = 0.95
+ENCH_SCROLL_MISS  = 3          # 도는 중 [강화 시작] 앞에서 이만큼 연달아 아니면 멈춘다 (한 장 연출에 안 속게)
 
 AWAKEN_BOX = {
     AWAKEN_AUTO:  (0.74, 0.77, 0.97, 0.93),   # [자동 등록] — 오른쪽 아래
@@ -17210,6 +17222,39 @@ class App(tk.Tk):
                 out[nm] = (None, None, 0.0, 0.0)
         return out, big
 
+    def _ench_scroll(self, big):
+        """📜 강화 화면 왼쪽 칸이 **금색 주문서**인가 → 닮음 (그림이 없으면 -1 · 못 보면 0).
+        장수 숫자는 그림에 없다 (지르면 줄어든다) — 모양만 본다. 색 그대로 · 창 가로에 맞춰 0.93~1.07."""
+        import cv2, numpy as np
+        try:
+            p = os.path.join(IMG_DIR, f"{ENCH_SCROLL}.png")
+            if not os.path.exists(p):
+                return -1.0
+            H, W = big.shape[0], big.shape[1]
+            k = W / 2504.0
+            cache = getattr(self, "_ench_tpl", None)
+            if not isinstance(cache, dict):
+                cache = self._ench_tpl = {}
+            key = (ENCH_SCROLL, "color", os.path.getmtime(p), round(k, 3))
+            tl = cache.get(key)
+            if tl is None:
+                t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+                tl = [cv2.resize(t, None, fx=s_, fy=s_, interpolation=cv2.INTER_AREA)
+                      for s_ in (k, k * 0.97, k * 1.03, k * 0.93, k * 1.07)]
+                cache[key] = tl
+            b = ENCH_SCROLL_BOX
+            sub = big[int(b[1] * H):int(b[3] * H), int(b[0] * W):int(b[2] * W)]
+            best = 0.0
+            for tt in tl:
+                if tt.shape[0] < 6 or tt.shape[1] < 6 or tt.shape[0] > sub.shape[0] or tt.shape[1] > sub.shape[1]:
+                    continue
+                v = float(cv2.minMaxLoc(cv2.matchTemplate(sub, tt, cv2.TM_CCOEFF_NORMED))[1])
+                if v > best:
+                    best = v
+            return best
+        except Exception:
+            return 0.0
+
     def _ench_title(self, big):
         """「+4 축복받은 … 강화」 주황 글줄 자리를 잘라 돌려준다 (회색) — 장비가 바뀌었나 볼 때."""
         import cv2
@@ -17292,6 +17337,7 @@ class App(tk.Tk):
         def _go():
             nonlocal rect
             tries, touches = 0, 0
+            smiss = 0                            # 📜 금색 주문서가 아닌 것을 연달아 본 수
             last = None                          # 마지막으로 누른 [강화 시작] 자리 — 터치도 거기를 누른다
             title0 = None
             self._ench_tnote = False
@@ -17337,6 +17383,19 @@ class App(tk.Tk):
                             why = f"「다중 강화」 탭이다 (단일−다중 밝기 {tb[3]:.0f}) — 단일 강화에서만 누른다"; break
                         if go[3] < ENCH_RED:
                             why = f"[강화 시작] 이 꺼졌다 (빨강 {go[3]:.0f} < {ENCH_RED}) — 주문서·아데나가 없나 봅니다"; break
+                        if ENCH_SCROLL_ON:
+                            # 📜 **금색 주문서만** — 다른 주문서면 누르지 않는다 (사용자: "다른주문서는 잡으면안돼")
+                            sv = self._ench_scroll(big)
+                            if sv < ENCH_SCROLL_MATCH:
+                                smiss += 1
+                                if sv < 0:
+                                    why = f"금색 주문서 그림이 없다 ({ENCH_SCROLL}.png) — 업데이트를 받아주세요"; break
+                                if smiss >= ENCH_SCROLL_MISS:
+                                    why = (f"📜 금색 주문서가 아니다 (닮음 {sv:.2f} < {ENCH_SCROLL_MATCH}) — "
+                                           f"그 주문서만 쓴다 · 누르지 않았다"); break
+                                nap(random.uniform(0.15, 0.3))
+                                continue
+                            smiss = 0
                         # 🚫 **장비 글줄이 달라도 멈추지 않는다** (2026-12-03 사용자: *"왜 멈추냐 성공을 안햇는데
                         #    성공일때는 화면을 꺼줘 … 그게 아니면 계속 켜주고"*). [강화 시작] 을 누를 때의 **빛 연출이
                         #    글줄 위를 지나가** 같은 귀걸이를 닮음 0.57 로 보고 멈췄다 (07:52:03). 기록만 남긴다.
@@ -17565,6 +17624,7 @@ class App(tk.Tk):
                 self._ench_latch = False
                 self._ench_who = (_h, rw, rh)
             ok, sc = False, {}
+            sv, scr_no = 0.0, False
             _t0 = time.time()
             for _w in ENCH_SEE_WAIT:
                 nap(max(0.0, _w - (time.time() - _t0)))
@@ -17578,8 +17638,19 @@ class App(tk.Tk):
                             click_log(f"[장비강화] 「다중 강화」 탭이라 띄우지 않는다 (단일−다중 글자 밝기 {tb[3]:.0f}"
                                       f" < {ENCH_TAB_SEL})")
                         break
+                    if ENCH_SCROLL_ON and _b is not None:
+                        # 📜 **금색 주문서일 때만** 띄운다 (사용자: "저 주문서만 해야해 다른주문서는 잡으면안돼")
+                        sv = self._ench_scroll(_b)
+                        if sv < ENCH_SCROLL_MATCH:
+                            scr_no = True
+                            continue                     # 칸이 막 바뀌는 중일 수 있다 — 다음 장을 본다
                     ok = True
                     break
+            if not ok and scr_no:
+                if time.time() - getattr(self, "_ench_scr_log", 0.0) > 10.0:
+                    self._ench_scr_log = time.time()
+                    click_log(f"[장비강화] 📜 금색 주문서가 아니라 띄우지 않는다 (닮음 {sv:.2f} < {ENCH_SCROLL_MATCH})")
+                return
             if not ok:
                 if getattr(self, "_ench_latch", False):
                     self._ench_latch = False
@@ -17594,7 +17665,7 @@ class App(tk.Tk):
             self.after(0, lambda: self._open_ench_win(reuse=True))
             self.after(220, self._send_to_back)
             click_log(f"[장비강화] 강화 화면 확인 (탭 {sc[ENCH_TAB][2]:.2f} · 강화시작 {sc[ENCH_GO][2]:.2f}"
-                      f" 빨강 {sc[ENCH_GO][3]:.0f}) → 🔨 창을 띄웠다 (실행은 ▶)")
+                      f" 빨강 {sc[ENCH_GO][3]:.0f} · 금색 주문서 {sv:.2f}) → 🔨 창을 띄웠다 (실행은 ▶)")
         except Exception as e:
             click_log(f"[장비강화] 자동 띄우기 실패 {e!r}")
 
