@@ -1223,8 +1223,13 @@ ENCH_PAUSE_P    = 0.07
 ENCH_PAUSE      = (0.3, 0.8)
 ENCH_MAX        = 40        # [강화 시작] 을 최대 몇 번 누르나 (창에서 바꾼다) · 2026-12-03 사용자 *"최대 40회로 해줘"*
 ENCH_LOST_WAIT  = 8.0       # 모르는 화면이 이만큼 이어지면 멈춘다
-ENCH_SEE_WAIT   = (0.7, 1.1, 1.6)
-ENCH_SEE_COOL   = 2.0
+# ⚡ **클릭 뒤 바로 본다** (2026-12-04 사용자: *"인식률을 좀 빨리는 할수없어? 좀 제대로 보고 바로 띄우고 바로 없어지고"* ·
+#    *"부하가 많이 걸리지 않은선에서 해야해 렉이 생기니까"*). 예전: 각성 확인(최대 1.6초)이 끝난 뒤 0.7초에 첫 확인 ·
+#    2초 안의 클릭은 안 봄 → 클릭에서 창까지 2~3초. 이제 강화 확인을 **먼저** 0.25초에 하고, 강화 화면이면 각성·카드 확인은 건너뛴다.
+#    📏 큰 창(2504) 한 장 찍기 72~87ms — 계속 찍어 보는(0.3초마다) 방식은 렉이 생겨 쓰지 않는다. **클릭할 때만** 본다.
+ENCH_SEE_WAIT   = (0.25, 0.55, 0.9, 1.5)
+ENCH_SEE_COOL   = 0.35
+ENCH_HIDE_SEEN  = 2          # 클릭 뒤 금색이 아닌 것을 이만큼 보면 🔨 창을 바로 닫는다 (0.25 · 0.55초)
 ENCH_OPEN_COOL  = 8.0
 # 🔨 **강화 화면을 떠나면 창을 닫는다** (2026-12-03 사용자: *"창이 완전이 바뀌고 최소화가 됫는데 왜 켜져잇냐... 꺼줘야지"*)
 #    창이 떠 있는 동안만 0.8초마다 본다 (스레드 · 큰 창 한 장 ≈ 0.03초).
@@ -17515,6 +17520,9 @@ class App(tk.Tk):
                     continue
                 click_log(f"[장비강화] 🔨 창을 닫는다 — {why}")
                 self._ench_latch = False
+                if why.startswith("📜"):
+                    self._ench_open_at = 0.0      # 금색으로 돌아오면 바로 다시 띄운다
+                self._ench_win_open = False       # 닫기는 조금 뒤(UI 스레드) — 감시를 또 켜지 않게 지금 표시한다
 
                 def _close():
                     try:
@@ -17528,6 +17536,10 @@ class App(tk.Tk):
                 break
         finally:
             self._ench_watching = False
+            # 끝나는 사이에 창이 다시 떴으면(닫자마자 금색으로 다시 띄움) 감시를 이어서 돌린다
+            if getattr(self, "_ench_win_open", False) and not getattr(self, "_ench_watching", False):
+                self._ench_watching = True
+                threading.Thread(target=self._ench_watch, daemon=True).start()
 
     def _open_ench_win(self, reuse=False):
         """🔨 장비강화!! 창 — 강화 화면에서 [강화 시작] 이 켜지면 저절로 뜬다 (실행은 ▶ 로만)."""
@@ -17624,68 +17636,131 @@ class App(tk.Tk):
         return win
 
     def _ench_autoshow(self, xy):
-        """사람이 **크게 띄운 창**을 클릭했을 때 강화 화면이고 [강화 시작] 이 켜져 있으면 🔨 창을 띄운다.
-        띄우기만 한다 (실행은 ▶). 걸쇠: 띄우면 걸고, 강화 화면이 아닌 것을 보면 푼다 (각성과 같다)."""
+        """사람이 **크게 띄운 창**을 클릭했을 때 — 강화 화면이면 🔨 창을 **바로** 띄우거나 닫는다 (띄우기만 · 실행은 ▶).
+        ⚡ 클릭 뒤 0.25초에 첫 확인 (2026-12-04 사용자: *"바로 띄우고 바로 없어지고"*).
+          단일 강화 · [강화 시작] 켜짐 · 📜 금색 주문서 → 띄운다
+          단일 강화인데 금색이 아니다(다른 주문서 · 빈 칸) 두 번 → 떠 있으면 **바로 닫는다**
+          [강화 시작] 을 누른 클릭이면 주문서는 판정하지 않는다 (누른 순간 빛이 칸을 덮는다)
+        돌려주는 값: 강화 화면이었으면 True — 그러면 각성·카드 확인은 건너뛴다 (서로 다른 화면 · 일을 줄인다).
+        걸쇠: 띄우면 걸고, 강화 화면이 아닌 것을 보거나 주문서 때문에 닫으면 푼다."""
         try:
-            if not self.cfg.get("ench_open_on", True) or getattr(self, "_ench_busy", False):
-                return
-            if time.time() - getattr(self, "_ench_see_at", 0.0) < ENCH_SEE_COOL:
-                return
-            self._ench_see_at = time.time()
+            if getattr(self, "_ench_busy", False):
+                return False
             rect = self._awaken_win_rect()
             if not rect:
-                return
+                return False
             _h, rx, ry, rw, rh, _nm = rect
             if not (rx <= xy[0] <= rx + rw and ry <= xy[1] <= ry + rh) or rw < 900:
-                return
-            if getattr(self, "_ench_who", None) != (_h, rw, rh):
-                self._ench_latch = False
-                self._ench_who = (_h, rw, rh)
-            ok, sc = False, {}
-            sv, scr_no = 0.0, False
+                return False
+            if getattr(self, "_ench_seeing", False):
+                # 보는 중에 또 눌렀다 — 끝나고 한 번 더 본다 (금색으로 바꾼 클릭을 놓치지 않게)
+                self._ench_again = True
+                return bool(getattr(self, "_ench_last_screen", False))
+            if time.time() - getattr(self, "_ench_see_at", 0.0) < ENCH_SEE_COOL:
+                return bool(getattr(self, "_ench_last_screen", False))
+            self._ench_seeing = True
+            try:
+                return self._ench_autoshow_look(rect, xy)
+            finally:
+                self._ench_seeing = False
+        except Exception as e:
+            self._ench_seeing = False
+            click_log(f"[장비강화] 자동 띄우기 실패 {e!r}")
+            return False
+
+    def _ench_autoshow_look(self, rect, xy):
+        _h, rx, ry, rw, rh, _nm = rect
+        if getattr(self, "_ench_who", None) != (_h, rw, rh):
+            self._ench_latch = False
+            self._ench_who = (_h, rw, rh)
+        gb = ENCH_BOX[ENCH_GO]
+        fx, fy = (xy[0] - rx) / float(rw), (xy[1] - ry) / float(rh)
+        on_go = gb[0] <= fx <= gb[2] and gb[1] <= fy <= gb[3]
+        screen = False
+        for _round in range(3):
+            self._ench_again = False
+            self._ench_see_at = time.time()
+            res, sc, sv, nog, why_no = None, {}, 0.0, 0, ""
             _t0 = time.time()
             for _w in ENCH_SEE_WAIT:
                 nap(max(0.0, _w - (time.time() - _t0)))
+                if getattr(self, "_ench_busy", False):
+                    return True
                 sc, _b = self._ench_scan(rect, (ENCH_TAB, ENCH_GO))
                 tb, go = sc.get(ENCH_TAB), sc.get(ENCH_GO)
-                if tb and tb[2] >= ENCH_SEEN_MATCH and go and go[2] >= ENCH_MATCH and go[3] >= ENCH_RED:
-                    if tb[3] < ENCH_TAB_SEL:
-                        # 「다중 강화」 탭이다 — 띄우지 않는다 (사용자: "단독으로 하는것만")
-                        if time.time() - getattr(self, "_ench_multi_log", 0.0) > 10.0:
-                            self._ench_multi_log = time.time()
-                            click_log(f"[장비강화] 「다중 강화」 탭이라 띄우지 않는다 (단일−다중 글자 밝기 {tb[3]:.0f}"
-                                      f" < {ENCH_TAB_SEL})")
-                        break
-                    if ENCH_SCROLL_ON and _b is not None:
-                        # 📜 **금색 주문서일 때만** 띄운다 (사용자: "저 주문서만 해야해 다른주문서는 잡으면안돼")
-                        sv = self._ench_scroll(_b)
-                        if sv < ENCH_SCROLL_MATCH:
-                            scr_no = True
-                            continue                     # 칸이 막 바뀌는 중일 수 있다 — 다음 장을 본다
-                    ok = True
+                if not (tb and tb[2] >= ENCH_SEEN_MATCH):
+                    continue
+                screen = True
+                if tb[3] < ENCH_TAB_SEL:
+                    # 「다중 강화」 탭이다 — 띄우지 않는다 (사용자: "단독으로 하는것만")
+                    if time.time() - getattr(self, "_ench_multi_log", 0.0) > 10.0:
+                        self._ench_multi_log = time.time()
+                        click_log(f"[장비강화] 「다중 강화」 탭이라 띄우지 않는다 (단일−다중 글자 밝기 {tb[3]:.0f}"
+                                  f" < {ENCH_TAB_SEL})")
+                    res, why_no = "hide", "「다중 강화」 탭이다"
                     break
-            if not ok and scr_no:
-                if time.time() - getattr(self, "_ench_scr_log", 0.0) > 10.0:
-                    self._ench_scr_log = time.time()
-                    click_log(f"[장비강화] 📜 금색 주문서가 아니라 띄우지 않는다 (닮음 {sv:.2f} < {ENCH_SCROLL_MATCH})")
-                return
-            if not ok:
+                gold = True
+                if ENCH_SCROLL_ON and _b is not None:
+                    sv = self._ench_scroll(_b)
+                    gold = sv >= ENCH_SCROLL_MATCH
+                lit = bool(go and go[2] >= ENCH_MATCH and go[3] >= ENCH_RED)
+                if gold and lit:
+                    res = "show"
+                    break
+                if on_go:
+                    break            # [강화 시작] 을 누른 클릭 — 빛이 칸을 덮는다 · 판정하지 않는다
+                nog += 1
+                why_no = (f"📜 금색 주문서가 아니다 (닮음 {sv:.2f} < {ENCH_SCROLL_MATCH})" if not gold
+                          else f"[강화 시작] 이 꺼졌다 (빨강 {go[3] if go else 0:.0f})")
+                if nog >= ENCH_HIDE_SEEN:
+                    res = "hide"
+                    break
+            self._ench_last_screen = screen
+            if res == "show":
+                if (self.cfg.get("ench_open_on", True) and not getattr(self, "_ench_win_open", False)
+                        and not getattr(self, "_ench_latch", False)
+                        and time.time() - getattr(self, "_ench_open_at", 0.0) >= ENCH_OPEN_COOL):
+                    self._ench_latch = True
+                    self._ench_open_at = time.time()
+                    self.after(0, lambda: self._open_ench_win(reuse=True))
+                    self.after(220, self._send_to_back)
+                    click_log(f"[장비강화] 강화 화면 확인 (탭 {sc[ENCH_TAB][2]:.2f} · 강화시작 {sc[ENCH_GO][2]:.2f}"
+                              f" 빨강 {sc[ENCH_GO][3]:.0f} · 금색 주문서 {sv:.2f} · 클릭 뒤 {time.time() - _t0:.2f}초)"
+                              f" → 🔨 창을 띄웠다 (실행은 ▶)")
+            elif res == "hide":
+                if getattr(self, "_ench_win_open", False):
+                    self._ench_close_win(f"{why_no} — 클릭 뒤 {time.time() - _t0:.2f}초 · 금색으로 돌아오면 다시 띄운다")
+                else:
+                    self._ench_latch = False
+                    self._ench_open_at = 0.0
+                    if time.time() - getattr(self, "_ench_scr_log", 0.0) > 10.0:
+                        self._ench_scr_log = time.time()
+                        click_log(f"[장비강화] {why_no} — 띄우지 않는다")
+            elif not screen:
                 if getattr(self, "_ench_latch", False):
                     self._ench_latch = False
                     click_log("[장비강화] 강화 화면을 벗어났다 — 다음에 뜨면 다시 띄운다")
-                return
-            if getattr(self, "_ench_latch", False):
-                return
-            if time.time() - getattr(self, "_ench_open_at", 0.0) < ENCH_OPEN_COOL:
-                return
-            self._ench_latch = True
-            self._ench_open_at = time.time()
-            self.after(0, lambda: self._open_ench_win(reuse=True))
-            self.after(220, self._send_to_back)
-            click_log(f"[장비강화] 강화 화면 확인 (탭 {sc[ENCH_TAB][2]:.2f} · 강화시작 {sc[ENCH_GO][2]:.2f}"
-                      f" 빨강 {sc[ENCH_GO][3]:.0f} · 금색 주문서 {sv:.2f}) → 🔨 창을 띄웠다 (실행은 ▶)")
-        except Exception as e:
-            click_log(f"[장비강화] 자동 띄우기 실패 {e!r}")
+            if not getattr(self, "_ench_again", False):
+                break
+            on_go = False
+        return screen
+
+    def _ench_close_win(self, why):
+        """🔨 창을 닫는다 (어느 스레드에서든 · 닫기는 UI 스레드에서). 걸쇠를 풀어 금색으로 돌아오면 다시 뜬다."""
+        click_log(f"[장비강화] 🔨 창을 닫는다 — {why}")
+        self._ench_latch = False
+        self._ench_open_at = 0.0
+        self._ench_win_open = False       # 닫기는 조금 뒤(UI 스레드) — 바로 이어 금색을 보면 다시 띄울 수 있게 지금 표시한다
+
+        def _close():
+            try:
+                w = getattr(self, "_ench_win", None)
+                if w and w.winfo_exists() and not getattr(self, "_ench_busy", False):
+                    w.destroy()
+            except Exception:
+                pass
+            self._ench_keep_back()        # 🔙 주인 창(메인런처)이 앞으로 따라 나오지 않게
+        self.after(0, _close)
 
     def _open_awaken_win(self, reuse=False):
         """✨ 각성강화 — 크게 띄운 창 하나에만 돌린다 (좌표 등록 없음).
@@ -31270,8 +31345,15 @@ class App(tk.Tk):
           끊고 싶으면 각 함수가 '그 화면이 맞았다' 일 때 `True` 를 돌려주게
           고쳐야 한다. 🚫 돌려주지도 않는데 `if _fn(xy): return` 으로 적어
           **거짓 주석**을 만들지 말 것 (2026-11-09 에 한 번 그랬다).
-        🚫 기능은 그대로다 — 순서와 동시성만 바꿨다."""
-        for _fn in (self._awaken_autoshow, self._ench_autoshow, self._cardfix_click_check):
+        🚫 기능은 그대로다 — 순서와 동시성만 바꿨다.
+        ⚡ 2026-12-04 — 🔨 장비강화를 **맨 앞**으로 (클릭 뒤 0.25초에 본다). `_ench_autoshow` 는 **강화 화면이었으면
+          True** 를 돌려준다 → 그때는 각성·카드 확인을 건너뛴다 (서로 다른 화면 · 큰 창 찍기 72~87ms 를 아낀다)."""
+        try:
+            if self._ench_autoshow(xy) is True:
+                return
+        except Exception:
+            pass
+        for _fn in (self._awaken_autoshow, self._cardfix_click_check):
             try:
                 _fn(xy)
             except Exception:
