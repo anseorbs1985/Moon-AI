@@ -7413,6 +7413,11 @@ AJIT_FIX_TRY    = 2              # 복구를 걸어보는 횟수 (그래도 십�
 AJIT_FIX_MAX    = 8 * 60         # 복구를 기다리는 최대 시간
 AJIT_DAY_HOUR   = 5              # 무료 복구가 다시 차는 시각 — 그 뒤 💎 슬롯을 다시 본다
 AJIT_STOP_QUIET = 10 * 60        # ■ 멈춤 뒤 이만큼은 시작하지 않는다
+# 1️⃣ **클라마다 하루 한 번만** 사냥 보낸다 (2026-12-04 사용자: *"그냥 한번만 그렇게 하자 너가 기억을해 한번만 하는걸로
+#    각 클라당"*). 무료 복구가 2번이면 죽을 때마다 복구→사냥을 되풀이해 마지막엔 복구 없이 또 나갔다.
+#    이제 아지트에서 한 번 내보낸(아지트를 떠난) 클라는 그날(05시 기준) 다시 아지트에 와도 **깨우지 않고 그대로 둔다**.
+#    기억은 `ajit.json` 의 "sent" {클라: 날짜} — 런처를 다시 켜도 남는다. 보냈는데 아직 아지트면 안 센다(다시 해 본다).
+AJIT_ONCE       = True
 FIX_AFTER_MAX = 20 * 60            # 복구가 이보다 오래 걸리면 기다리지 않고 넘어간다
 SLEEP_VERIFY = 3.0                   # 누른 뒤 절전 화면이 뜨기를 기다리는 시간
 CSCR_LANES = 8                  # 2026-11-23 사용자: "8개씩 하자 부하가 걸리지 않도록"
@@ -47221,16 +47226,27 @@ class App(tk.Tk):
                 with open(self._ajit_path(), encoding="utf-8") as f:
                     d = json.load(f) or {}
                 self._ajit = {int(k): dict(v) for k, v in (d.get("slots") or {}).items()}
+                self._ajit_sent = {int(k): str(v) for k, v in (d.get("sent") or {}).items()}
             except Exception:
                 self._ajit = {}
+                self._ajit_sent = {}
         return self._ajit
+
+    def _ajit_sent_today(self, si):
+        """1️⃣ 오늘(05시 기준) 아지트에서 이미 한 번 내보낸 클라인가."""
+        if not AJIT_ONCE:
+            return False
+        self._ajit_load()
+        return (getattr(self, "_ajit_sent", None) or {}).get(si) == self._ajit_day()
 
     def _ajit_save(self):
         try:
             p = self._ajit_path()
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"slots": {str(k): v for k, v in self._ajit_load().items()}},
+                day = self._ajit_day()
+                sent = {str(k): v for k, v in (getattr(self, "_ajit_sent", None) or {}).items() if v == day}
+                json.dump({"slots": {str(k): v for k, v in self._ajit_load().items()}, "sent": sent},
                           f, ensure_ascii=False)
             os.replace(p + ".tmp", p)
         except Exception:
@@ -47297,7 +47313,15 @@ class App(tk.Tk):
                 if ok:
                     new = (s is None
                            or (k == "done" and now - float(s.get("tdone") or 0) > AJIT_REDO_SEC)
-                           or (k in ("paid", "fail") and s.get("day") != day))
+                           or (k in ("paid", "fail", "once") and s.get("day") != day))
+                    if new and self._ajit_sent_today(si):
+                        # 1️⃣ 오늘 이미 한 번 내보냈다 — 깨우지 않고 그대로 둔다
+                        if k != "once":
+                            st[si] = {"st": "once", "day": day}
+                            ch = True
+                            click_log(f"[아지트] 1️⃣ #{si + 1:02d} 아지트에 다시 왔다 — 오늘 이미 한 번 사냥 보냈다"
+                                      f" → **그대로 둔다** (05시 뒤 다시 본다)")
+                        new = False
                     if new:
                         need = random.uniform(*AJIT_WAIT)
                         at = datetime.datetime.fromtimestamp(now + need)
@@ -47432,6 +47456,10 @@ class App(tk.Tk):
         try:
             if s is None:
                 return
+            if self._ajit_sent_today(si):
+                s.update(st="once", day=self._ajit_day())
+                click_log(f"[아지트] 1️⃣ {tag} 오늘 이미 한 번 사냥 보냈다 → 그대로 둔다")
+                return
             hs = self.cfg.get("hunt_slots") or []
             h = hs[si] if si < len(hs) else {}
             if not any(c for c in (h.get("coords") or [])):
@@ -47447,8 +47475,15 @@ class App(tk.Tk):
             self._start_pause()
             ok, v, ck = self._ajit_look(anc)
             if ok is False:
+                if AJIT_ONCE and s.get("st") == "hunt":
+                    # 1️⃣ 복구를 걸었더니 그 사이 나갔다 (복구 길이 사냥까지 보냄) — 이것도 오늘 한 번으로 센다
+                    if getattr(self, "_ajit_sent", None) is None:
+                        self._ajit_sent = {}
+                    self._ajit_sent[si] = self._ajit_day()
                 st.pop(si, None)
-                click_log(f"[아지트] 🏠 {tag} 이미 아지트가 아니다 (일치도 {v:.2f}) → 그만")
+                click_log(f"[아지트] 🏠 {tag} 이미 아지트가 아니다 (일치도 {v:.2f}) → 그만"
+                          + (" — 복구 뒤 나갔다 · 오늘은 이 클라를 다시 보내지 않는다"
+                             if AJIT_ONCE and (getattr(self, "_ajit_sent", None) or {}).get(si) == self._ajit_day() else ""))
                 return
             hunt = s.get("st") == "hunt"
             s["st"] = "go"
@@ -47495,7 +47530,12 @@ class App(tk.Tk):
             if ok2:
                 click_log(f"[아지트] ⚠ {tag} 사냥을 보냈는데 아직 아지트다 (일치도 {v2:.2f})")
             else:
-                click_log(f"[아지트] ✅ {tag} 아지트를 떠났다")
+                if AJIT_ONCE:
+                    if getattr(self, "_ajit_sent", None) is None:
+                        self._ajit_sent = {}
+                    self._ajit_sent[si] = self._ajit_day()     # 1️⃣ 오늘 한 번 보냈다 — 기억한다
+                click_log(f"[아지트] ✅ {tag} 아지트를 떠났다"
+                          + (" — 오늘은 이 클라를 다시 보내지 않는다" if AJIT_ONCE else ""))
             self._sleep_one(si, "아지트")
         finally:
             if s is not None and s.get("st") == "go":
