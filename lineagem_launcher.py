@@ -17347,6 +17347,11 @@ class App(tk.Tk):
         def _go():
             nonlocal rect
             tries, touches = 0, 0
+            # 🔢 **진짜 강화 횟수** (2026-12-04 사용자: *"지금 딱 20번 하니까 멈추잖아"*) — 13:42 도로: [강화 시작] 을 40번
+            #    눌렀는데 주문서 120→60(한 번에 3장) · 아데나 220,000(11,000×20) → **실제 강화 20번**. 빨리 누르다 보니
+            #    절반은 게임이 아직 받지 않을 때 눌린 헛클릭이었다. 이제 [강화 시작] 을 누른 뒤 **결과 화면(「화면을 터치하세요」)이
+            #    뜨면** 한 번으로 센다 → '최대 n번' 은 진짜 강화 n번이다.
+            done, armed = 0, False
             smiss = 0                            # 📜 금색 주문서가 아닌 것을 연달아 본 수
             last = None                          # 마지막으로 누른 [강화 시작] 자리 — 터치도 거기를 누른다
             title0 = None
@@ -17355,7 +17360,7 @@ class App(tk.Tk):
             why, big = "", None
             t0 = time.time()
             try:
-                click_log(f"[장비강화] 시작 — {rect[5]} ({rect[3]}x{rect[4]}) · [강화 시작] 최대 {n_max}번"
+                click_log(f"[장비강화] 시작 — {rect[5]} ({rect[3]}x{rect[4]}) · 강화 최대 {n_max}번"
                           f" · 누른 곳: {src or '?'}")
                 self._focus_client_at((rect[1] + 40, rect[2] + 40))
                 nap(random.uniform(0.25, 0.45))
@@ -17373,6 +17378,9 @@ class App(tk.Tk):
                         why = "창을 못 찍음"; break
                     ok, okw = sc.get(ENCH_OK), sc.get(ENCH_OKW)
                     if ok and ok[2] >= ENCH_OK_MATCH and (okw is None or okw[2] >= ENCH_MATCH):
+                        if armed:
+                            done += 1                   # 성공한 그 한 번도 센다
+                            armed = False
                         why = f"✔ 강화 성공 (일치도 {ok[2]:.2f})"; break
                     tc, go, tb = sc.get(ENCH_TOUCH), sc.get(ENCH_GO), sc.get(ENCH_TAB)
                     if ok and ok[2] >= ENCH_OK_NEAR:
@@ -17382,6 +17390,10 @@ class App(tk.Tk):
                         continue
                     if tc and tc[2] >= ENCH_MATCH:
                         lost = None
+                        if armed:
+                            done += 1                   # 🔢 [강화 시작] 뒤 결과 화면 — 진짜 강화 한 번
+                            armed = False
+                            self.after(0, lambda a=done: self.status.set(f"🔨 장비강화 — 강화 {a}/{n_max}번째"))
                         x, y = last if last else (tc[0], tc[1])
                         click_hold(x + random.randint(-6, 6), y + random.randint(-4, 4), ms=random.uniform(50, 95))
                         touches += 1
@@ -17416,13 +17428,15 @@ class App(tk.Tk):
                             if not same:
                                 self._ench_tnote = True
                                 click_log(f"[장비강화] (참고) 장비 글줄이 처음과 다르게 보인다 (닮음 {tv:.2f}) — 멈추지 않고 계속")
-                        if tries >= n_max:
-                            why = f"정한 {n_max}번을 다 눌렀다"; break
+                        if done >= n_max:
+                            why = f"정한 {n_max}번을 다 강화했다"; break
+                        if tries >= n_max * 4:
+                            why = f"[강화 시작] 을 {tries}번 눌렀는데 강화는 {done}번뿐이다 — 눌러도 안 먹는다"; break
                         last = (go[0], go[1])
                         click_hold(go[0] + random.randint(-12, 12), go[1] + random.randint(-5, 5),
                                    ms=random.uniform(50, 95))
                         tries += 1
-                        self.after(0, lambda a=tries: self.status.set(f"🔨 장비강화 — [강화 시작] {a}/{n_max}번째"))
+                        armed = True
                         _nap()
                         continue
                     # 연출 중(빛·글자 없음) — 조금 기다린다
@@ -17440,9 +17454,9 @@ class App(tk.Tk):
                 self._ench_end_at = time.time()
                 self._bg_end(_bn)
                 _p = self._ench_shot(big, "end") if big is not None else ""
-                click_log(f"[장비강화] 끝 — {why} · [강화 시작] {tries}번 · 터치 {touches}번 · "
+                click_log(f"[장비강화] 끝 — {why} · 강화 {done}번 (누름: [강화 시작] {tries}번 · 터치 {touches}번) · "
                           f"{time.time() - t0:.1f}초" + (f" · 화면 {os.path.basename(_p)}" if _p else ""))
-                self.after(0, lambda: self.status.set(f"🔨 장비강화 끝 — {why} ([강화 시작] {tries}번)"))
+                self.after(0, lambda: self.status.set(f"🔨 장비강화 끝 — {why} (강화 {done}번)"))
                 # 🔙 **메인런처를 앞으로 올리지 않는다** (2026-12-03 사용자: *"강화종료하거나 뭐하거나 그러면 메인런처
                 #    앞으로 튀어나오지않게 해죠 좀 불편해"*). 🚫 `_restore_back_quiet` 를 부르지 말 것 — 그것은
                 #    BACK_AFTER_RUN=False 라 런처를 **맨 위(HWND_TOP)** 로 올린다. 🔨 창만 다시 보이고 런처는 맨 뒤.
@@ -17602,7 +17616,7 @@ class App(tk.Tk):
         r = self._awaken_win_rect()
         info.config(text=(f"대상: {r[5]}  ({r[3]}×{r[4]})" if r else "⚠ 리니지M 창을 못 찾았습니다"))
         rw = tk.Frame(win); rw.pack(pady=(2, 4))
-        tk.Label(rw, text="[강화 시작] 최대:", font=("맑은 고딕", 9)).pack(side="left")
+        tk.Label(rw, text="강화 최대:", font=("맑은 고딕", 9)).pack(side="left")
         if self.cfg.get("ench_times") == 30 and not self.cfg.get("ench_max40"):
             # 예전 기본값(30)이 저장돼 있으면 한 번만 40 으로 올린다 (사용자가 다시 바꾸면 그 값을 쓴다)
             self.cfg["ench_times"] = ENCH_MAX
