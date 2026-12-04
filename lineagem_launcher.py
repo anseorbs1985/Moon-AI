@@ -1251,6 +1251,11 @@ ENCH_SCROLL       = "ench_scroll"
 ENCH_SCROLL_BOX   = (0.365, 0.225, 0.465, 0.375)   # 주문서 칸 둘레 (창 비율)
 ENCH_SCROLL_MATCH = 0.95
 ENCH_SCROLL_MISS  = 3          # 도는 중 [강화 시작] 앞에서 이만큼 연달아 아니면 멈춘다 (한 장 연출에 안 속게)
+#    🔨 창이 **이미 떠 있는데** 다른 주문서로 바꾸면 창을 닫는다 (2026-12-04 사용자: *"다른 주문서를 잡으면 창이
+#    사라져야하잖아 왜 안사라지냐"* — 13:19:55 부터 '금색 주문서가 아니다 0.59' 로 알아봤는데 감시가 주문서를 안 봐서 남았다).
+#    단일 강화 화면(터치·성공 글자 없음)에서 이만큼 연달아(0.8초 간격 · 약 2.4초) 아니면 닫는다 → 금색으로 돌아오면 다시 뜬다.
+#    📏 [강화 시작] 을 누른 순간의 빛(저장 화면 075203 · 주문서 0.51)은 곧 「화면을 터치하세요」 로 바뀌어 세기가 처음으로 간다.
+ENCH_SCROLL_WATCH_MISS = 3
 
 AWAKEN_BOX = {
     AWAKEN_AUTO:  (0.74, 0.77, 0.97, 0.93),   # [자동 등록] — 오른쪽 아래
@@ -17461,8 +17466,10 @@ class App(tk.Tk):
             pass
 
     def _ench_watch(self):
-        """🔨 창이 떠 있는 동안 — 강화 화면을 떠났으면 창을 닫는다 (스레드 · 화면 갱신만 after)."""
+        """🔨 창이 떠 있는 동안 — 강화 화면을 떠났으면 창을 닫는다 (스레드 · 화면 갱신만 after).
+        📜 단일 강화 화면인데 **금색 주문서가 아니면**(다른 주문서로 바꿈) 그때도 닫는다."""
         miss = 0
+        smiss = 0
         try:
             while getattr(self, "_ench_win_open", False):
                 time.sleep(ENCH_WATCH_GAP)
@@ -17470,6 +17477,7 @@ class App(tk.Tk):
                     break
                 if getattr(self, "_ench_busy", False) or time.time() - getattr(self, "_ench_end_at", 0.0) < 4.0:
                     miss = 0
+                    smiss = 0
                     continue
                 why = ""
                 try:
@@ -17491,6 +17499,16 @@ class App(tk.Tk):
                             if miss >= ENCH_WATCH_MISS:
                                 why = (f"강화 화면이 아니다 ({miss}번 연달아 · 탭 {tb[2] if tb else 0:.2f}"
                                        f" · 터치 {tc[2] if tc else 0:.2f})")
+                            elif (ENCH_SCROLL_ON and tb and tb[2] >= ENCH_MATCH and tb[3] >= ENCH_TAB_SEL
+                                  and not (tc and tc[2] >= ENCH_MATCH) and not (ok and ok[2] >= ENCH_OK_NEAR)):
+                                # 📜 단일 강화 화면 — 금색 주문서인가 (터치·성공 연출 중에는 칸이 가려져 안 본다)
+                                sv = self._ench_scroll(big)
+                                smiss = smiss + 1 if 0 <= sv < ENCH_SCROLL_MATCH else 0
+                                if smiss >= ENCH_SCROLL_WATCH_MISS:
+                                    why = (f"📜 금색 주문서가 아니다 (닮음 {sv:.2f} < {ENCH_SCROLL_MATCH} · {smiss}번 연달아)"
+                                           f" — 금색 주문서로 돌아오면 다시 띄운다")
+                            else:
+                                smiss = 0
                 except Exception:
                     continue
                 if not why:
