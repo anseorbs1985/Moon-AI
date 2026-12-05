@@ -3227,6 +3227,15 @@ RASTA_NEXT_POLL   = (0.5, 0.8)
 #    예전엔 다시 누르지 않고 34번이 25초 기다리다 멈췄다 → 이제 입구를 다시 찾아 다시 누른다.
 #    맵을 불러오는 동안은 입구가 안 보이므로 누르지 않는다.
 RASTA_NEXT_WAIT_SEE = (8.0, 10.0)
+# 👥 **입구 앞에 다른 캐릭터가 서 있으면 다시 누를 때 자리를 바꾼다** (2026-12-05 · 19번 컴퓨터 2번 클라 —
+#    통제실 입구(33번) 앞 누를 자리에 다른 캐릭터("윈다7")가 서 있어 그 캐릭터를 눌렀고, 다시 누를 때도
+#    **같은 자리만** 눌러 끝까지 못 들어갔다 · 사용자: *"그 앞을 찍어도 된다 한번에 안되면 두어번 더 찍으면 되자나"*).
+#    다시 누를 때마다 `RASTA_RE_SPOTS` 의 다음 자리(처음 누른 자리에서 떨어짐 · 546 창 기준) + 작은 흔들림.
+#    입구 그림이 캐릭터·이름표에 가려 **안 보이면** 그 칸의 '걸어가기'(meta.nudge · 33번은 ↑)로 조금 걸어가
+#    다시 찾는다 (`RASTA_RE_NUDGE` 번까지) — 예전엔 그냥 기다리다 '포털도 확인창도 안 보인다' 로 끝났다.
+RASTA_RE_SPOTS = [(0, 0), (-20, 6), (20, 6), (0, 15), (-13, 13), (13, 13)]
+RASTA_RE_JIT   = 3
+RASTA_RE_NUDGE = 2
 
 
 def rasta_short(key, slot, j):
@@ -9156,6 +9165,8 @@ class IslandApp(tk.Tk):
                         and not rasta_short(key, slot, j + 1)):
                     _nc = 1
                     _t_nx = time.time()
+                    _re_ng = 0                       # 👥 가려서 걸어간 횟수
+                    _ng_nx = rasta_nudge(j)
                     while not self._stop_flag:
                         _seen_nx = False
                         _t_w = time.time()
@@ -9184,15 +9195,37 @@ class IslandApp(tk.Tk):
                             _rx, _ry, _rv = rasta_find(j, anchor, pick=pick)
                             _rw = u""
                         if _rx is None:
+                            #   👥 입구가 캐릭터·이름표에 가렸다 → 조금 걸어가 다시 찾는다
+                            if _ng_nx and _re_ng < RASTA_RE_NUDGE and not self._stop_flag:
+                                _re_ng += 1
+                                _sec = random.uniform(_ng_nx[1], _ng_nx[2])
+                                self._rasta_shot(anchor, si, j, "renudge")
+                                try:
+                                    self._focus_client(si, anchor)
+                                    time.sleep(random.uniform(0.25, 0.45))
+                                except Exception:
+                                    pass
+                                self._last_focus = si
+                                self._status.set(f"🚶 [{name}] {lbl} 입구가 가려 안 보여 {_ng_nx[0]} 로 "
+                                                 f"조금 걸어가 다시 봅니다 ({_re_ng}/{RASTA_RE_NUDGE})")
+                                self._tap_dir(_ng_nx[0], _sec)
+                                self._rlog(f"[라스타] {key} #{si+1:02d} {j+1}번({lbl}) 다음 화면도 입구도 "
+                                           f"안 보여 👥 🚶 {_ng_nx[0]} {_sec:.2f}초 걸어가 다시 본다 "
+                                           f"({_re_ng}/{RASTA_RE_NUDGE})")
+                                time.sleep(random.uniform(*RASTA_NUDGE_GAP))
+                                continue
                             self._status.set(f"🗡 [{name}] {lbl} — 확인창을 기다리는 중…")
                             _nc += 0          # 못 찾았다 → 누르지 않고 한 번 더 기다린다
                             if time.time() - _t_nx > (RASTA_NEXT_WAIT_SEE[1] if _nx_mode == RASTA_SEE
-                                                      else RASTA_NEXT_WAIT[1]) * RASTA_NEXT_CLICKS:
+                                                      else RASTA_NEXT_WAIT[1]) * (RASTA_NEXT_CLICKS + _re_ng):
                                 self._rlog(f"[라스타] {key} #{si+1:02d} {j+1}번 — 포털도 확인창도 "
                                            f"안 보인다 ({time.time() - _t_nx:.0f}초)")
                                 break
                             continue
-                        _cx2, _cy2 = int(_rx) + int(_off[0]), int(_ry) + int(_off[1])
+                        #   👥 다시 누를 때마다 입구 앞의 **다른 자리** (앞에 누가 서 있어도 비껴 누른다)
+                        _sp = RASTA_RE_SPOTS[_nc % len(RASTA_RE_SPOTS)]
+                        _cx2 = int(_rx) + int(_off[0]) + _sp[0] + random.randint(-RASTA_RE_JIT, RASTA_RE_JIT)
+                        _cy2 = int(_ry) + int(_off[1]) + _sp[1] + random.randint(-RASTA_RE_JIT, RASTA_RE_JIT)
                         self._rasta_shot(anchor, si, j, "re",
                                          [((_rx, _ry), (0, 255, 255)), ((_cx2, _cy2), (0, 0, 255))])
                         try:
@@ -9203,6 +9236,7 @@ class IslandApp(tk.Tk):
                         _nc += 1
                         self._rlog(f"[라스타] {key} #{si+1:02d} {j+1}번({lbl}) 확인창이 안 떠 "
                                    f"**다시 눌렀다** ({_nc}/{RASTA_NEXT_CLICKS}) ({_cx2},{_cy2}) "
+                                   f"👥 자리 바꿈 {_sp[0]:+d},{_sp[1]:+d} "
                                    f"{_rv:.2f}" + (f" · 🗡 {_rw}" if _rw else ""))
                         time.sleep(random.uniform(*RASTA_AFTER))
                 return True
