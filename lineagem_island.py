@@ -844,7 +844,13 @@ CARD_ORDER = {"토요일_악몽의섬": ["테베라스사막", "아틀란티스"
 #    ① 해적섬 프리셋 슬롯 ② [🃏] 로 해적섬을 고른 슬롯 ④ 우선순위 끝(악몽의섬이 잠김) — 셋 다 해적섬을 **고르지 않는다**.
 #    해적섬 프리셋은 악몽의섬과 칸6(카드)만 달라서 악몽의섬 우선순위로 돌려도 칸이 어긋나지 않는다.
 #    갈 곳이 없으면(악몽의섬도 잠김) 그 슬롯만 멈춘다. ⚠ 11-28 '라바 시간을 다 쓰면 해적섬' 은 이것으로 바뀌었다.
+# 🏴⏬ **고침 — 해적섬은 우선순위 맨 끝** (2026-12-05 같은 날 사용자: *"해적섬은 악몽의섬 제일 마지막이야 , 예를들어서
+#    테베 티칼 아틀 악몽 또는 라바 그 이후에 해적섬이야"*). ①② (프리셋·[🃏] 가 해적섬)은 그대로 해적섬을 **먼저** 고르지 않고
+#    우선순위로 보내며, ④ 우선순위에는 해적섬을 **맨 끝**에 다시 둔다 (라바 슬롯은 라바가 잠겨 악몽의섬 짝으로 바뀐 뒤 같은 길).
+#    🚫 단 **바로 앞 카드(악몽의섬)가 🔒 잠긴 것을 그림으로 봤을 때만** 해적섬으로 간다 — 악몽의섬 카드를 **못 본 것**(없음)은
+#       잠긴 것이 아니다(카드 목록이 덜 떴거나 가렸다). 그때는 해적섬으로 가지 않고 그 슬롯만 멈춘다 (`CARD_LAST_NEEDS_LOCK`).
 CARD_FORCE_ONLY = {"토요일_악몽의섬": ("해적섬",)}
+CARD_LAST_NEEDS_LOCK = True
 # 🔁 **라스타바드가 잠겼을 때 바꿔 탈 짝** (2026-11-05 사용자 요청).
 #    `{던전: {라스타바드 프리셋 이름: 악몽의섬 프리셋 이름}}` — 슬롯 이름으로 찾는다.
 #    🚫 이름을 짐작하지 않는다. 여기 없는 이름이면 바꾸지 않고 그 슬롯만 중단한다.
@@ -9456,8 +9462,8 @@ class IslandApp(tk.Tk):
         _byver = "" if _cf else ((CARD_BY_VER.get(key) or {}).get(_ver) or "")
         _fonly = () if _cf else tuple(CARD_FORCE_ONLY.get(key) or ())
         if _byver and _byver in _fonly:
-            self._rlog(u"[카드] %s #%02d 🏴 '%s' 프리셋이지만 해적섬은 [🏴 해적섬 ▶실행] 으로만 간다 "
-                       u"→ 악몽의섬·라바 우선순위로" % (key, si + 1, _ver))
+            self._rlog(u"[카드] %s #%02d 🏴 '%s' 프리셋이지만 해적섬은 우선순위 **맨 끝** "
+                       u"→ 테베·아틀·티칼·악몽의섬을 먼저 본다" % (key, si + 1, _ver))
             _byver = ""
         if _byver:
             # ① 🗡 라스타바드 프리셋이면 라스타바드 —
@@ -9527,8 +9533,8 @@ class IslandApp(tk.Tk):
                            % (key, si + 1, cname))
                 cname = ""
             if cname and cname in _fonly:
-                self._rlog(u"[카드] %s #%02d 🏴 [🃏] 는 '%s' 지만 해적섬은 [🏴 해적섬 ▶실행] 으로만 간다 "
-                           u"→ 악몽의섬·라바 우선순위로" % (key, si + 1, cname))
+                self._rlog(u"[카드] %s #%02d 🏴 [🃏] 는 '%s' 지만 해적섬은 우선순위 **맨 끝** "
+                           u"→ 테베·아틀·티칼·악몽의섬을 먼저 본다" % (key, si + 1, cname))
                 cname = ""
             if cname:
                 _why_c = u"슬롯 지정"
@@ -9551,7 +9557,7 @@ class IslandApp(tk.Tk):
         if not cname and (CARD_ORDER.get(key) and anchor0):
             # ④ 🃏 우선순위 — 잠기지 않은 첫 카드
             #   🚫 이 캐릭이 '안 감' 으로 뺀 던전은 **후보에서 뺀다** (2026-11-14)
-            _ord4 = [n4 for n4 in CARD_ORDER[key] if n4 not in _ban and n4 not in _fonly]
+            _ord4 = [n4 for n4 in CARD_ORDER[key] if n4 not in _ban]
             _bn4 = [n4 for n4 in CARD_ORDER[key] if n4 in _ban]
             _bt4 = (u" · 🚫 뺀 던전: " + u" ".join(_bn4)) if _bn4 else u""
             if not _ord4:
@@ -9561,6 +9567,16 @@ class IslandApp(tk.Tk):
                 return False
             cname, _w4 = card_pick_open(_ord4, anchor0)
             _why_c = _w4
+            # 🏴⏬ 해적섬(맨 끝)은 **앞 카드가 🔒 잠긴 것을 봤을 때만** (못 봤으면 잠긴 줄 모른다)
+            if cname and cname in _fonly and CARD_LAST_NEEDS_LOCK:
+                _prev = [n5 for n5 in _ord4 if n5 not in _fonly]
+                _nolk = [n5 for n5 in _prev[-1:] if (u"%s 🔒" % n5) not in (_w4 or u"")]
+                if _nolk:
+                    self._status.set(f"🏴 [{name}] {lbl} — {_nolk[0]} 카드가 안 보여 해적섬으로 가지 않습니다")
+                    self._rlog(u"[카드] %s #%02d 🏴 해적섬은 맨 끝인데 **'%s' 카드가 잠긴 것을 못 봤다** "
+                               u"(안 보임 · %s) → 해적섬으로 가지 않고 이 슬롯만 중단"
+                               % (key, si + 1, _nolk[0], _w4))
+                    return False
             if not cname:
                 self._status.set(f"🃏 [{name}] {lbl} — 갈 수 있는 카드가 없습니다"
                                  + (" (뺀 던전은 안 갑니다)" if _bn4 else ""))
