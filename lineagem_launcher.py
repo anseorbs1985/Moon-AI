@@ -139,6 +139,166 @@ try:
 except Exception:
     pass
 
+# 🟥 **누르는 길 자체에 ■ 를 건다** (2026-12-05 사용자: *"내가 먼가 메인런처에서 어떠한것들을 아주 세세한것 하나하나 까지
+#    실행을 하게 되면은 멈춤 버튼을 활성화 시켜주고 내가 누르면 즉시 멈춰주라니까"*).
+#    예전엔 단추마다 `_run_task`/`_bg_begin` 을 손으로 걸었다 → 훑어보니 ■ 없이 누르는 길이 수십 갈래 남아 있었다
+#    (단추 316곳 중 106곳이 그 길로 닿는다 · 손으로 나열하면 반드시 빠진다 — `_stop()` 의 깃발 목록과 같은 교훈).
+#    그래서 **클릭·키를 보내는 함수(pyautogui.click/mouseDown/press/keyDown/hotkey/scroll · wheel_at · SendInput 키)를 감쌌다:**
+#    ① 일하는 스레드가 누르면 그 스레드를 '누르는 중' 으로 적는다 → `ACT_SHOW_SEC` 안에 누른 것이 있으면 ■ 빨강 + 기록 `[실행중]`.
+#    ② ■ 를 누르면 그때까지 누른 적이 있는 살아 있는 스레드를 **전부 막는다** — 그 뒤로 그 스레드의 클릭·키는 **보내지 않는다**
+#       (깃발을 안 보는 길도 즉시 멈춘다). 막힘은 그 스레드가 `ACT_BLOCK_SEC` 동안 누르려 하지 않거나
+#       새 작업(`_run_task` 시작 · `_bg_begin`)을 시작하면 풀린다 · 길어도 `ACT_BLOCK_MAX` 뒤에는 풀린다.
+#    🚫 떼기(mouseUp·keyUp)와 커서 옮기기는 막지 않는다 — 눌린 채로 굳으면 안 된다.
+#    🚫 화면 스레드(메인)는 적지도 막지도 않는다 (■ 를 누르는 그 스레드다).
+#    🚫 클로드는 클릭 함수를 새로 만들 때 `act_gate()` 를 빼지 말 것.
+_ACT = {}                 # 스레드 번호 → [마지막으로 누른 때, 이름]
+_BLK = {}                 # ■ 로 막힌 스레드 번호 → [막는 끝, ■ 누른 때, 이름]
+_BLK_SAID = set()
+ACT_SHOW_SEC  = 8.0       # 이 안에 누른 스레드가 있으면 ■ 빨강
+ACT_BLOCK_SEC = 120.0     # 막힌 스레드가 이만큼 안 누르려 하면 풀어 준다 (누르려 할 때마다 늘어난다)
+ACT_BLOCK_MAX = 600.0     # ■ 뒤 이만큼 지나면 무조건 풀어 준다 (늘 도는 감시가 영영 죽지 않게)
+
+
+def _act_label(th):
+    try:
+        nm = th.name or ""
+        m = re.search(r"\((.+)\)\s*$", nm)
+        return m.group(1) if m else nm
+    except Exception:
+        return "?"
+
+
+def act_gate(what=""):
+    """누르기 직전 — True 면 보낸다, False 면 ■ 로 막혀 보내지 않는다."""
+    try:
+        th = threading.current_thread()
+        if th is threading.main_thread():
+            return True
+        me, now = th.ident, time.time()
+        b = _BLK.get(me)
+        if b is not None:
+            if now < b[0] and now - b[1] < ACT_BLOCK_MAX:
+                b[0] = now + ACT_BLOCK_SEC
+                if me not in _BLK_SAID:
+                    _BLK_SAID.add(me)
+                    try:
+                        click_log(f"[멈춤] ⛔ ■ 뒤라 누르지 않았다 — {b[2]} ({what}) · 이 일의 클릭·키는 더 보내지 않는다")
+                    except Exception:
+                        pass
+                return False
+            _BLK.pop(me, None)
+            _BLK_SAID.discard(me)
+        _ACT[me] = [now, _act_label(th)]
+    except Exception:
+        pass
+    return True
+
+
+def act_stop_all():
+    """■ — 누른 적이 있는 살아 있는 일하는 스레드를 전부 막는다. 막은 이름들을 돌려준다."""
+    out = []
+    try:
+        now = time.time()
+        alive = {t.ident for t in threading.enumerate()}
+        for k, v in list(_ACT.items()):
+            if k not in alive:
+                _ACT.pop(k, None)
+                continue
+            _BLK[k] = [now + ACT_BLOCK_SEC, now, v[1]]
+            out.append(v[1])
+    except Exception:
+        pass
+    return out
+
+
+def act_release_me():
+    """새 작업을 시작했다 — 이 스레드의 ■ 막힘을 푼다."""
+    try:
+        me = threading.get_ident()
+        _BLK.pop(me, None)
+        _BLK_SAID.discard(me)
+    except Exception:
+        pass
+
+
+def act_busy_names(sec=None):
+    """지금 누르는 중인 일 (막힌 것 빼고) — 이름 목록."""
+    try:
+        now = time.time()
+        sec = ACT_SHOW_SEC if sec is None else sec
+        alive = {t.ident for t in threading.enumerate()}
+        return sorted({v[1] for k, v in list(_ACT.items())
+                       if k in alive and k not in _BLK and now - v[0] < sec})
+    except Exception:
+        return []
+
+
+def _act_wrap(name, block=True):
+    f = getattr(pyautogui, name, None)
+    if f is None or getattr(f, "_act_gated", False):
+        return
+
+    def g(*a, **k):
+        if block and not act_gate(name):
+            return None
+        return f(*a, **k)
+    g._act_gated = True
+    setattr(pyautogui, name, g)
+
+
+for _an in ("click", "mouseDown", "press", "keyDown", "hotkey", "scroll", "doubleClick",
+            "rightClick", "tripleClick", "typewrite", "write", "hscroll", "vscroll"):
+    _act_wrap(_an)
+
+
+# ⏹ **■ 를 누르면 띄워 둔 실행기(섬/던전·다야 OCR·던전)를 즉시 끈다** (2026-12-05) — 예전엔 PowerShell 로
+#    명령줄을 훑어 끄느라 1~3초 걸렸고 그 사이 섬 실행기가 한 번 더 눌렀다 (13:46:19 ■ → 13:46:21 #05 5번 클릭).
+#    런처가 띄운 것은 여기 적어 두었다가 바로 TerminateProcess · 잠금 파일의 섬 실행기 번호도 바로 끈다.
+#    PowerShell 훑기는 그 뒤에 그대로 한다 (요약런처 등 남이 띄운 것까지).
+_KIDS = []
+_KID_RX = re.compile(r"lineagem_(island|ocr|dungeon)\w*\.py", re.I)
+
+
+class _TrackedPopen(subprocess.Popen):
+    def __init__(self, args, *a, **k):
+        super().__init__(args, *a, **k)
+        try:
+            al = args if isinstance(args, (list, tuple)) else [args]
+            if any(_KID_RX.search(str(x) or "") for x in al):
+                _KIDS.append(self)
+                del _KIDS[:-40]
+        except Exception:
+            pass
+
+
+subprocess.Popen = _TrackedPopen
+
+
+def kill_kids_now():
+    """■ — 런처가 띄운 실행기와 잠금 파일의 섬 실행기를 바로 끈다. 끈 개수."""
+    n = 0
+    for pp in list(_KIDS):
+        try:
+            if pp.poll() is None:
+                pp.kill()
+                n += 1
+        except Exception:
+            pass
+    try:
+        lp = os.path.join(os.environ.get("LOCALAPPDATA", ""), "MoonAI", "island_running.lock")
+        with open(lp, encoding="utf-8") as f:
+            _pid, ts = f.read().split()
+        _pid = int(_pid)
+        if (time.time() - float(ts)) < 10 and _pid not in (0, os.getpid()):
+            h = ctypes.windll.kernel32.OpenProcess(0x0001, False, _pid)      # PROCESS_TERMINATE
+            if h:
+                if ctypes.windll.kernel32.TerminateProcess(h, 1):
+                    n += 1
+                ctypes.windll.kernel32.CloseHandle(h)
+    except Exception:
+        pass
+    return n
+
 CLICK_SLOTS    = 16
 GROUP_SIZE     = 8
 HUNT_SLOTS     = 16
@@ -7750,6 +7910,8 @@ def inv_tail_seen(big):
 
 def wheel_at(x, y, notches):
     """그 자리로 커서를 옮기고 휠을 굴린다 (+ 위 · - 아래) — 우리 표식을 찍어 사람 입력과 가린다."""
+    if not act_gate("휠"):
+        return False
     import precise_click as _pc
     u = ctypes.windll.user32
     nx, ny = _pc._abs_xy(int(x), int(y))
@@ -12061,6 +12223,7 @@ class App(tk.Tk):
         # 💧 물약 0개 상시 감시 — 사냥 도중에 떨어지는 것을 잡는다 (2026-10-13)
         self.after(20000, self._p0_watch_tick)
         self.after(45000, self._ajit_tick)         # 🏠 아지트 → 사냥 (2026-11-29)
+        self.after(1500, self._act_tick)           # 🟥 누르는 중이면 ■ 빨강 (2026-12-05)
         self.after(int(random.uniform(90, 150) * 1000), self._rasta_diag_tick)   # 🗡 라바 진단 올리기 (로컬만)
         self.after(40000, self._mail_tick)          # 📬 우편 자동받기
         # 🪟 창이 틀어지면 스스로 맞춘다 (재부팅 대응 — 2026-11-04 사용자 요청)
@@ -18772,7 +18935,8 @@ class App(tk.Tk):
         if not b or not b.winfo_exists():
             return
         try:
-            busy = self._is_busy() or bool(getattr(self, "_bg_jobs", None))
+            busy = (self._is_busy() or bool(getattr(self, "_bg_jobs", None))
+                    or bool(act_busy_names()))           # 🟥 무엇이든 누르는 중이면 (2026-12-05)
         except Exception:
             busy = False
         if busy:
@@ -26609,6 +26773,8 @@ class App(tk.Tk):
             _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT)]
         class INPUT(ctypes.Structure):
             _fields_ = [("type", ctypes.c_ulong), ("u", _IN)]
+        if not (int(flags) & 0x0002) and not act_gate("키"):      # 🟥 ■ 뒤면 누르기는 안 보낸다 (떼기는 보낸다)
+            return
         inp = INPUT(type=1)
         inp.u.ki = KEYBDINPUT(0, scan, flags, 0, None)
         ctypes.windll.user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
@@ -50721,11 +50887,35 @@ class App(tk.Tk):
                 self._bg_jobs = {}
             self._bg_jobs[name] = time.time()
             self._bg_stop = False
+            act_release_me()                 # 🟥 새 일 — 이 스레드의 ■ 막힘을 푼다
             click_log(f"[실행중] 🟥 {name} — ■ 멈춤으로 멈출 수 있다")
             self.after(0, lambda: (self.status.set(f"🟥 {name} 도는 중 — ■ 멈춤으로 멈춘다"),
                                    self._refresh_stop_btn()))
         except Exception:
             pass
+
+    def _act_tick(self):
+        """🟥 1초마다 — 런처가 무엇이든 누르는 중이면 ■ 를 빨갛게, 처음 보는 일은 기록·상태줄에 (가벼운 일만 · 캡처 없음)."""
+        try:
+            nm = act_busy_names()
+            key = tuple(nm)
+            if key != getattr(self, "_act_last", ()):
+                seen = getattr(self, "_act_seen", None)
+                if not isinstance(seen, dict):
+                    seen = self._act_seen = {}
+                now = time.time()
+                new = [x for x in nm if now - seen.get(x, 0) > 60]
+                for x in nm:
+                    seen[x] = now
+                if new:
+                    click_log("[실행중] 🟥 런처가 클라를 누르는 중 — %s — ■ 멈춤으로 멈출 수 있다" % ", ".join(new))
+                    if not getattr(self, "_busy_task", None) and not getattr(self, "_bg_jobs", None):
+                        self.status.set("🟥 누르는 중 (%s) — ■ 멈춤으로 멈춘다" % ", ".join(nm))
+                self._act_last = key
+                self._refresh_stop_btn()
+        except Exception:
+            pass
+        self.after(1000, self._act_tick)
 
     def _bg_end(self, name):
         try:
@@ -51313,6 +51503,7 @@ class App(tk.Tk):
         #    (퀘스트 받기 등)이 **시작하자마자 '멈춤' 으로 끝났다.**
         #    멈춤은 **그때 돌던 것**에만 해당한다 — 새로 시작한 작업은 새로 돈다.
         self._stop_flag = False
+        act_release_me()          # 🟥 새 작업 — 이 스레드의 ■ 막힘을 푼다 (2026-12-05)
         try:
             fn(*args)
         except Exception as e:
@@ -54697,6 +54888,15 @@ class App(tk.Tk):
     def _stop(self):
         # ⏹ **맨 먼저** 깃발을 세운다 — 기다리던 스레드가 즉시 깨어난다 (2026-11-03)
         nap_stop()
+        # 🟥 누르던 일을 전부 막고 띄워 둔 실행기를 바로 끈다 (2026-12-05 — 깃발을 안 보는 길도 즉시)
+        try:
+            _blk = act_stop_all()
+            _kk = kill_kids_now()
+            if _blk or _kk:
+                click_log("[멈춤] 🟥 누르던 일 %d개를 막았다%s · 바로 끈 실행기 %d개"
+                          % (len(_blk), (" (" + ", ".join(_blk[:8]) + ")") if _blk else "", _kk))
+        except Exception:
+            pass
         try:
             click_log("[멈춤] ■ 눌림 — 기다리던 것을 전부 깨운다 "
                       f"(돌던 작업 {self._busy_task!r} · 대기열 "
