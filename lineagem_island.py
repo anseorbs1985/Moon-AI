@@ -863,6 +863,19 @@ RASTA_BEFORE = ("테베라스사막", "아틀란티스", "티칼사원")
 #    📏 546x307 창 안 — 주홍이 줄 y 129~133 · 빨갱이 줄 y 91~93 (메인 프리셋 실측) → 가르는 선 110.
 #    `{던전: (칸 0부터, 주홍이 줄 y, 이보다 위면 주홍이가 아니다)}` · 546x307 기준.
 POTION_KEEP_JH = {"토요일_악몽의섬": (16, 129, 110)}
+# 💊 **캐릭마다 · 던전마다 물약 퍼센트** (2026-12-05 사용자: *"프리셋을 그대로 활용하고 내가 필요한 케릭들만 특정 던전을
+#    갈때 물약을 선택할수잇게 해달라는건데 그냥 프리셋대로 되어잇으면 그대로 가는거야"*).
+#    슬롯 [🃏] 메뉴 → 💊 던전별 물약 → 던전마다 [프리셋대로 · 48% · 82%]. 슬롯에 `pot_pct` {카드이름: 48|82} 로 적는다.
+#    6번 카드 자리에서 **실제로 누른 카드 이름**을 기억했다가(`_card_note`), 물약 퍼센트 칸(칸18)을 누를 때
+#    그 던전에 고른 값이 있으면 **x 만** 48%/82% 자리로 바꿔 누른다. 고른 게 없으면 프리셋 좌표 그대로.
+#    📏 프리셋 실측(546 창 안 x): 48% 309~311 · 82% 349~350 → 48% 310 · 82% 350 · 가르는 선 330.
+#    🚫 슬롯 좌표(coords)는 바꾸지 않는다 — 누를 때만 바꾼다. 카드를 좌표로 누른 슬롯(이름 모름)은 프리셋대로.
+POT_PCT_CELL  = {"토요일_악몽의섬": 17}           # 물약 퍼센트 칸 (0부터 · 칸18)
+POT_PCT_X     = {48: 310, 82: 350}                 # 546 너비 창 안 x
+POT_PCT_W     = 546
+POT_PCT_CUT   = 330
+POT_PCT_DESTS = {"토요일_악몽의섬": ["악몽의섬", "해적섬", "테베라스사막", "아틀란티스", "티칼사원", "라스타바드"]}
+POT_PCT_FRESH = 40 * 60                            # 카드를 누른 뒤 이 시간 안의 물약 칸에만 쓴다
 
 
 def rasta_before_open(slot, anchor):
@@ -6719,6 +6732,19 @@ class IslandApp(tk.Tk):
                 mn.add_command(
                     label=("🚫 " + n + "  — 안 감" if n in _ban else "      " + n),
                     command=lambda nn=n: self._toggle_card_no(key, idx, nn))
+        # 💊 **던전별 물약** (2026-12-05) — 고른 던전만 바꾼다 · 나머지는 프리셋대로
+        if POT_PCT_DESTS.get(key):
+            mn.add_separator()
+            _pm = self.cfg[key][idx].get("pot_pct") or {}
+            mn.add_command(label="💊 던전별 물약 — 안 고르면 프리셋대로", state="disabled")
+            for _d in POT_PCT_DESTS[key]:
+                _cur = _pm.get(_d)
+                sub = tk.Menu(mn, tearoff=0)
+                for _v, _lb in ((0, "프리셋대로"), (48, "48%"), (82, "82%")):
+                    sub.add_command(label=("● " if (_cur or 0) == _v else "   ") + _lb,
+                                    command=lambda dd=_d, vv=_v: self._set_pot_pct(key, idx, dd, vv))
+                mn.add_cascade(label="      %s  —  %s" % (_d, ("%d%%" % _cur) if _cur else "프리셋대로"),
+                               menu=sub)
         # 🗡 라스타바드 슬롯 — **어디까지 가서 오토를 누를까** (2026-11-14)
         try:
             if key == RASTA_KEY and self._slot_ver(key, self.cfg[key][idx]) == "라스타바드":
@@ -9536,6 +9562,7 @@ class IslandApp(tk.Tk):
                                  f"(일치도 {v:.2f}) → 누름")
                 self._rlog(f"[카드] {key} #{si+1:02d} {j+1}번 '{cname}' "
                            f"눌렀다 ({v:.2f}) ({x},{y})")
+                self._card_note(key, si, cname)     # 💊 물약 칸에서 던전별 퍼센트를 고르려고 기억한다
                 time.sleep(random.uniform(*RASTA_AFTER))
                 return True
             if t < RASTA_TRIES - 1:
@@ -9915,6 +9942,87 @@ class IslandApp(tk.Tk):
                     out.append(u"칸%d(비어야 한다)" % (j + 1))
         return out
 
+    def _card_note(self, key, si, cname):
+        """💊 이 슬롯이 방금 누른 카드(=갈 던전)를 기억한다."""
+        try:
+            if not hasattr(self, "_card_now"):
+                self._card_now = {}
+            self._card_now[(key, si)] = (str(cname or ""), time.time())
+        except Exception:
+            pass
+
+    def _pot_xy(self, key, si, slot, j, c):
+        """💊 물약 퍼센트 칸이면 — 이 캐릭이 지금 가는 던전에 고른 퍼센트 자리로 (x 만) → 누를 좌표.
+        고른 것이 없거나 던전을 모르거나 창을 못 찾으면 **c 그대로** (프리셋대로)."""
+        try:
+            if POT_PCT_CELL.get(key) != j or not c:
+                return c
+            m = slot.get("pot_pct") or {}
+            if not m:
+                return c
+            cn, t0 = (getattr(self, "_card_now", {}) or {}).get((key, si), ("", 0.0))
+            if not cn or time.time() - t0 > POT_PCT_FRESH:
+                if m:
+                    self._rlog(u"[물약] 💊 %s #%02d 던전별 물약이 있지만 이번에 간 던전을 모른다 → 프리셋대로"
+                               % (key, si + 1))
+                return c
+            pct = m.get(cn)
+            if pct not in POT_PCT_X:
+                return c
+            import win32gui
+            box = []
+
+            def cb(h, _):
+                try:
+                    if win32gui.IsWindowVisible(h) and not win32gui.IsIconic(h) \
+                            and win32gui.GetWindowText(h).startswith("리니지M l"):
+                        l_, t_, r_, b_ = win32gui.GetClientRect(h)
+                        x0, y0 = win32gui.ClientToScreen(h, (0, 0))
+                        if r_ > 100 and x0 <= c[0] < x0 + r_ and y0 <= c[1] < y0 + b_:
+                            box.append((x0, y0, r_, b_))
+                except Exception:
+                    pass
+                return True
+            win32gui.EnumWindows(cb, None)
+            if not box:
+                self._rlog(u"[물약] 💊 %s #%02d '%s' %d%% 를 골랐지만 그 클라 창을 못 찾았다 → 프리셋대로"
+                           % (key, si + 1, cn, pct))
+                return c
+            x0, y0, w, h = box[0]
+            rx = (c[0] - x0) * float(POT_PCT_W) / w
+            cur = 82 if rx >= POT_PCT_CUT else 48
+            if cur == pct:
+                self._rlog(u"[물약] 💊 %s #%02d '%s' → %d%% (프리셋도 %d%% · 그대로)" % (key, si + 1, cn, pct, cur))
+                return c
+            nx = int(round(x0 + (POT_PCT_X[pct] + random.uniform(-2, 2)) * w / float(POT_PCT_W)))
+            self._rlog(u"[물약] 💊 %s #%02d '%s' 로 간다 → 칸%d 물약 %d%% → **%d%%** (x %d→%d · 프리셋은 그대로)"
+                       % (key, si + 1, cn, j + 1, cur, pct, c[0], nx))
+            return [nx, c[1]]
+        except Exception as e:
+            try:
+                self._rlog(u"[물약] 💊 %s #%02d 던전별 물약 확인 실패 %r → 프리셋대로" % (key, si + 1, e))
+            except Exception:
+                pass
+            return c
+
+    def _set_pot_pct(self, key, idx, dest, v):
+        """💊 그 슬롯이 그 던전에 갈 때 물약 퍼센트 — 0 이면 프리셋대로."""
+        slot = self.cfg[key][idx]
+        m = dict(slot.get("pot_pct") or {})
+        if int(v) in POT_PCT_X:
+            m[dest] = int(v)
+        else:
+            m.pop(dest, None)
+        if m:
+            slot["pot_pct"] = m
+        else:
+            slot.pop("pot_pct", None)
+        save_cfg(self.cfg)
+        _t = (u"%d%%" % int(v)) if int(v) in POT_PCT_X else u"프리셋대로"
+        _all = u", ".join(u"%s %d%%" % (k, m[k]) for k in (POT_PCT_DESTS.get(key) or []) if k in m)
+        self._status.set(u"💊 #%02d '%s' 갈 때 물약 = %s  (이 캐릭: %s)" % (idx + 1, dest, _t, _all or u"전부 프리셋대로"))
+        self._rlog(u"💊 %s #%02d '%s' 물약 = %s (사용자)" % (key, idx + 1, dest, _t))
+
     def _potion_keep_jh(self, key, targets):
         """💊 악몽의섬 물약 칸이 주홍이 줄이 아니면 주홍이로 맞춘다 (2026-11-28) → 고친 슬롯 수.
         🚫 그 클라 창 밖을 가리키는 좌표·빈 칸은 건드리지 않는다. 창을 못 찾으면 아무것도 안 한다."""
@@ -10252,6 +10360,7 @@ class IslandApp(tk.Tk):
         #    ⚠ 순차(`_run`)의 같은 처리와 **한 쌍이다.**
         if not c and not d_ and not rec:
             c = self._rasta_auto_xy(key, si, slot, j)
+        c = self._pot_xy(key, si, slot, j, c)      # 💊 던전별 물약 퍼센트 (고른 슬롯만 · 순차와 한 쌍)
         # 😴 **좌표1 은 '절전모드 해제' 버튼** — 깨어 있으면 누르지 않는다.
         #    ⚠ 순차(`_run`)의 같은 자리와 **한 쌍이다** — 한쪽만 고치면
         #      '개별은 되는데 전체실행은 안 된다' 가 또 생긴다.
@@ -11325,7 +11434,8 @@ class IslandApp(tk.Tk):
                                 except Exception:
                                     pass
                                 self._last_focus = si
-                            click_at(*coords[j])
+                            # 💊 던전별 물약 퍼센트 (고른 슬롯만) — 웨이브(`_do_one_click`)와 한 쌍
+                            click_at(*self._pot_xy(key, si, slot, j, coords[j]))
                         did = True
                     elif _ax:
                         # 🅰 라스타바드 [AUTO] 기본 자리 — 그 클라를 먼저 앞으로
