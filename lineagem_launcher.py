@@ -12061,6 +12061,7 @@ class App(tk.Tk):
         # 💧 물약 0개 상시 감시 — 사냥 도중에 떨어지는 것을 잡는다 (2026-10-13)
         self.after(20000, self._p0_watch_tick)
         self.after(45000, self._ajit_tick)         # 🏠 아지트 → 사냥 (2026-11-29)
+        self.after(int(random.uniform(90, 150) * 1000), self._rasta_diag_tick)   # 🗡 라바 진단 올리기 (로컬만)
         self.after(40000, self._mail_tick)          # 📬 우편 자동받기
         # 🪟 창이 틀어지면 스스로 맞춘다 (재부팅 대응 — 2026-11-04 사용자 요청)
         self._grid_auto_start()
@@ -47447,6 +47448,100 @@ class App(tk.Tk):
             except Exception:
                 pass
         self.after(nxt, self._ajit_tick)
+
+    # 🗡 **라스타바드 진단 올리기** (2026-12-05 사용자: *"리니지 no.19번 < 2번 클라가 이런 문제엿어 … 결투장"* —
+    #    라바가 통제실까지 못 가고 지하 결투장에서 멈춘다. 메인 기록에는 멈춘 적이 없어 로컬 기록이 있어야 짚는다).
+    #    로컬 런처가 켜진 뒤 1~2분, 그 뒤 20분마다 — 섬 실행 기록(repeat_log)에 **새 라바 줄**이 생겼으면
+    #    `diag/<컴퓨터>_rasta.txt` 로 올린다: 라바 슬롯 설정(이름·카드·어디까지·칸 그림 설정 — **좌표는 안 올린다**) ·
+    #    최근 라바/카드/전환/중단 기록 · 저장 화면(_rasta) 최근 몇 장. 🚫 메인은 올리지 않는다. 실패해도 조용히 넘어간다.
+    RASTA_DIAG_EVERY = 20 * 60
+
+    def _rasta_diag_tick(self):
+        try:
+            if not load_local().get("is_main") and not getattr(self, "_rasta_diag_on", False):
+                self._rasta_diag_on = True
+                threading.Thread(target=self._rasta_diag_run, daemon=True).start()
+        except Exception:
+            pass
+        self.after(int(self.RASTA_DIAG_EVERY * 1000), self._rasta_diag_tick)
+
+    def _rasta_diag_run(self):
+        try:
+            import socket, glob as _gl
+            lp = os.path.join(LOCAL_DATA, "repeat_log.txt")
+            sp = os.path.join(LOCAL_DATA, "rasta_diag.json")
+            if not os.path.exists(lp):
+                return
+            try:
+                with open(sp, encoding="utf-8") as f:
+                    last = json.load(f) or {}
+            except Exception:
+                last = {}
+            with open(lp, encoding="utf-8", errors="replace") as f:
+                rows = [x.rstrip() for x in f]
+            keyw = ("[라스타]", "라스타바드", "[전환]", "🅰", "통제실", "결투장")
+            hits = [x for x in rows if any(k in x for k in keyw)]
+            if not hits or hits[-1] == last.get("tail"):
+                return                                    # 새 라바 줄이 없다
+            L = ["컴퓨터: " + socket.gethostname(),
+                 "올린 때: " + time.strftime("%Y-%m-%d %H:%M:%S"), ""]
+            # 라바 슬롯 설정 — 좌표는 빼고
+            try:
+                import lineagem_island as _isl
+                cfg = _isl.load_cfg()
+                k = getattr(_isl, "RASTA_KEY", "토요일_악몽의섬")
+                L.append("[라바 슬롯 설정 — 좌표 없음]")
+                for i, sl in enumerate(cfg.get(k) or []):
+                    if not isinstance(sl, dict):
+                        continue
+                    try:
+                        isr = _isl.slot_is_rasta(sl)
+                    except Exception:
+                        isr = None
+                    rs = sl.get("rasta") or {}
+                    rs2 = {c: {kk: vv for kk, vv in (v or {}).items() if kk not in ("xy", "pos", "coord")}
+                           for c, v in rs.items()} if isinstance(rs, dict) else {}
+                    L.append("  #%02d %s · 라바=%s · 카드=%s · 어디까지=%s · 돌아올곳=%s · 안감=%s · 칸수=%d · ON=%s"
+                             % (i + 1, sl.get("name"), isr, sl.get("card"), sl.get("rasta_to"),
+                                sl.get("auto_home"), sl.get("card_no"), len(sl.get("coords") or []),
+                                sl.get("on", sl.get("enabled"))))
+                    if isr:
+                        L.append("       칸 설정: " + json.dumps(rs2, ensure_ascii=False)[:900])
+            except Exception as e:
+                L.append("(슬롯 설정 읽기 실패 %r)" % (e,))
+            L.append("")
+            L.append("[라바·카드·전환·중단 기록 — 최근]")
+            keyw2 = keyw + ("[카드]", "[중단]", "🚫", "중단")
+            try:
+                _rs = ["#%02d " % (i + 1) for i, sl in enumerate(cfg.get(k) or [])
+                       if isinstance(sl, dict) and _isl.slot_is_rasta(sl)]
+            except Exception:
+                _rs = []
+            L += [x for x in rows if any(kw in x for kw in keyw2)
+                  or ("토요일_악몽의섬" in x and any(r in x for r in _rs))][-500:]
+            shots = []
+            try:
+                d = os.path.join(LOCAL_DATA, "click_templates", "_rasta")
+                fs = sorted(_gl.glob(os.path.join(d, "*.png")), key=os.path.getmtime)
+                bad = [q for q in fs if not q.endswith("_hit.png")][-3:]
+                good = [q for q in fs if q.endswith("_hit.png")][-3:]
+                for q in bad + good:
+                    shots.append((q, os.path.basename(q)[:-4]))
+            except Exception:
+                pass
+            if share_diag("rasta", L, shots):
+                try:
+                    with open(sp, "w", encoding="utf-8") as f:
+                        json.dump({"tail": hits[-1], "at": time.time()}, f, ensure_ascii=False)
+                except Exception:
+                    pass
+        except Exception as e:
+            try:
+                click_log("[진단공유] 라바 진단 실패 %r" % (e,))
+            except Exception:
+                pass
+        finally:
+            self._rasta_diag_on = False
 
     def _ajit_job(self, si):
         """🏠 한 클라 — 깨우기 → 십자가 → (복구) → 가린 창 ESC → 사냥 → 재우기."""
