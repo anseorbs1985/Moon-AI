@@ -2224,6 +2224,37 @@ def slots_in_dungeon(slots, keys=None, only=None, match=None):
     return out
 
 
+# 🔤 **앞 글자 확인** (2026-12-05 사용자: *"악몽의섬 실행중 안띄운다 … 많은 케릭이 악몽의섬에서 사냥중이야"*).
+#    '악몽의 섬' 과 '잊혀진 섬' 은 글자 수·뒤 글자('섬')가 같아 통째 그림끼리 **0.87** 로 붙는다
+#    → 악몽의 섬 그림을 새로 받아도 1등 1.00 ÷ 2등(잊섬) 0.87 = 1.15배 (기준 1.25) 라 '실행중' 이 안 됐다.
+#    여백 줄이기(아틀↔에카 때 방법)는 안 된다 — 잊섬 그림을 줄이면 '잊혀진 섬 마을' 과 붙는다(앞부분이 같은 짝).
+#    그래서 그림이 가장 잘 맞은 그 자리에서 **앞 40%(첫 글자들)** 를 한 번 더 대 본다. 앞이 PLACE_HEAD_MIN 보다
+#    낮으면 그 그림 점수를 앞 점수로 내린다 (진짜는 앞도 1.00 이라 그대로).
+#    📏 2026-12-05 악몽의 섬 10클라 1.40배 ★ · 수호자의 거점 항구(마을) 1.53배 · 저장 화면 401장 중 판정이 바뀐 것은
+#    오늘 화면뿐 (해적섬 1.36 · 잊섬 1.47 · 아틀 1.49 · 대기마을 1.48 — 전부 그대로이거나 더 갈린다).
+PLACE_HEAD_FRAC = 0.40
+PLACE_HEAD_MIN  = 0.75
+
+
+def place_tm(cut, t):
+    """장소 그림 한 장의 점수 — 통째 맞춤 + 🔤 앞 글자 확인 (위 설명)."""
+    import cv2
+    r = cv2.matchTemplate(cut, t, cv2.TM_CCOEFF_NORMED)
+    _a, v, _b, (x0, y0) = cv2.minMaxLoc(r)
+    v = float(v)
+    try:
+        hw = max(6, int(round(t.shape[1] * PLACE_HEAD_FRAC)))
+        if hw < t.shape[1]:
+            pt = cut[y0:y0 + t.shape[0], x0:x0 + hw]
+            if pt.shape[0] >= t.shape[0] and pt.shape[1] >= hw:
+                hv = float(cv2.matchTemplate(pt, t[:, :hw], cv2.TM_CCOEFF_NORMED).max())
+                if hv < PLACE_HEAD_MIN:
+                    v = min(v, hv)
+    except Exception:
+        pass
+    return v
+
+
 def place_scores(keys, anchor, info=None):
     """🧭 **한 캡처로 여러 던전을 겨룬다** → `{던전: 점수}` (못 찍으면 `{}`).
 
@@ -2260,7 +2291,7 @@ def place_scores(keys, anchor, info=None):
                 if (t is None or cut.shape[0] < t.shape[0]
                         or cut.shape[1] < t.shape[1]):
                     continue
-                v = float(cv2.matchTemplate(cut, t, cv2.TM_CCOEFF_NORMED).max())
+                v = place_tm(cut, t)        # 🔤 앞 글자 확인까지 (악몽의 섬 ↔ 잊혀진 섬)
                 if v > best:
                     best, bn = v, n
             out[key] = best
