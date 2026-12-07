@@ -17804,10 +17804,14 @@ class App(tk.Tk):
         nap_clear()
         _bn = "🔨 장비강화"
         self._bg_begin(_bn)
+        # 🔨 **도는 동안에도 창을 띄워 둔다** (2026-12-08 사용자: *"장비 강화하는거 이것도 변신강화처럼 창을 없애지말고
+        #    띄워놔 그래야 멈추지"*) — 각성강화처럼. 예전에는 -topmost 창이 클릭을 먹지 않게 숨겼다.
+        #    대신 누를 자리를 창이 덮으면 **그때만 비켜 준다** (`_ench_dodge`). 🚫 다시 withdraw 하지 말 것.
+        self._ench_hwnd = 0
         _win = getattr(self, "_ench_win", None)
         try:
             if _win and _win.winfo_exists():
-                _win.withdraw()                  # -topmost 창이 클릭을 먹지 않게 숨긴다
+                self._ench_hwnd = int(_win.wm_frame(), 16)
         except Exception:
             pass
         try:
@@ -17875,6 +17879,7 @@ class App(tk.Tk):
                             armed = False
                             self.after(0, lambda a=done: self.status.set(f"🔨 장비강화 — 강화 {a}/{n_max}번째"))
                         x, y = last if last else (tc[0], tc[1])
+                        self._ench_dodge(x, y)
                         click_hold(x + random.randint(-6, 6), y + random.randint(-4, 4), ms=random.uniform(50, 95))
                         touches += 1
                         _nap()
@@ -17922,6 +17927,7 @@ class App(tk.Tk):
                         if tries >= n_max * 4:
                             why = f"[강화 시작] 을 {tries}번 눌렀는데 강화는 {done}번뿐이다 — 눌러도 안 먹는다"; break
                         last = (go[0], go[1])
+                        self._ench_dodge(go[0], go[1])
                         click_hold(go[0] + random.randint(-12, 12), go[1] + random.randint(-5, 5),
                                    ms=random.uniform(50, 95))
                         tries += 1
@@ -17954,7 +17960,8 @@ class App(tk.Tk):
                     try:
                         w = getattr(self, "_ench_win", None)
                         if w and w.winfo_exists():
-                            w.deiconify()
+                            if w.state() != "normal":   # 이제 도는 동안에도 떠 있다 — 떠 있으면 건드리지 않는다 (포커스 안 뺏게)
+                                w.deiconify()
                             if getattr(self, "_ench_info", None):
                                 self._ench_info.config(text=f"끝 — {why}")
                     except Exception:
@@ -17963,6 +17970,27 @@ class App(tk.Tk):
                 self.after(0, _back)
 
         threading.Thread(target=_go, daemon=True).start()
+
+    def _ench_dodge(self, x, y):
+        """🔨 띄워 둔 창이 누를 자리(x, y)를 덮으면 **화면 왼쪽 위/아래로 비켜** 준다 (일하는 스레드에서 · Win32 만).
+        안 덮으면 아무것도 안 한다 (창은 그대로 · 사용자가 ■ 를 누를 수 있게)."""
+        h = getattr(self, "_ench_hwnd", 0)
+        if not h:
+            return
+        try:
+            if not win32gui.IsWindow(h) or not win32gui.IsWindowVisible(h):
+                return
+            l, t, r, b = win32gui.GetWindowRect(h)
+            m = 30
+            if not (l - m <= x <= r + m and t - m <= y <= b + m):
+                return
+            hh = b - t
+            ny = 0 if y > hh + 2 * m else max(0, self._work_bottom() - hh)
+            # SWP_NOSIZE(0x01) | SWP_NOZORDER(0x04) | SWP_NOACTIVATE(0x10)
+            ctypes.windll.user32.SetWindowPos(h, 0, 0, int(ny), 0, 0, 0x15)
+            click_log(f"[장비강화] 🔨 창이 누를 자리({x},{y})를 덮어서 왼쪽 ({0},{ny}) 로 비켰다")
+        except Exception:
+            pass
 
     def _ench_keep_back(self):
         """🔙 🔨 창을 닫거나 다시 보일 때 **메인런처를 맨 뒤에 둔다** (UI 스레드에서).
@@ -18059,7 +18087,7 @@ class App(tk.Tk):
             except Exception:
                 pass
         win = tk.Toplevel(self); self._ench_win = win
-        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
+        self._win_at_once(win, place=False)   # 🪟 한 번에 · 🔨✨ 강화 창은 **예전처럼 왼쪽** (2026-12-08 사용자: *"강화하는거는 평소대로 왼쪽편에 둬야지 … 그래야 오른쪽에 버튼들이 클릭이 되거든"*) — 세로바 옆으로 옮기지 않는다
         win.title("🔨 장비강화!!"); win.geometry("470x285")
         self._ench_win_open = True
 
@@ -18296,7 +18324,7 @@ class App(tk.Tk):
             try: win.destroy()
             except Exception: pass
         win = tk.Toplevel(self); self._awaken_win = win
-        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
+        self._win_at_once(win, place=False)   # 🪟 한 번에 · 🔨✨ 강화 창은 **예전처럼 왼쪽** (2026-12-08 사용자: *"강화하는거는 평소대로 왼쪽편에 둬야지 … 그래야 오른쪽에 버튼들이 클릭이 되거든"*) — 세로바 옆으로 옮기지 않는다
         win.title("✨ 각성강화!!"); win.geometry("520x330")
         win.attributes("-topmost", True)
         if not hasattr(self, "_section_attrs"):
