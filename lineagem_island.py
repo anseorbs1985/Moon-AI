@@ -3785,6 +3785,32 @@ class IslandApp(tk.Tk):
         except Exception:
             pass
 
+    def _show_ready(self):
+        """🪟 다 만든 창을 **한 번에** 보인다 (2026-12-07) — 투명도·크기를 먼저 맞추고 보인다.
+        실행만 하러 켜진 것(`--run`·`--slot`·`--slots`)이면 숨긴 채로 둔다 (2026-08-24 규칙 그대로)."""
+        if ("--run" in sys.argv) or ("--slot" in sys.argv) or ("--slots" in sys.argv):
+            return
+        # 🫥 숨긴 채 만들어도 **보이는 순간 칸 446개를 그리는 데 2.5초**가 걸려 또 하나씩 보였다 (실측 2차).
+        #    → **투명(알파 0)으로 띄워 다 그린 뒤** 저장된 투명도로 한 번에 보인다.
+        try:
+            self.attributes("-alpha", 0.0)
+        except Exception:
+            pass
+        try:
+            self.update_idletasks()
+            self.deiconify()
+            for _k in range(2):
+                self.update()              # 그리기를 보이지 않는 채로 끝낸다
+        except Exception:
+            pass
+        try:
+            self._apply_alpha()            # 저장된 투명도로 한 번에 보인다
+        except Exception:
+            try:
+                self.attributes("-alpha", 1.0)
+            except Exception:
+                pass
+
     def _apply_alpha(self, a=None):
         if a is None:
             a = float(self._ui_load().get("island_alpha", 1.0))
@@ -3808,6 +3834,13 @@ class IslandApp(tk.Tk):
 
     def __init__(self, focus_idx=None):
         super().__init__()
+        # 🪟 **숨긴 채로 다 만들고 한 번에 보인다** (2026-12-07 사용자: *"잊혀진섬을 클릭하면 천천히 하나씩
+        #    또르르륵 뜨는데 한번에 탁탁 뜨게할순없어 ?"*). 실측(메인 · 잊혀진섬): **빈 흰 창이 2.1초에 먼저 뜨고**
+        #    그 위에 칸 446개를 하나씩 만들며 3초 동안 그려졌다(5.3초에 끝 · 5.7초에 크기 맞춤으로 한 번 더 흔들림).
+        #    보이는 창 위에 만들면 하나 만들 때마다 다시 그린다. → 여기서 숨기고, 크기까지 맞춘 뒤
+        #    `_show_ready` 가 **한 번에** 보인다. 실행만 하러 켜진 것(`--run`·`--slot`·`--slots`)은 예전처럼 끝까지 숨긴 채.
+        #    🚫 이 줄을 빼지 말 것 (빼면 또르르륵이 돌아온다).
+        self.withdraw()
         self._focus_idx = focus_idx  # None=전체, 0~3=해당 던전만
         dungeons_to_show = ([DUNGEONS[focus_idx]] if focus_idx is not None
                             else [d for d in DUNGEONS
@@ -4018,6 +4051,7 @@ class IslandApp(tk.Tk):
         self.after(1000, self._rep_btn_tick)   # ⏰ 슬롯별 반복 표시
         self.after(300, self._scroll_all_to_bottom)
         self.after(80, self._fit_width)
+        self.after(120, self._show_ready)      # 🪟 크기를 맞춘 뒤 한 번에 보인다 (2026-12-07)
         # 창을 옮기거나 크기를 바꾸면 그 자리를 기억한다 (다음에 그 자리에 뜸)
         self._winpos_last = None
         def _on_cfg(e=None):
