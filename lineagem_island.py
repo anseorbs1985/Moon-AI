@@ -3790,6 +3790,8 @@ class IslandApp(tk.Tk):
         실행만 하러 켜진 것(`--run`·`--slot`·`--slots`)이면 숨긴 채로 둔다 (2026-08-24 규칙 그대로)."""
         if ("--run" in sys.argv) or ("--slot" in sys.argv) or ("--slots" in sys.argv):
             return
+        if getattr(self, "_warm", False):
+            return self._warm_prepare()
         # 🫥 숨긴 채 만들어도 **보이는 순간 칸 446개를 그리는 데 2.5초**가 걸려 또 하나씩 보였다 (실측 2차).
         #    → **투명(알파 0)으로 띄워 다 그린 뒤** 저장된 투명도로 한 번에 보인다.
         try:
@@ -3810,6 +3812,146 @@ class IslandApp(tk.Tk):
                 self.attributes("-alpha", 1.0)
             except Exception:
                 pass
+
+    # ── ⚡ 미리 만들어 둔 창 (2026-12-07) ─────────────────────────────────────────
+    #    🚫 여기서는 `_rlog` 를 쓰지 않는다 — repeat_log.txt 는 런처 물약감시가 '섬 실행기가 돌았다' 로 본다.
+    @staticmethod
+    def _warm_dir():
+        d = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI")
+        try:
+            os.makedirs(d, exist_ok=True)
+        except Exception:
+            pass
+        return d
+
+    def _warm_paths(self):
+        d = self._warm_dir()
+        i = int(self._focus_idx)
+        return (os.path.join(d, f"island_warm_{i}.json"), os.path.join(d, f"island_show_{i}.json"))
+
+    def _warm_prepare(self):
+        """숨긴 채 **화면 밖에서 투명하게 한 번 그려 두고** 다시 숨는다 → 보일 때는 다시 그리기만 (0.4~0.9초)."""
+        try:
+            self.attributes("-alpha", 0.0)
+            try:
+                self.attributes("-toolwindow", True)    # 미리 그리는 동안 작업표시줄에 안 뜨게
+            except Exception:
+                pass
+            self.geometry("+-4000+100")                 # 화면 밖
+            self.deiconify()
+            for _k in range(2):
+                self.update()
+            self.withdraw()
+            try:
+                self.attributes("-toolwindow", False)
+            except Exception:
+                pass
+            self._fit_width()                           # 크기·자리를 원래대로 (저장된 자리 포함)
+            self.update_idletasks()
+        except Exception:
+            try:
+                self.withdraw()
+            except Exception:
+                pass
+        try:
+            self._warm_code = os.path.getmtime(os.path.abspath(__file__))
+        except Exception:
+            self._warm_code = 0.0
+        reg, _sp = self._warm_paths()
+        try:
+            _cm = os.path.getmtime(CONFIG_FILE)
+        except Exception:
+            _cm = 0.0
+        try:
+            with open(reg, "w", encoding="utf-8") as f:
+                json.dump({"pid": os.getpid(), "idx": int(self._focus_idx), "t": time.time(),
+                           "code_mtime": self._warm_code,
+                           "cfg_mtime": getattr(self, "_warm_cfg_loaded", _cm), "cfg_after": _cm}, f)
+        except Exception:
+            pass
+        self.after(150, self._warm_tick)
+
+    def _warm_tick(self):
+        """150ms 마다 — 보이라는 신호가 왔나 · 다른 창이 맡았나 · 코드가 바뀌었나 (파일 시각만 · 캡처 없음)."""
+        if not getattr(self, "_warm", False):
+            return
+        reg, sp = self._warm_paths()
+        try:
+            with open(reg, encoding="utf-8") as f:
+                d = json.load(f) or {}
+            if int(d.get("pid") or 0) != os.getpid():
+                return self._warm_quit(mine=False)          # 다른 미리 만든 창이 맡았다
+        except Exception:
+            return self._warm_quit(mine=False)              # 등록이 지워졌다 (런처가 치웠다)
+        try:
+            if abs(os.path.getmtime(os.path.abspath(__file__)) - float(self._warm_code)) > 0.5:
+                return self._warm_quit()                   # 🔄 코드가 바뀌었다 — 새 코드로 다시 만들게
+        except Exception:
+            pass
+        if os.path.exists(sp):
+            try:
+                with open(sp, encoding="utf-8") as f:
+                    sd = json.load(f) or {}
+            except Exception:
+                sd = {}
+            try:
+                os.remove(sp)
+            except Exception:
+                pass
+            if int(sd.get("pid") or 0) == os.getpid():
+                return self._warm_show(sd)
+        self.after(150, self._warm_tick)
+
+    def _warm_quit(self, mine=True):
+        if mine:
+            try:
+                reg, _sp = self._warm_paths()
+                with open(reg, encoding="utf-8") as f:
+                    if int((json.load(f) or {}).get("pid") or 0) == os.getpid():
+                        f.close()
+                        os.remove(reg)
+            except Exception:
+                pass
+        try:
+            self.destroy()
+        except Exception:
+            os._exit(0)
+
+    def _warm_show(self, sd):
+        """⚡ 신호를 받았다 — **바로** 보인다. 이 뒤로는 보통 창과 똑같다 (닫으면 끝)."""
+        self._warm = False
+        try:
+            reg, _sp = self._warm_paths()
+            os.remove(reg)
+        except Exception:
+            pass
+        self._last_active = time.time()
+        for _fn in ("_potion_apply", "_scroll_apply", "_refresh_rep_btns"):
+            try:
+                getattr(self, _fn)()                        # 숨어 있는 동안 쉬던 표시를 한 번 맞춘다
+            except Exception:
+                pass
+        try:
+            self.attributes("-alpha", 0.0)              # 다시 그리는 동안(0.4~0.9초)도 하나씩 안 보이게
+            self.deiconify()
+            self.update()
+        except Exception:
+            pass
+        try:
+            self._apply_alpha()
+        except Exception:
+            try:
+                self.attributes("-alpha", 1.0)
+            except Exception:
+                pass
+        try:
+            self.deiconify()
+            self.lift()
+            self.attributes("-topmost", True)               # 앞으로 — 0.4초 뒤 바로 푼다 (클라를 덮지 않게)
+            self.after(400, lambda: self.attributes("-topmost", False))
+            self.focus_force()
+        except Exception:
+            pass
 
     def _apply_alpha(self, a=None):
         if a is None:
@@ -3842,6 +3984,14 @@ class IslandApp(tk.Tk):
         #    🚫 이 줄을 빼지 말 것 (빼면 또르르륵이 돌아온다).
         self.withdraw()
         self._focus_idx = focus_idx  # None=전체, 0~3=해당 던전만
+        # ⚡ **미리 만들어 숨겨 둔 창** (2026-12-07 사용자: *"그냥 좀더 빨리 열순없어 ?"* · *"너무 느려"* →
+        #    '미리 만들어 두기' 를 골랐다). 런처가 `--warm` 으로 켜 두면 창을 다 만들고·한 번 그려 둔 채 숨어서
+        #    기다리다가, 버튼을 누르면 신호 파일(`island_show_<번호>.json`)을 보고 **바로** 보인다 (약 5초 → 1초 안).
+        self._warm = ("--warm" in sys.argv) and focus_idx is not None
+        try:
+            self._warm_cfg_loaded = os.path.getmtime(CONFIG_FILE)   # 읽기 **전** 시각 — 런처가 이것과 지금을 견준다
+        except Exception:
+            self._warm_cfg_loaded = 0.0
         dungeons_to_show = ([DUNGEONS[focus_idx]] if focus_idx is not None
                             else [d for d in DUNGEONS
                                   if d["key"] not in HIDE_DUNGEONS])
@@ -4111,9 +4261,11 @@ class IslandApp(tk.Tk):
     def _winpos_save(self, _e=None):
         """창을 옮기거나 크기를 바꾸면 그 자리를 기억해둔다 (컴퓨터별 저장)."""
         try:
-            if self.state() != "normal":
+            if self.state() != "normal" or getattr(self, "_warm", False):
                 return
             g = self.geometry()          # 'WxH+X+Y'
+            if "+-" in g:                # ⚡ 미리 그려 둘 때의 화면 밖 자리는 적지 않는다
+                return
             if getattr(self, "_winpos_last", None) == g:
                 return
             self._winpos_last = g
@@ -6685,6 +6837,9 @@ class IslandApp(tk.Tk):
 
     def _potion_tick(self):
         """이름·프리셋을 바꾸면 바로 다시 맞춰보도록 1.2초마다 갱신한다."""
+        if getattr(self, "_warm", False):                   # ⚡ 미리 만든 창 — 숨어 있는 동안 쉰다
+            self.after(1200, self._potion_tick)
+            return
         try:
             self._potion_apply()
         except Exception:
@@ -8472,7 +8627,8 @@ class IslandApp(tk.Tk):
                     pass
 
     def _rep_btn_tick(self):
-        self._refresh_rep_btns()
+        if not getattr(self, "_warm", False):               # ⚡ 숨어 있는 동안 쉰다
+            self._refresh_rep_btns()
         self.after(20000, self._rep_btn_tick)
 
     def _run_no(self, key, idx):

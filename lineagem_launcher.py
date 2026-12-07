@@ -4278,6 +4278,17 @@ FIX_WAIT_MAX     = 25 * 60      # 복구가 끝나기를 기다리는 실행 버
 BG_STALE_SEC     = 1800         # ■ 를 켠 백그라운드 일이 이보다 오래 안 끝나면 굳은 것으로 보고 문에서 뺀다
 FIX_OWN_TASKS    = ("복구", "복구탭", "절전해제", "절전 돌려놓기")   # 복구 사슬이 스스로 쓰는 이름 — 문에 안 막힌다
 _IR_TL = threading.local()      # 아이템등록 — 이 스레드가 ■ 를 켰나 (거래소 확인 뒤에만 켠다)
+# ⚡ **섬/던전 창 미리 만들어 두기** (2026-12-07 사용자: *"그냥 좀더 빨리 열순없어 ?"* · *"너무 느려"* → '미리 만들어 두기 (추천)')
+#    실측(메인 · 잊혀진섬): 버튼 → 완성된 창까지 **약 5초** (파이썬 시작 1초 + 칸 446개 만들기 1.5초 + 그리기 1.2~2.4초).
+#    런처가 아래 던전 버튼 넷의 창을 `--warm` 으로 **숨긴 채 미리** 만들어 두고, 버튼을 누르면 신호 파일로 **바로** 보인다
+#    (신호 → 완성된 화면 약 1.1초). 좌표 파일·섬 실행기 코드가 그 사이 바뀌었으면 버리고 예전처럼 새로 연다.
+#    🚫 작업·복구·섬/던전이 도는 중에는 만들지 않는다 (만드는 데 몇 초 CPU) · 한 번에 하나씩 · 닫으면 1분 안에 다시 만든다.
+#    숨은 창은 ■ 멈춤·좌표 복구 때 다른 섬 실행기와 같이 꺼진다 (그 뒤 다시 만든다).
+ISLAND_WARM_ON        = True
+ISLAND_WARM_IDX       = (0, 1, 2, 3)   # 오만의탑 · 악몽의섬 · 잊혀진섬 · 에카 (런처 아래 던전 버튼 `_open_past_slot`)
+ISLAND_WARM_TICK_MS   = 60000          # 1분마다 빠진 것을 하나 채운다
+ISLAND_WARM_FIRST_MS  = 45000          # 런처가 켜지고 이만큼 뒤에 시작
+ISLAND_WARM_SPAWN_GAP = 120            # 같은 번호를 다시 만들기까지(초) — 만드는 중 · 실패 반복 방지
 # 🪟 **확대·축소된 창에는 자동 클릭을 하지 않는다** (2026-11-08 사용자:
 #    *"가끔 확대할 때 너 맘대로 클릭할 때가 있더라"*).
 #    좌표는 **평소 창 크기 기준**이라, 확대한 창에 그대로 누르면 엉뚱한 자리다
@@ -15581,11 +15592,148 @@ class App(tk.Tk):
         self._open_section_win("_past_win2", "🏝 과거의말하는섬", self._build_past, w=470, h=620, pinnable=True)
 
     def _open_past_slot(self, idx):
-        """해당 던전 컬럼만 단독으로 섬/던전 실행기 열기."""
+        """해당 던전 컬럼만 단독으로 섬/던전 실행기 열기.
+        ⚡ 미리 만들어 둔 창이 있으면 그것을 **바로** 보인다 (2026-12-07 · 약 5초 → 1초 · `ISLAND_WARM_ON`)."""
         self._send_to_back()
         self._minimize_claude()
+        try:
+            if self._island_warm_show(idx):
+                return
+        except Exception as e:
+            click_log(f"[섬창] ⚠ 미리 만든 창 보이기 오류 {e!r} → 새로 연다")
         proc = subprocess.Popen([r"pythonw", os.path.join(BASE, "lineagem_island.py"), str(idx)])
         threading.Thread(target=self._watch_island, args=(proc,), daemon=True).start()
+
+    # ── ⚡ 섬/던전 창 미리 만들어 두기 (2026-12-07) ─────────────────────────────
+    def _isl_warm_paths(self, idx):
+        d = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI")
+        return (os.path.join(d, f"island_warm_{int(idx)}.json"),
+                os.path.join(d, f"island_show_{int(idx)}.json"))
+
+    @staticmethod
+    def _pid_alive(pid):
+        try:
+            k = ctypes.windll.kernel32
+            h = k.OpenProcess(0x1000, False, int(pid))
+            if not h:
+                return False
+            code = ctypes.c_ulong(0)
+            ok = k.GetExitCodeProcess(h, ctypes.byref(code))
+            k.CloseHandle(h)
+            return bool(ok) and code.value == 259          # STILL_ACTIVE
+        except Exception:
+            return False
+
+    def _isl_warm_reg(self, idx):
+        reg, _sp = self._isl_warm_paths(idx)
+        try:
+            with open(reg, encoding="utf-8") as f:
+                return json.load(f) or {}
+        except Exception:
+            return {}
+
+    def _isl_warm_drop(self, idx, pid, why, kill=False):
+        """미리 만든 창을 버린다 — 등록을 지우면 그 창이 0.15초 안에 스스로 꺼진다 (굳었으면 `kill`)."""
+        reg, sp = self._isl_warm_paths(idx)
+        for f in (reg, sp):
+            try:
+                os.remove(f)
+            except Exception:
+                pass
+        if kill and pid:
+            try:
+                k = ctypes.windll.kernel32
+                h = k.OpenProcess(0x0001, False, int(pid))
+                if h:
+                    k.TerminateProcess(h, 1)
+                    k.CloseHandle(h)
+            except Exception:
+                pass
+        click_log(f"[섬창] 🗑 #{idx} 미리 만든 창을 버렸다 — {why}")
+
+    def _island_warm_show(self, idx):
+        """⚡ 미리 만든 창이 쓸 만하면 신호를 보내 바로 보이고 True. 아니면 False (→ 예전처럼 새로 연다)."""
+        if not ISLAND_WARM_ON or int(idx) not in ISLAND_WARM_IDX:
+            return False
+        reg = self._isl_warm_reg(idx)
+        pid = int(reg.get("pid") or 0)
+        if not pid or not self._pid_alive(pid):
+            return False
+        why = None
+        try:
+            if abs(float(reg.get("code_mtime") or 0)
+                   - os.path.getmtime(os.path.join(BASE, "lineagem_island.py"))) > 0.5:
+                why = "섬 실행기 코드가 바뀌었다"
+            elif abs(float(reg.get("cfg_mtime") or 0)
+                     - os.path.getmtime(os.path.join(BASE, "island_coords.json"))) > 0.5:
+                why = "좌표 파일이 그 사이 바뀌었다 (옛 좌표를 보이지 않게)"
+        except Exception as e:
+            why = f"확인 실패 {e!r}"
+        if why:
+            self._isl_warm_drop(idx, pid, why + " → 새로 연다")
+            return False
+        try:
+            ctypes.windll.user32.AllowSetForegroundWindow(int(pid))   # 그 창이 맨 앞으로 올 수 있게
+        except Exception:
+            pass
+        _reg, sp = self._isl_warm_paths(idx)
+        with open(sp, "w", encoding="utf-8") as f:
+            json.dump({"t": time.time(), "pid": pid}, f)
+        click_log(f"[섬창] ⚡ #{idx} {DUNGEONS_LABEL.get(int(idx), '')} — 미리 만들어 둔 창을 바로 보인다 (pid {pid})")
+        threading.Thread(target=self._isl_warm_follow, args=(int(idx), pid, sp), daemon=True).start()
+        return True
+
+    def _isl_warm_follow(self, idx, pid, sp):
+        """신호를 가져갔나 본다 → 안 가져갔으면(굳음) 버리고 새로 연다 · 가져갔으면 닫힐 때까지 기다려
+        `_watch_island` 와 같은 뒤처리(런처 되살리기)를 한다."""
+        t0 = time.time()
+        while time.time() - t0 < 3.0 and os.path.exists(sp):
+            time.sleep(0.1)
+        if os.path.exists(sp):
+            self._isl_warm_drop(idx, pid, "3초 안에 신호를 안 가져갔다 (굳음) → 새로 연다", kill=True)
+            self.after(0, lambda: self._open_past_slot(idx))
+            return
+        while self._pid_alive(pid):
+            time.sleep(1.0)
+        try:
+            if getattr(self, "_task_queue", None):
+                return
+            if not (self._pass_win and self._pass_win.winfo_exists()):
+                self.after(0, self._restore_back)
+        except Exception:
+            pass
+
+    def _island_warm_tick(self):
+        try:
+            if ISLAND_WARM_ON:
+                self._island_warm_fill()
+        except Exception as e:
+            if time.time() - getattr(self, "_isl_warm_err_log", 0) > 600:
+                self._isl_warm_err_log = time.time()
+                click_log(f"[섬창] ⚠ 미리 만들기 오류 {e!r}")
+        finally:
+            self.after(ISLAND_WARM_TICK_MS, self._island_warm_tick)
+
+    def _island_warm_fill(self):
+        """빠진 번호를 **하나만** 미리 만든다 — 작업·복구·섬/던전이 돌면 안 만든다 (부하 · 파일·프로세스 확인만)."""
+        if self._press_busy() or self._island_running():
+            return
+        at = getattr(self, "_isl_warm_spawn_at", None)
+        if not isinstance(at, dict):
+            at = self._isl_warm_spawn_at = {}
+        for idx in ISLAND_WARM_IDX:
+            reg = self._isl_warm_reg(idx)
+            pid = int(reg.get("pid") or 0)
+            if pid and self._pid_alive(pid):
+                continue
+            if time.time() - at.get(idx, 0) < ISLAND_WARM_SPAWN_GAP:
+                continue
+            at[idx] = time.time()
+            subprocess.Popen(["pythonw", os.path.join(BASE, "lineagem_island.py"), str(idx), "--warm"],
+                             cwd=BASE, creationflags=0x08000000)
+            click_log(f"[섬창] 🫥 #{idx} {DUNGEONS_LABEL.get(int(idx), '')} 창을 미리 만들어 숨겨 둔다 "
+                      f"(버튼을 누르면 바로 뜬다)")
+            return
 
     # ── 섬/던전 슬롯 반복(2시간 N회) — 메인런처가 관리 (2026-08-09) ─────
     #    예전엔 섬/던전 실행기 창 안에서만 타이머가 돌아, 창을 닫으면 반복이
@@ -20266,6 +20414,7 @@ class App(tk.Tk):
         # 😴 사람이 5분간 컴퓨터를 안 만지면, 목록에 남은 복구를 스스로 돌린다
         # (2026-09-29 사용자 요청 — 다야는 '무료' 확인이 그대로 막는다)
         self.after(FIX_IDLE_TICK_MS, self._fix_idle_tick)
+        self.after(ISLAND_WARM_FIRST_MS, self._island_warm_tick)    # ⚡ 섬/던전 창 미리 만들기 (2026-12-07)
 
     def _night_sel_toggle(self, idx):
         """+ 로 고른 슬롯만 [선택실행]으로 한 번에 돌린다."""
