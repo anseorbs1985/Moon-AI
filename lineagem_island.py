@@ -3805,6 +3805,7 @@ class IslandApp(tk.Tk):
                 self.update()              # 그리기를 보이지 않는 채로 끝낸다
         except Exception:
             pass
+        self._beside_apply()               # 🧭 메인런처 바로 옆 (2026-12-08)
         try:
             self._apply_alpha()            # 저장된 투명도로 한 번에 보인다
         except Exception:
@@ -3937,6 +3938,7 @@ class IslandApp(tk.Tk):
             self.update()
         except Exception:
             pass
+        self._beside_apply()                            # 🧭 메인런처 바로 옆 (2026-12-08)
         try:
             self._apply_alpha()
         except Exception:
@@ -3952,6 +3954,38 @@ class IslandApp(tk.Tk):
             self.focus_force()
         except Exception:
             pass
+
+    def _beside_apply(self):
+        """🧭 **메인런처 세로바 바로 왼쪽**에 둔다 (2026-12-08 사용자: *"잊혀진섬이고 뭐고 런처는 메인런처
+        바로 옆에 뜨게해줘 섬/던전 미니!! 이것처럼 … 가운대뜨면 내가 불편해"*).
+        런처가 버튼을 누를 때 `island_anchor.json`(세로바 왼쪽 x · 누른 높이 · 작업영역 아래)을 적어 준다.
+        30초 넘은 것은 안 쓴다 (런처 없이 켠 창·실행용 창은 예전처럼 저장된 자리).
+        크기는 그대로 · 자리만 옮긴다. 옮긴 자리는 `_winpos_save` 가 다시 적는다."""
+        try:
+            p = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "island_anchor.json")
+            with open(p, encoding="utf-8") as f:
+                a = json.load(f) or {}
+            if time.time() - float(a.get("t") or 0) > 30:
+                return False
+            import win32gui
+            left = int(a["left"])
+            y = int(a.get("y", 60))
+            bottom = int(a.get("bottom") or (self.winfo_screenheight() - 40))
+            self.update_idletasks()
+            hw = int(self.wm_frame(), 16)
+            fr = win32gui.GetWindowRect(hw)
+            ww, hh = fr[2] - fr[0], fr[3] - fr[1]
+            x = max(0, left - ww - 12)
+            y = max(0, min(y, bottom - hh - 8))
+            self.geometry(f"+{x}+{y}")
+            self.update_idletasks()
+            f2 = win32gui.GetWindowRect(hw)
+            dx, dy = f2[0] - x, f2[1] - y           # Win11 보이지 않는 테두리만큼 어긋난 것을 되돌린다
+            if dx or dy:
+                self.geometry(f"+{x - dx}+{y - dy}")
+            return True
+        except Exception:
+            return False
 
     def _apply_alpha(self, a=None):
         if a is None:

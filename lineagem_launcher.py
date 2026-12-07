@@ -12600,6 +12600,7 @@ class App(tk.Tk):
     def _quick_pick(self):
         """⚙ 어떤 버튼을 넣을지 고르는 창 (고른 **순서대로** 들어간다)."""
         w = tk.Toplevel(self); w.title("⚙ 간단바 — 버튼 고르기"); w.geometry("360x620")
+        self._win_at_once(w)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         w.attributes("-topmost", True)
         tk.Label(w, text="넣을 버튼을 고르세요 (위에서부터 그 차례로 들어갑니다)",
                  font=("맑은 고딕", 9, "bold")).pack(anchor="w", padx=8, pady=(8, 2))
@@ -12758,6 +12759,7 @@ class App(tk.Tk):
             w.deiconify(); w.lift(); self._rec_win_refresh(); return
         rec_make_dirs()
         w = tk.Toplevel(self); self._recwin = w
+        self._win_at_once(w, place=False)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         w.title("🎹 마우스/키 녹화하기")
         w.geometry("640x450")
         w.attributes("-topmost", True)
@@ -13399,8 +13401,31 @@ class App(tk.Tk):
             self.after(0, _done)
         threading.Thread(target=_watch, daemon=True).start()
 
+    def _isl_anchor_write(self):
+        """🧭 섬/던전 창이 **메인런처 세로바 바로 왼쪽**에 뜨도록 자리를 적어 준다 (2026-12-08 사용자:
+        *"잊혀진섬이고 뭐고 런처는 메인런처 바로 옆에 뜨게해줘"*). 섬 실행기는 따로 도는 프로그램이라
+        `%LOCALAPPDATA%\\MoonAI\\island_anchor.json` 으로 넘긴다 (30초 안의 것만 쓴다 · 실행 중 창은 안 건드린다)."""
+        try:
+            left = None
+            _h = getattr(self, "_dc_host", None)
+            if _h is not None and _h.winfo_exists():
+                left = _h.winfo_rootx()
+            if not left:
+                left = win32gui.GetWindowRect(int(self.wm_frame(), 16))[0]
+            try:
+                y = win32gui.GetCursorPos()[1] - 40
+            except Exception:
+                y = 60
+            d = {"t": time.time(), "left": int(left), "y": int(y), "bottom": int(self._work_bottom())}
+            p = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "island_anchor.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(d, f)
+        except Exception as e:
+            click_log(f"[섬창] ⚠ 옆자리 알려주기 실패 {e!r}")
+
     def _open_island(self):
         import subprocess
+        self._isl_anchor_write()
         self._send_to_back()
         self._minimize_claude()
         proc = subprocess.Popen([r"pythonw", os.path.join(BASE, "lineagem_island.py")])
@@ -15281,6 +15306,67 @@ class App(tk.Tk):
             pass
         return self.winfo_screenheight() - 48
 
+    # ── 🪟 모든 창을 한 번에 · 세로바 옆에 (2026-12-08) ───────────────────────────
+    # 사용자: *"모든 런처들을 다 그렇게 띄워줘야지 과거섬이나 흑기사 등등 … 모든 런처는 내가 좌표를 들어가든
+    #  뭘하든 한번에 뜨게해줘"* · *"런처는 메인런처 바로 옆에 뜨게해줘 섬/던전 미니!! 이것처럼 … 가운대뜨면 내가 불편해"*
+    # 창(Toplevel)은 칸 하나하나가 따로 그려져서, 보이는 채로 만들면 위에서부터 또르르륵 그려진다.
+    # → 만들자마자 **투명(알파 0)** 으로 두고, 다 만들고 · 크기·자리를 잡고 · **보이지 않는 채로 다 그린 뒤**
+    #   한 번에 보인다 (섬 실행기 `_show_ready` 와 같은 방법 · 2026-12-07 실측 1.1초에 완성된 화면).
+    # 자리: 세로바 바로 왼쪽. **다른 창 안의 버튼으로 연 창**(예: 흑기사 창 → 슬롯 좌표 등록)은
+    #   그 창을 가리지 않게 **그 창 바로 왼쪽**에 붙인다.
+    def _win_at_once(self, win, place=True, btn=None, delay=120):
+        """🪟 방금 만든 창을 투명하게 두었다가 다 그린 뒤 한 번에 보인다 (+ 세로바 옆 자리).
+        창을 만든 **바로 다음 줄**에서 부른다 (만드는 코드가 끝나고 `delay` ms 뒤에 보인다).
+        `place=False` — 그 함수가 이미 스스로 자리를 잡는 창."""
+        try:
+            win.attributes("-alpha", 0.0)
+        except Exception:
+            return
+        self._win_note_parent(win)
+        def _go(w=win):
+            try:
+                if not w.winfo_exists():
+                    return
+                if place:
+                    self._place_beside(w, btn)
+            except Exception:
+                pass
+            self._win_reveal(w)
+        try:
+            win.after(delay, _go)
+        except Exception:
+            self._win_reveal(win)
+
+    def _win_note_parent(self, win):
+        """이 창을 연 버튼이 **다른 창(Toplevel)** 안에 있었으면 그 창을 적어 둔다 → 그 왼쪽에 붙인다.
+        (새 창이 아직 화면에 안 붙은 때에 마우스 밑을 본다)"""
+        try:
+            cx, cy = win32gui.GetCursorPos()
+            w0 = self.winfo_containing(cx, cy)
+            t0 = w0.winfo_toplevel() if w0 is not None else None
+            if t0 is not None and t0 is not win and t0 is not self and t0.winfo_viewable():
+                win._open_parent = t0
+        except Exception:
+            pass
+
+    def _win_reveal(self, win):
+        """투명한 채로 다 그린 뒤 보인다 — 그 사이 스스로 투명도를 바꾼 창이면 그대로 둔다."""
+        try:
+            if not win.winfo_exists():
+                return
+            win.update_idletasks()
+            win.update()                       # 보이지 않는 채로 그리기를 끝낸다
+        except Exception:
+            pass
+        try:
+            if win.winfo_exists() and float(win.attributes("-alpha")) < 0.01:
+                win.attributes("-alpha", 1.0)
+        except Exception:
+            try:
+                win.attributes("-alpha", 1.0)
+            except Exception:
+                pass
+
     def _place_beside(self, win, btn=None):
         """🧭 그 창을 **세로바 바로 왼쪽**에 붙인다 — 멀리 뜨지 않게.
 
@@ -15304,9 +15390,18 @@ class App(tk.Tk):
                 ww, hh = win.winfo_reqwidth(), win.winfo_reqheight()
             # 가로 — 세로바 왼쪽
             left = None
+            # 🪟 다른 창 안의 버튼으로 연 창 → **그 창** 바로 왼쪽 (그 창을 가리지 않게 · 2026-12-08)
+            try:
+                _par = getattr(win, "_open_parent", None)
+                if _par is not None and _par.winfo_exists() and _par.winfo_viewable():
+                    left = _par.winfo_rootx()
+                    if left - ww - 12 < 0:            # 왼쪽에 자리가 없으면 세로바 옆으로
+                        left = None
+            except Exception:
+                left = None
             try:
                 _h = getattr(self, "_dc_host", None)
-                if _h is not None and _h.winfo_exists():
+                if not left and _h is not None and _h.winfo_exists():
                     left = _h.winfo_rootx()
             except Exception:
                 left = None
@@ -15450,11 +15545,18 @@ class App(tk.Tk):
             except Exception: pass
             setattr(self, attr, None)
         win = tk.Toplevel(self)
+        # 🪟 투명하게 만들고 다 그린 뒤 한 번에 보인다 (2026-12-08 · `_win_at_once` 참고)
+        try:
+            win.attributes("-alpha", 0.0)
+        except Exception:
+            pass
+        self._win_note_parent(win)
         win.title(title)
         win.attributes("-topmost", True)
-        # 저장된 위치가 있으면 복원, 없으면 기본 크기
+        # 🧭 **늘 세로바 바로 옆** (2026-12-08 사용자: *"모든 런처를 … 바로 옆에 … 가운대뜨면 내가 불편해"*)
+        #    → 예전처럼 옮겨 저장해 둔 자리(`_win_pos_*`)로는 **열지 않는다** (끌어서 옮기는 것은 그대로 된다).
         pos_key = f"_win_pos_{attr}"
-        saved = self.cfg.get(pos_key)
+        saved = None
         if saved:
             win.geometry(f"{w}x{h}+{saved[0]}+{saved[1]}")
         else:
@@ -15487,9 +15589,14 @@ class App(tk.Tk):
                 #      그것을 존중한다 — 건드리지 않는다.
                 if not saved:
                     self._place_beside(win)
+                self._win_reveal(win)          # 🪟 자리까지 잡은 뒤 한 번에 보인다
             win.after(80, _fit)
-        elif not saved:
-            win.after(80, lambda: self._place_beside(win))
+        else:
+            def _place_show():
+                if not saved:
+                    self._place_beside(win)
+                self._win_reveal(win)
+            win.after(80, _place_show)
         try:                    # 새 창도 지금 화면 밝기에 맞춘다
             if self._dark_on():
                 apply_dark(win, True)
@@ -15594,6 +15701,7 @@ class App(tk.Tk):
     def _open_past_slot(self, idx):
         """해당 던전 컬럼만 단독으로 섬/던전 실행기 열기.
         ⚡ 미리 만들어 둔 창이 있으면 그것을 **바로** 보인다 (2026-12-07 · 약 5초 → 1초 · `ISLAND_WARM_ON`)."""
+        self._isl_anchor_write()
         self._send_to_back()
         self._minimize_claude()
         try:
@@ -16188,6 +16296,7 @@ class App(tk.Tk):
             try: win.destroy()
             except Exception: pass
         win = tk.Toplevel(self); self._recdist_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title("🎬 녹화 배포 — 16클라 똑같이")
         win.geometry("760x620"); win.attributes("-topmost", True)
         if not hasattr(self, "_section_attrs"):
@@ -17950,6 +18059,7 @@ class App(tk.Tk):
             except Exception:
                 pass
         win = tk.Toplevel(self); self._ench_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title("🔨 장비강화!!"); win.geometry("470x285")
         self._ench_win_open = True
 
@@ -18186,6 +18296,7 @@ class App(tk.Tk):
             try: win.destroy()
             except Exception: pass
         win = tk.Toplevel(self); self._awaken_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title("✨ 각성강화!!"); win.geometry("520x330")
         win.attributes("-topmost", True)
         if not hasattr(self, "_section_attrs"):
@@ -18422,6 +18533,7 @@ class App(tk.Tk):
             try: win.destroy()
             except Exception: pass
         win = tk.Toplevel(self); self._keycfg_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title("⌨ 단축키 배포 — 조작키 설정(.cfg)")
         win.geometry("700x600"); win.attributes("-topmost", True)
         if not hasattr(self, "_section_attrs"):
@@ -19982,6 +20094,7 @@ class App(tk.Tk):
             except Exception: pass
             return
         w = tk.Toplevel(self); self._wmwin = w
+        self._win_at_once(w, place=False)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         w.title("🪟 배열창 재배치")
         w.attributes("-topmost", True)
         body = tk.Frame(w); body.pack(padx=8, pady=8)
@@ -20017,6 +20130,7 @@ class App(tk.Tk):
             except Exception: pass
             return
         w = tk.Toplevel(self); self._herowin = w
+        self._win_at_once(w, place=False)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         w.title("🟣 영웅템 체크")
         w.attributes("-topmost", True)
         body = tk.Frame(w); body.pack(padx=8, pady=8)
@@ -25217,6 +25331,7 @@ class App(tk.Tk):
         (실행 결과는 창을 띄우지 않는다 — 2026-08-27 규칙. 이건 누른 사람이 기다리는 것)"""
         try:
             w = tk.Toplevel(self); w.title(title); w.attributes("-topmost", True)
+            self._win_at_once(w)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
             t = tk.Text(w, font=("맑은 고딕", 9), width=54, height=20)
             t.pack(fill="both", expand=True, padx=8, pady=8)
             t.insert("end", str(body)); t.config(state="disabled")
@@ -25238,6 +25353,7 @@ class App(tk.Tk):
             try: old.destroy()
             except Exception: pass
         win = tk.Toplevel(self); self._floor_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title("🏢 층 그림 등록"); win.attributes("-topmost", True)
         tk.Label(win, text="오른쪽 위 '용의 계곡 던전 N층' 의 **N층 글씨만** 드래그하세요",
                  font=("맑은 고딕", 9, "bold"), fg="#117864").pack(padx=10, pady=(10, 2))
@@ -25416,6 +25532,7 @@ class App(tk.Tk):
                 pass
         win = tk.Toplevel(self)
         self._floorview_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title("🏢 층 확인 — 사진 보고 넣기")
         win.attributes("-topmost", True)
         win.geometry("1240x980")        # 처음부터 사진이 크게 — 창을 키우면 더 커진다
@@ -26624,6 +26741,7 @@ class App(tk.Tk):
             self.status.set("🩺 좌표가 등록된 슬롯이 없습니다"); return
 
         w = tk.Toplevel(self); w.title(f"🩺 {title} 이미지 진단")
+        self._win_at_once(w)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         w.attributes("-topmost", True)
         tk.Label(w, text=f"{title} — 지금 화면에서 그림이 잡히는지",
                  font=("맑은 고딕", 13, "bold")).pack(padx=14, pady=(12, 2))
@@ -27738,6 +27856,7 @@ class App(tk.Tk):
         box = search_box(fkey, j, coord)
         ix, iy, sc = find_image(fkey, j, coord)
         w = tk.Toplevel(self); w.title("🔍 이미지 찾기 결과")
+        self._win_at_once(w)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         w.attributes("-topmost", True)
         ok = ix is not None
         tk.Label(w, text=("찾음 ✔" if ok else "못 찾음 ✘"),
@@ -36648,6 +36767,7 @@ class App(tk.Tk):
         self._send_to_back()
         win = tk.Toplevel(self)
         win.title("🎫 패스권 새로운 등록")
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.geometry("480x720")
         win.resizable(True, True)
         def _on_pass_close():
@@ -44669,6 +44789,7 @@ class App(tk.Tk):
             try: old.destroy()
             except Exception: pass
         win = tk.Toplevel(self); self._doll_pw_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title("⚙ 인형탐험 프리셋 편집")
         win.attributes("-topmost", True)
         self._doll_pw = {"pi": 0, "items": {}, "cells": [], "name": tk.StringVar(),
@@ -44851,6 +44972,7 @@ class App(tk.Tk):
             try: self._doll_pop_win.destroy()
             except Exception: pass
         win = tk.Toplevel(self); self._doll_pop_win = win; self._doll_pop_slot = idx
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title(f"🧸 인형탐험 #{idx+1:02d} 좌표 등록")
         win.attributes("-topmost", True)
 
@@ -45302,6 +45424,7 @@ class App(tk.Tk):
             try: old.destroy()
             except Exception: pass
         win = tk.Toplevel(self); st["pop"] = win; st["pop_slot"] = idx
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆 (2026-12-08)
         win.title(f"{sp['title']} #{idx+1:02d} 좌표 등록")
         win.attributes("-topmost", True)
         slot = self.cfg[sp["key"]][idx]
