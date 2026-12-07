@@ -4264,6 +4264,20 @@ FIX_IDLE_TICK_MS = 20000    # 20초마다 '마지막 입력 이후 몇 초' 만 
 #    🚫 **💎 다야 슬롯은 여전히 건너뛴다** — 그 슬롯만 남으면 아무것도 하지 않는다
 #       (2026-09-30: "계속해서 절전모드를 해제해서 복구를 시도하냐. 답답하다.")
 FIX_IDLE_AGAIN   = 180      # 한 바퀴 끝난 뒤 다시 돌기까지(초)
+# 🚦 **한 줄 서기** (2026-12-07 사용자: *"두개가 겹치면 안되지 한번에 하나씩 해야지 · 내가 복구가 뜨면은 자동으로
+#    복구를 해달라고 하니까 이거때문에 그런거같은데 … 뭔가 좀 겹치고 꼬이는거같은 느낌"* → 제안 ①~④ *"응 그렇게 해줘"*)
+#    ① 클라를 누르는 일은 **문 하나**(`_press_busy`)를 지난다 — 복구는 그 문이 빌 때만 들어가고, 복구 사슬이
+#       도는 동안 누른 실행 버튼은 **복구가 끝나면 바로** 시작한다(`_fix_wait_then` · ■ 로 취소).
+#    ② 보기만 하는 감시(아이템등록 확인·클릭확인·각성/카드/강화 확인)는 **일로 치지 않는다** — ■·상태줄을 안 건드리고
+#       복구 사슬이 도는 동안에는 쉰다. 아이템등록은 **거래소를 확인하고 키를 누를 때만** ■ 를 켠다.
+#    ③ 복구는 **줄 맨 앞** — 손을 뗀 뒤 `FIX_HAND_OFF` 초(랜덤) 지나면 스스로 한다 (예전 5분 · 사용자가 '5초 안팎' 에 동의).
+#    ④ 상태줄 한 줄 — `▶ 지금: … · ⏳ 다음: …` (`_line_status`).
+FIX_HAND_OFF     = (4.0, 6.5)   # 손을 뗀 뒤 기다리는 시간(초) — 매번 이 안에서 랜덤
+FIX_IDLE_TICK_FAST_MS = 1500    # 목록에 남은 것이 있으면 이 간격으로 본다 (캡처 없음 — 시간·파일만)
+FIX_WAIT_MAX     = 25 * 60      # 복구가 끝나기를 기다리는 실행 버튼 — 이보다 길면 그만둔다
+BG_STALE_SEC     = 1800         # ■ 를 켠 백그라운드 일이 이보다 오래 안 끝나면 굳은 것으로 보고 문에서 뺀다
+FIX_OWN_TASKS    = ("복구", "복구탭", "절전해제", "절전 돌려놓기")   # 복구 사슬이 스스로 쓰는 이름 — 문에 안 막힌다
+_IR_TL = threading.local()      # 아이템등록 — 이 스레드가 ■ 를 켰나 (거래소 확인 뒤에만 켠다)
 # 🪟 **확대·축소된 창에는 자동 클릭을 하지 않는다** (2026-11-08 사용자:
 #    *"가끔 확대할 때 너 맘대로 클릭할 때가 있더라"*).
 #    좌표는 **평소 창 크기 기준**이라, 확대한 창에 그대로 누르면 엉뚱한 자리다
@@ -30197,15 +30211,21 @@ class App(tk.Tk):
             else:
                 self.after(900, self._fix_run_next)
                 return
-        if self._is_busy():                      # 아직 돌고 있으면 기다린다
+        # 🚦 ① **문이 비어야** 들어간다 (2026-12-07 한 줄 서기) — 예전엔 `_is_busy()` 만 봐서
+        #    ■ 를 켠 백그라운드 일(물약·마을 다시 실행 · 경고확인 깨우기 · ESC 닫기 …)과 겹칠 수 있었다.
+        _pb = self._press_busy("복구")
+        if _pb:
+            if time.time() - getattr(self, "_fix_wait_log", 0) > 30:
+                self._fix_wait_log = time.time()
+                click_log(f"fix ⏳ 다음 복구 {list(q)} — 지금 '{_pb}' 이(가) 누르는 중이라 끝나면 바로 한다")
+            self.status.set(self._line_status(_pb))
             self.after(700, self._fix_run_next)
             return
         si = q.pop(0)
         if si not in set(self._warn_load()):     # 그 사이 사라졌으면 건너뛴다
             self.after(200, self._fix_run_next)
             return
-        self.status.set(f"▶ 전부 복구 — #{si:02d} 차례 "
-                        f"(남은 {len(q)}개 · 끝나면 다음으로)")
+        self.status.set(self._line_status(f"🩹 복구 #{si:02d}"))     # ④ ▶ 지금 · ⏳ 다음
         self._stay_back(len(q) * 14 + 20)      # 🔙 남은 만큼 계속 뒤에 둔다
         self._fix_btn_look_set(si, "run")      # ⚡ 그 슬롯이 지금 돈다
         self._run_fix_slot(si, _bulk=True)
@@ -30348,74 +30368,95 @@ class App(tk.Tk):
             return False
 
     def _fix_idle_tick(self):
+        """😴→🚦 목록에 남은 복구를 **스스로** 돌린다 — 손을 뗀 뒤 몇 초 (2026-12-07 · 예전 5분).
+
+        🚨 (2026-12-07) 예전엔 사람이 쓰는 중이면 `return` 으로 빠져나가며 **다음 틱을 안 걸었다** →
+           런처가 켜진 뒤 처음 한 번 사람 손을 보면 유휴복구가 **그 판 내내 죽었다**
+           (12-05 22:47:39 '✋ 미룬다' 뒤로 한 번도 안 돎). → 다음 틱은 `finally` 에서 **반드시** 건다.
+           🚫 return 으로 틱을 끊지 말 것."""
         try:
-            # ✅ **기본 켬 그대로** — 2026-10-20 에 잠깐 껐다가 사용자 지시로 되살렸다:
-            #   *"전부 끄면 안 돼. 그럼 **상시로 깨우는 우편 자동받기만** 꺼줘."*
-            #   끈 것은 우편 자동받기(`MAIL_AUTO_ON`) 하나뿐이다.
-            # ✋ 사람이 쓰는 중이면 미룬다 (2026-10-21 사용자 지시).
-            #    유휴 5분 조건이 있지만 `_system_idle_seconds` 는 **우리 클릭도 세어**
-            #    사람이 안 만져도 유휴가 리셋될 수 있다 — 사람 기준으로 한 번 더 본다.
-            if self._human_busy():
-                self._human_wait_log("유휴복구")
-                return
-            if not self.cfg.get("fix_idle_on", True):
-                self._fix_idle_done = False
-            else:
-                idle = self._system_idle_seconds()
-                _last = max(float(getattr(self, "_fix_idle_at", 0.0)),
-                            float(getattr(self, "_fix_last_act", 0.0)))
-                if idle < FIX_IDLE_SEC:
-                    self._fix_idle_done = False        # 사람이 만졌다 → 다시 무장
-                    self._fix_idle_at = 0.0
-                elif (time.time() - _last >= FIX_IDLE_AGAIN
-                      and not getattr(self, "_fix_queue", None)):
-                    # 💎 다야 슬롯은 건너뛴다 (2026-09-30 사용자 지시).
-                    # 다야가 드는 것은 '무료' 확인에서 반드시 멈추므로, 자동복구가
-                    # 5분마다 그 클라를 깨워 헛수고만 한다 —
-                    # 사용자: "계속해서 절전모드를 해제해서 복구를 시도하냐. 답답하다."
-                    # 💎 **진짜 다야만** 건너뛴다 (2026-11-08 사용자 지시:
-                    #    *"진짜 다야 복구면 돌리지 말고, 잘못 인식된 다야복구는
-                    #      복구를 다시 해줘"*).
-                    #    `coin`(동전이 파랗다)·`zone`([복구] 자리) = 진짜 → 건너뜀
-                    #    `btn`·`free`(그림이 아슬아슬) = 오인일 수 있다 → 돌린다
-                    q, _sk = self._fix_redo_list()
-                    # 🪟 **확대·축소된 창은 건너뛴다** (2026-11-08) — 복구 좌표는
-                    #    평소 창 크기 기준이라 엉뚱한 자리를 누른다.
-                    q = [x for x in q if not self._win_odd_skip(x, "유휴복구")]
-                    q = [x for x in q if not self._subc_holds(int(x) - 1)]   # 🎪
-                    # 💎 **왜 건너뛰나**를 갈라 적는다 (2026-11-10) —
-                    #    '진짜 다야' 와 '3번 다 썼다' 는 사용자에게 뜻이 다르다.
-                    _real = [x for x, _w in _sk if _w in FIX_PAID_REAL]
-                    _used = [x for x, _w in _sk if _w not in FIX_PAID_REAL]
-                    if _real:
-                        click_log(f"[유휴복구] 💎 **진짜** 다야 슬롯 {sorted(_real)} 는 건너뜀 "
-                                  f"(사람이 직접 써야 한다)")
-                    if _used:
-                        click_log(f"[유휴복구] 💎 다야 슬롯 {sorted(_used)} 는 "
-                                  f"**{FIX_PAID_TRIES}번 다 해봤다** — 더 하지 않는다 "
-                                  f"(목록에 그대로 둔다 · 손으로 해주세요)")
-                    if q and not self._is_busy():
-                        self._fix_idle_done = True
-                        self._fix_idle_at = time.time()
-                        click_log(f"[유휴복구] {int(idle)}초 동안 입력 없음 → "
-                                  f"놓친 복구 {len(q)}개 {q} 를 순서대로 (다야는 안 함)"
-                                  + ("" if _last <= 0 else
-                                     f" · 지난번에서 {int(time.time()-_last)}초 만에 **다시**"))
-                        self.status.set(
-                            f"😴 {int(idle)//60}분째 조용 — 놓친 복구 {len(q)}개 "
-                            f"{q} 를 순서대로 돌립니다 (다야는 하지 않습니다)")
-                        self._fix_queue = q
-                        self._fix_only = None        # 😴 '깨어 있는 것만' 은 전부복구 버튼만
-                        self._fix_bulk_ready = False
-                        self._fix_run_next()
-        except Exception:
-            pass
-        # 🔁 목록에 남은 것이 있으면 감시를 켠다 (꺼져 있을 때만 · 부하 0)
-        try:
-            self._warn_watch_arm()
-        except Exception:
-            pass
-        self.after(FIX_IDLE_TICK_MS, self._fix_idle_tick)
+            self._fix_idle_body()
+        except Exception as e:
+            if time.time() - getattr(self, "_fix_idle_err_log", 0) > 300:
+                self._fix_idle_err_log = time.time()
+                click_log(f"[유휴복구] ⚠ 오류 {e!r}")
+        finally:
+            # 🔁 목록에 남은 것이 있으면 감시를 켠다 (꺼져 있을 때만 · 부하 0)
+            try:
+                self._warn_watch_arm()
+            except Exception:
+                pass
+            try:
+                _fast = bool(self.cfg.get("fix_idle_on", True)) and bool(self._warn_load())
+            except Exception:
+                _fast = False
+            self.after(FIX_IDLE_TICK_FAST_MS if _fast else FIX_IDLE_TICK_MS, self._fix_idle_tick)
+
+    def _fix_idle_body(self):
+        # ✅ **기본 켬 그대로** — 2026-10-20 에 잠깐 껐다가 사용자 지시로 되살렸다:
+        #   *"전부 끄면 안 돼. 그럼 **상시로 깨우는 우편 자동받기만** 꺼줘."*
+        if not self.cfg.get("fix_idle_on", True):
+            self._fix_idle_done = False
+            return
+        if self._fix_chain_on():
+            return                                  # 복구가 이미 돈다
+        # ✋ ③ **손을 뗀 뒤 몇 초** (2026-12-07 사용자: '5초 안팎' · 예전 5분).
+        #    `human_idle_seconds` 는 **우리 클릭을 안 센다** — 런처가 누르는 동안에도 사람 기준으로 본다.
+        _need = float(getattr(self, "_fix_hand_need", 0.0) or 0.0)
+        if _need <= 0:
+            _need = self._fix_hand_need = random.uniform(*FIX_HAND_OFF)
+        idle = self._hand_idle()
+        if idle < _need:
+            self._fix_idle_done = False
+            return
+        # 💎 다야 슬롯은 건너뛴다 (2026-09-30 · 2026-11-08 사용자 지시) — **진짜 다야만** 건너뛴다.
+        #    `coin`(동전이 파랗다)·`zone`([복구] 자리) = 진짜 → 건너뜀 · `btn`·`free` = 오인일 수 있다 → 돌린다
+        q, _sk = self._fix_redo_list()
+        _real = sorted(x for x, _w in _sk if _w in FIX_PAID_REAL)
+        _used = sorted(x for x, _w in _sk if _w not in FIX_PAID_REAL)
+        _pk = (tuple(_real), tuple(_used))
+        if (_real or _used) and _pk != getattr(self, "_fix_idle_paid_key", None):
+            self._fix_idle_paid_key = _pk               # 🗒 바뀔 때만 적는다 (1.5초 틱이라 도배 방지)
+            if _real:
+                click_log(f"[유휴복구] 💎 **진짜** 다야 슬롯 {_real} 는 건너뜀 (사람이 직접 써야 한다)")
+            if _used:
+                click_log(f"[유휴복구] 💎 다야 슬롯 {_used} 는 **{FIX_PAID_TRIES}번 다 해봤다** — "
+                          f"더 하지 않는다 (목록에 그대로 둔다 · 손으로 해주세요)")
+        if not q:
+            return
+        # 🔁 방금 돌았는데 **같은 것만** 남았으면 `FIX_IDLE_AGAIN` 뒤에 다시 (손을 댔다 떼도 줄지 않는다 —
+        #    안 그러면 사람이 잠깐 멈출 때마다 안 되는 슬롯을 또 깨운다). **새로 뜬 것**은 바로 한다.
+        _last = max(float(getattr(self, "_fix_idle_at", 0.0) or 0.0),
+                    float(getattr(self, "_fix_last_act", 0.0) or 0.0))
+        _prev = set(getattr(self, "_fix_idle_lastq", None) or ())
+        if set(q) <= _prev and time.time() - _last < FIX_IDLE_AGAIN:
+            return
+        # 🪟 **확대·축소된 창은 건너뛴다** (2026-11-08) · 🎪 이벤트 던전이 잡고 있는 슬롯도
+        q = [x for x in q if not self._win_odd_skip(x, "유휴복구")]
+        q = [x for x in q if not self._subc_holds(int(x) - 1)]
+        if not q:
+            return
+        # 🚦 ① 문이 비어야 한다 — 다른 일이 누르는 중이면 **끝나는 즉시** (다음 틱) 들어간다
+        _pb = self._press_busy("복구")
+        if _pb:
+            _k = (_pb, tuple(q))
+            if _k != getattr(self, "_fix_idle_wait_key", None):
+                self._fix_idle_wait_key = _k
+                click_log(f"[유휴복구] ⏳ 복구 {q} — 지금 '{_pb}' 이(가) 누르는 중이라 끝나면 바로 한다")
+            return
+        self._fix_idle_wait_key = None
+        self._fix_idle_done = True
+        _again = _last > 0 and set(q) <= _prev
+        self._fix_idle_at = time.time()
+        self._fix_idle_lastq = list(q)
+        self._fix_hand_need = 0.0                   # 다음 번은 새 랜덤
+        click_log(f"[유휴복구] 🚦 손을 뗀 지 {idle:.1f}초 → 복구 {len(q)}개 {q} 를 순서대로 (다야는 안 함)"
+                  + (f" · 지난번에서 {int(time.time() - _last)}초 만에 **다시**" if _again else ""))
+        self._fix_queue = q
+        self._fix_only = None        # 😴 '깨어 있는 것만' 은 전부복구 버튼만
+        self._fix_bulk_ready = False
+        self.status.set(self._line_status("🩹 복구 준비"))
+        self._fix_run_next()
 
     def _fix_idle_btn_paint(self):
         b = getattr(self, "_warn_idlebtn", None)
@@ -30424,8 +30465,8 @@ class App(tk.Tk):
         on = bool(self.cfg.get("fix_idle_on", True))
         # 🧹 한 줄에 셋이 들어가야 해서 **짧게** (2026-10-20). 눌렀을 때 상태줄에
         #    긴 설명이 나오므로 버튼 글자는 켬/끔만 알려주면 된다.
-        b.config(text=("😴 5분 쉬면 자동복구 ON" if on
-                       else "😴 5분 자동복구 OFF"),
+        b.config(text=("😴 손 떼면 자동복구 ON" if on
+                       else "😴 자동복구 OFF"),
                  bg=("#1e8449" if on else "#7f8c8d"), fg="white",
                  activebackground=("#186a3b" if on else "#626e6e"))
 
@@ -30436,8 +30477,8 @@ class App(tk.Tk):
         self._fix_idle_done = False
         self._fix_idle_btn_paint()
         self.status.set(f"😴 유휴 자동복구 {'켬' if on else '끔'} — "
-                        + (f"컴퓨터를 {FIX_IDLE_SEC//60}분 안 만지면 목록에 남은 복구를 "
-                           f"순서대로 돌립니다 (다야는 하지 않습니다)" if on
+                        + (f"손을 떼고 {FIX_HAND_OFF[0]:.0f}~{FIX_HAND_OFF[1]:.0f}초 지나면 목록에 남은 복구를 "
+                           f"순서대로 돌립니다 (다야는 하지 않습니다 · 다른 일이 돌면 끝난 뒤 바로)" if on
                            else "목록에만 쌓이고 자동으로 돌지 않습니다"))
         click_log(f"[유휴복구] 사용자가 {'켬' if on else '끔'}")
 
@@ -31558,7 +31599,9 @@ class App(tk.Tk):
                         self._human_slot_at[int(_hs)] = time.time()
                 except Exception:
                     pass
-                if self._is_busy():
+                # 🚦 ② 복구 사슬이 도는 중에는 **보지 않는다** (2026-12-07 한 줄 서기) — 각성·카드·강화 창을
+                #    띄우면 복구 클릭을 덮고, 십자가 확인은 복구가 스스로 한다.
+                if self._is_busy() or self._fix_chain_on():
                     continue
                 # ✨ 각성 화면이면 각성강화 창을 띄운다 (띄우기만 · 2026-10-01).
                 # 🩹 십자가 확인보다 **먼저** 둔다 — 각성은 '크게 띄운 창' 에서 하므로
@@ -31708,7 +31751,7 @@ class App(tk.Tk):
                               f"({k+1}번째 확인 · 연속 {FIX_SEE_ADD}번)")
                     self.after(0, lambda s=si: self.status.set(
                         f"🩹 #{s:02d} 복구해야함 — 클릭한 클라에서 십자가를 봤습니다 "
-                        f"(누르거나, {FIX_IDLE_SEC//60}분 쉬면 자동 복구)"))
+                        f"(손을 떼면 몇 초 뒤 스스로 복구합니다)"))
                     return
                 else:
                     # 🚦 **못 봤으면 센 것을 되돌린다** — 누적이 아니라 **연속**이다.
@@ -34003,11 +34046,12 @@ class App(tk.Tk):
                 if (_done < FIX_RETRY_MAX and FIX_RETRY_IDLE
                         and self._human_busy()):
                     click_log(f"fix #{si:02d} ✋ **사람이 쓰는 중이라 재시도를 "
-                              f"미룬다** — 목록에 남겨두고 5분 쉬면 유휴복구가 "
+                              f"미룬다** — 목록에 남겨두고 손을 떼면 몇 초 뒤 유휴복구가 "
                               f"이어서 한다 ({_done+1}회차까지 했다 · "
                               f"남은 판 {FIX_RETRY_MAX - _done})")
                     self.status.set(f"✋ 복구 #{si:02d} — 쓰시는 중이라 미룹니다 "
-                                    f"(5분 쉬면 이어서 합니다)")
+                                    f"(손을 떼면 몇 초 뒤 이어서 합니다)")
+                    self._fix_idle_lastq = []       # 🚦 새 것으로 보고 손을 떼면 바로 (2026-12-07)
                     self._fix_done(si, "사람이 쓰는 중 — 유휴복구에 맡긴다")
                     return
                 if _done < FIX_RETRY_MAX and not self._is_busy():
@@ -43824,6 +43868,12 @@ class App(tk.Tk):
                     click_log(f"[아이템등록] 클릭 감지 {tuple(xy)}")
                 if time.time() - last_run < ITEMREG_COOLDOWN:
                     continue                      # 연달아 누른 것은 한 번만
+                # 🚦 ② 복구 사슬이 도는 중이면 **보지도 않는다** (2026-12-07 한 줄 서기)
+                if self._fix_chain_on():
+                    if time.time() - getattr(self, "_itemreg_fix_log", 0.0) > 10.0:
+                        self._itemreg_fix_log = time.time()
+                        click_log(f"[아이템등록] 🩹 복구가 도는 중이라 이 클릭은 보지 않는다 · 클릭 {tuple(xy)}")
+                    continue
                 if self._is_busy() or getattr(self, "_itemreg_busy", False):
                     click_log("[아이템등록] 다른 작업이 도는 중이라 건너뜀 "
                               f"· 클릭 {tuple(xy)}")
@@ -43833,8 +43883,12 @@ class App(tk.Tk):
                             and not self._is_busy()):
                         self._itemreg_pend = (tuple(xy), time.time())
                     # 조용히 사라지면 '불안정하다' 고 느낀다 — 건너뛴 것을 보여준다.
-                    self.after(0, lambda: self.status.set(
-                        "🏷 앞 아이템을 올리는 중 — 이 클릭은 건너뜁니다 (잠깐 뒤 다시)"))
+                    # 🏷 단 **아이템등록이 정말 키를 누르는 중일 때만** (2026-12-07 사용자: *"왜 항상 앞에 아이템을
+                    #    올리는것을 보고 잇습니다 < 이게 왜냐오냐고"* — 거래소가 아닌 곳을 눌러도·다른 일이 돌아도
+                    #    이 글이 떠서 복구 상태를 덮었다). 🚫 조건을 빼지 말 것.
+                    if getattr(self, "_itemreg_keys_on", False):
+                        self.after(0, lambda: self.status.set(
+                            "🏷 앞 아이템을 올리는 중 — 이 클릭은 건너뜁니다 (잠깐 뒤 다시)"))
                     continue                      # 다른 작업 중이면 건드리지 않는다
                 last_run = time.time()
                 threading.Thread(target=self._itemreg_run, args=(xy,),
@@ -43843,13 +43897,17 @@ class App(tk.Tk):
                 continue
 
     def _itemreg_run(self, xy):
-        """🟥 itemreg_run — 도는 동안 ■ 를 켠다 (2026-12-02 · `_bg_begin`). 몸통은 `_itemreg_run_body`."""
-        _bn = "아이템등록 누르는 중"
-        self._bg_begin(_bn)
+        """🟥 itemreg_run — ■ 는 **거래소 화면을 확인하고 키를 누르기 직전에** 켠다 (2026-12-07 한 줄 서기 ·
+        예전엔 클릭마다 켜서 거래소가 아닌 곳을 눌러도 '아이템등록 누르는 중' 이 ■·상태줄을 덮었다).
+        몸통은 `_itemreg_run_body` · 켰는지는 스레드마다 `_IR_TL.bg`."""
+        _IR_TL.bg = False
         try:
             return self._itemreg_run_body(xy)
         finally:
-            self._bg_end(_bn)
+            if getattr(_IR_TL, "bg", False):
+                _IR_TL.bg = False
+                self._itemreg_keys_on = False
+                self._bg_end("아이템등록 누르는 중")
 
     def _itemreg_run_body(self, xy):
         """내가 클릭한 그 클라 창에서 최저가 → 등록 → (확인) 을 누른다."""
@@ -43911,6 +43969,11 @@ class App(tk.Tk):
                 return                            # 거래소가 아니다 — 조용히 무시
             click_log(f"[아이템등록] 🛒 거래소 확인 (일치도 {sc:.3f}) "
                       f"— 클릭 {tuple(xy)} · 창({rc[0]},{rc[1]})")
+            # 🟥 여기서부터 키를 누를 수 있다 — 이때 ■ 를 켠다 (2026-12-07 · `_itemreg_run` 이 끈다)
+            if not getattr(_IR_TL, "bg", False):
+                _IR_TL.bg = True
+                self._itemreg_keys_on = True
+                self._bg_begin("아이템등록 누르는 중")
             # 🚫 **등록창이 이미 열려 있으면 아무것도 누르지 않는다** (2026-10-20 지시).
             #   사용자: *"최저가 클릭하는 거 **처음에 한 번만** 해줘.
             #   내가 가격을 수정해도 너가 다시 최저가를 눌러버리니까 계속 돌아가버려서 힘들다."*
@@ -50898,7 +50961,8 @@ class App(tk.Tk):
             self._bg_stop = False
             act_release_me()                 # 🟥 새 일 — 이 스레드의 ■ 막힘을 푼다
             click_log(f"[실행중] 🟥 {name} — ■ 멈춤으로 멈출 수 있다")
-            self.after(0, lambda: (self.status.set(f"🟥 {name} 도는 중 — ■ 멈춤으로 멈춘다"),
+            self.after(0, lambda: (self.status.set(f"🟥 {name} 도는 중 — ■ 멈춤으로 멈춘다"
+                                                   + self._line_next()),
                                    self._refresh_stop_btn()))
         except Exception:
             pass
@@ -50972,6 +51036,14 @@ class App(tk.Tk):
 
     def _try_busy(self, name):
         """작업 시작 시도 — 다른 작업이 실행 중이면 안내 후 False."""
+        # 🚦 ① 복구 사슬(슬롯 사이·확인 중 포함)이 돌면 시작하지 않는다 (2026-12-07 한 줄 서기)
+        if name not in FIX_OWN_TASKS and self._fix_chain_on():
+            try:
+                self.status.set(f"⏳ 🩹 복구가 도는 중 — '{name}'은(는) 지금 하지 않습니다 (한 번에 하나씩)")
+            except Exception:
+                pass
+            click_log(f"[한줄] ⏳ '{name}' — 🩹 복구 사슬이 도는 중이라 시작하지 않았다")
+            return False
         if self._is_busy(exclude=name):
             self.status.set(f"⚠ '{self._busy_label()}' 실행 중 — '{name}'은(는) 실행 안 함 (동시 실행 방지)")
             return False
@@ -51204,7 +51276,12 @@ class App(tk.Tk):
         self.after(1500, self._queue_tick)
 
     def _try_busy_or_queue(self, name, retry_fn, label=None):
-        """busy면 안내만 하고 False (대기열 폐지 — 끝난 뒤 직접 다시 누르기)."""
+        """busy면 안내만 하고 False (대기열 폐지 — 끝난 뒤 직접 다시 누르기).
+        🚦 단, **🩹 복구 사슬** 이 도는 중이면 복구가 끝나는 즉시 시작한다 (2026-12-07 한 줄 서기 —
+        복구는 짧고 줄 맨 앞이라 '다시 누르세요' 대신 이어서 한다 · ■ 로 취소)."""
+        if name not in FIX_OWN_TASKS and self._fix_chain_on():
+            self._fix_wait_then(label or name, retry_fn)
+            return False
         if self._is_busy(exclude=name):
             self._enqueue(label or name, retry_fn)
             return False
@@ -51214,6 +51291,122 @@ class App(tk.Tk):
     def _clear_busy(self, name):
         if getattr(self, "_busy_task", None) == name:
             self._busy_task = None
+
+    # ── 🚦 한 줄 서기 (2026-12-07) ─────────────────────────────────────────────
+    def _press_busy(self, me=None):
+        """🚦 ① **누르는 문은 하나** — 지금 클라를 누르는 일이 있으면 그 이름, 없으면 None.
+
+        작업(`_busy_task`)·다야 OCR·섬/던전 실행기 + 🩹 복구 사슬 + ■ 를 켠 백그라운드 일(`_bg_begin`).
+        `me="복구"` 는 복구 자신이 묻는 것 — 복구 사슬과 '복구 #NN 준비' 는 세지 않는다.
+        🚫 아이템등록은 **거래소에서 키를 누를 때만** 여기 잡힌다 (클릭마다 보는 확인은 일이 아니다).
+        ⚠ `_is_busy` 는 그대로 둔다 — 복구 안쪽 코드가 '복구 사슬은 빼고' 를 전제로 그것을 쓴다."""
+        try:
+            if self._is_busy():
+                lb = self._busy_label()
+                return "섬/던전 실행기" if lb == "다른 작업" else lb
+            if self._island_running():
+                return "섬/던전 실행기"
+        except Exception:
+            pass
+        if me != "복구":
+            try:
+                if self._fix_chain_on():
+                    return "🩹 복구"
+            except Exception:
+                pass
+        now = time.time()
+        for n, t in list((getattr(self, "_bg_jobs", None) or {}).items()):
+            if me == "복구" and str(n).startswith("복구 #"):
+                continue
+            try:
+                if now - float(t) > BG_STALE_SEC:
+                    continue
+            except Exception:
+                pass
+            return str(n)
+        return None
+
+    def _line_next(self):
+        """④ ` · ⏳ 다음: …` — 복구 대기열 + 복구가 끝나기를 기다리는 실행 버튼 (없으면 빈 글)."""
+        try:
+            nx = [f"🩹 복구 #{int(x):02d}" for x in (getattr(self, "_fix_queue", None) or [])]
+            nx += [str(w[0]) for w in (getattr(self, "_fix_waiters", None) or [])]
+            if not nx:
+                return ""
+            return (" · ⏳ 다음: " + " → ".join(nx[:6])
+                    + (f" 외 {len(nx) - 6}개" if len(nx) > 6 else ""))
+        except Exception:
+            return ""
+
+    def _line_status(self, now=None):
+        """④ 상태줄 한 줄 — `▶ 지금: … · ⏳ 다음: …` (■ 는 지금 것과 기다리는 것을 전부 끊는다)."""
+        try:
+            if now is None:
+                h = getattr(self, "_fix_hold", None)
+                now = f"🩹 복구 #{int(h):02d}" if h is not None else self._press_busy()
+            return ("▶ 지금: " + (str(now) if now else "비어 있음")) + self._line_next() + "  (■ 로 전부 멈춤)"
+        except Exception:
+            return "▶ 복구"
+
+    def _hand_idle(self):
+        """✋ 사람이 마우스·키보드를 **마지막으로 만진 뒤 몇 초** — 우리 클릭은 안 센다 (`human_idle_seconds`).
+        그 함수가 없으면 윈도 유휴 시간으로 (우리 클릭도 세지만 막히지는 않는다)."""
+        try:
+            import precise_click as _pc
+            f = getattr(_pc, "human_idle_seconds", None)
+            if f is not None:
+                return float(f())
+        except Exception:
+            pass
+        try:
+            return float(self._system_idle_seconds())
+        except Exception:
+            return 0.0
+
+    def _fix_wait_then(self, label, fn):
+        """🚦 복구 사슬이 도는 중에 누른 실행 — **복구가 끝나면 바로** 시작한다 (■ 를 누르면 취소)."""
+        w = [x for x in (getattr(self, "_fix_waiters", None) or []) if x[0] != label]
+        w.append((label, fn, time.time()))
+        self._fix_waiters = w
+        click_log(f"[한줄] ⏳ '{label}' — 🩹 복구가 도는 중이라 **끝나면 바로** 시작한다 (■ 로 취소)")
+        try:
+            self.status.set(f"⏳ '{label}' — 🩹 복구가 끝나면 바로 시작합니다" + self._line_next())
+        except Exception:
+            pass
+        if not getattr(self, "_fix_wait_ticking", False):
+            self._fix_wait_ticking = True
+            self.after(1500, self._fix_wait_tick)
+
+    def _fix_wait_tick(self):
+        """복구가 끝나고 **문이 비면** 기다리던 실행을 하나 시작한다 (1.5초마다 · 캡처 없음)."""
+        try:
+            now = time.time()
+            keep = []
+            for lab, fn, t in list(getattr(self, "_fix_waiters", None) or []):
+                if _STOP_AT[0] >= t:
+                    click_log(f"[한줄] ■ 멈춤 — 기다리던 '{lab}' 은(는) 시작하지 않는다")
+                    continue
+                if now - t > FIX_WAIT_MAX:
+                    click_log(f"[한줄] ⌛ '{lab}' — 복구가 {FIX_WAIT_MAX // 60}분 넘게 안 끝나 "
+                              f"기다리지 않는다 (다시 눌러주세요)")
+                    continue
+                keep.append((lab, fn, t))
+            if keep and not self._fix_chain_on() and not self._press_busy():
+                lab, fn, t = keep.pop(0)
+                self._fix_waiters = keep
+                click_log(f"[한줄] ▶ 복구가 끝났다 → 기다리던 '{lab}' 시작 ({now - t:.0f}초 기다림)")
+                try:
+                    fn()
+                except Exception as e:
+                    click_log(f"[한줄] ⚠ '{lab}' 시작 오류 {e!r}")
+            else:
+                self._fix_waiters = keep
+        except Exception as e:
+            click_log(f"[한줄] ⚠ 기다림 확인 오류 {e!r}")
+        if getattr(self, "_fix_waiters", None):
+            self.after(1500, self._fix_wait_tick)
+        else:
+            self._fix_wait_ticking = False
 
     def _start_pause(self, fkey=None):
         """(2026-08-09) 실행 버튼을 눌러도 곧바로 클릭하지 않고 잠깐 뜸을 들인다.
@@ -51338,7 +51531,18 @@ class App(tk.Tk):
 
     def _fix_chain_on(self):
         """🩹 복구 사슬(준비·대기열·한 슬롯·확인)이 돌고 있나 — 슬롯 사이 틈에는 `_is_busy()` 가
-        False 라, 그 틈에 섬/던전 실행이 끼면 클릭이 엉킨다 (2026-11-28)."""
+        False 라, 그 틈에 섬/던전 실행이 끼면 클릭이 엉킨다 (2026-11-28).
+        🔓 (2026-12-07 한 줄 서기) 이제 실행 버튼도 복구 사슬을 기다리므로, **굳은 잠금**(`_fix_hold` 가
+           `FIX_HOLD_TTL`+60초 넘게 안 풀림)은 여기서 푼다 — 안 풀면 모든 실행이 25분 동안 기다린다."""
+        try:
+            _h = getattr(self, "_fix_hold", None)
+            if (_h is not None
+                    and time.time() - float(getattr(self, "_fix_hold_at", 0) or 0) > FIX_HOLD_TTL + 60):
+                click_log(f"fix 🔓 #{int(_h):02d} 잠금이 {FIX_HOLD_TTL + 60:.0f}초를 넘겨 "
+                          f"굳은 것으로 보고 푼다 (한 줄 서기)")
+                self._fix_hold = None
+        except Exception:
+            pass
         return bool(getattr(self, "_fix_all_prep", False) or getattr(self, "_fix_queue", None)
                     or getattr(self, "_fix_hold", None) is not None)
 
@@ -51385,9 +51589,18 @@ class App(tk.Tk):
             click_log(f"[복구확인] '{name}' 끝 — 깨어 있는 클라 {len(aw)}개에 복구할 것이 없다"
                       + (f" (💎 다야 {_paid} 는 그대로)" if _paid else ""))
             return False
-        if self._is_busy() or self._island_running() or self._human_busy():
-            click_log(f"[복구확인] '{name}' 끝 — 복구할 것 {cand} 를 봤지만 다른 작업·사람이 "
-                      f"쓰는 중이라 목록에만 둔다 (5분 쉬면 자동복구가 한다)")
+        # ✋ 사람이 쓰는 중이면 **손을 뗄 때까지** 잠깐 기다린다 (2026-12-07 — 예전엔 바로 포기하고 5분 뒤로 넘겼다)
+        _need = random.uniform(*FIX_HAND_OFF)
+        _t9 = time.time()
+        while (self._hand_idle() < _need and time.time() - _t9 < 90
+               and _STOP_AT[0] < ts):
+            time.sleep(0.5)
+        _pb = self._press_busy("복구")
+        if _pb or self._hand_idle() < _need:
+            click_log(f"[복구확인] '{name}' 끝 — 복구할 것 {cand} 를 봤지만 "
+                      + (f"'{_pb}' 이(가) 누르는 중" if _pb else "사람이 계속 쓰는 중")
+                      + " 이라 목록에 둔다 (문이 비고 손을 떼면 몇 초 안에 스스로 한다)")
+            self._fix_idle_lastq = []           # 새 것으로 보고 바로 하게
             return False
         click_log(f"[복구확인] 🩹 '{name}' 끝 — 깨어 있는 클라에 십자가 {cand} → **스스로 복구한다**"
                   + (f" · 💎 다야 {_paid} 는 그대로" if _paid else ""))
@@ -53667,7 +53880,7 @@ class App(tk.Tk):
             #    마을에 서 있는 것은 **계속되는 상태**라 적어둘 필요가 없다 —
             #    작업이 끝난 뒤에도 마을이면 그때 잡힌다 (물약 문구와 다른 점).
             #    ⚠ `seen` 을 비우지 말 것 — 비우면 마을 시간을 처음부터 다시 센다.
-            if self._is_busy():
+            if self._is_busy() or self._fix_chain_on():     # 🚦 복구 사슬도 (2026-12-07 한 줄 서기)
                 _note.append(f"#{si+1:02d} 마을 {_mins:.1f}분 — 다른 작업이 "
                              f"도는 중이라 미룬다")
                 continue
