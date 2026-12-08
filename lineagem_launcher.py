@@ -34155,6 +34155,12 @@ class App(tk.Tk):
             if _paid:
                 self._fix_paid_mark(int(si), True,
                                     why=locals().get("_why_paid") or "btn")
+                try:   # 💎 이번 판에 다야로 멈췄다 — 확인(_fix_verify_got)이 바로 다음 클라로 넘긴다 (2026-12-08)
+                    if getattr(self, "_fix_paid_now", None) is None:
+                        self._fix_paid_now = set()
+                    self._fix_paid_now.add(int(si))
+                except Exception:
+                    pass
                 click_log(f"fix #{si:02d} 💎 **무료로 안 되는 탭이 있다** "
                           f"(다야·구호증서) → 초록 💎 다야!! 로 표시 "
                           f"(그 탭은 손으로 해주세요"
@@ -34283,6 +34289,10 @@ class App(tk.Tk):
                     self._fix_more.discard(int(si))
                 except Exception:
                     pass
+                try:
+                    (getattr(self, "_fix_paid_now", None) or set()).discard(int(si))
+                except Exception:
+                    pass
                 # 십자가가 사라졌다 = 복구됨
                 self._fix_paid_mark(int(si), False)
                 self._warn_remove(int(si))
@@ -34325,6 +34335,21 @@ class App(tk.Tk):
                                     f"이제 **아이템 복구**로 이어 갑니다")
                     (click_log(f"[복구] ■ 멈춤을 방금 눌러 #{si:02d} 다시 하기를 안 한다") if stop_recent(120)
                      else self.after(250, lambda i=si: self._run_fix_slot(i)))
+                    return
+            except Exception:
+                pass
+            # 💎 **다야(무료 없음)로 멈춘 클라는 바로 다음 클라로** (2026-12-08 사용자: *"14번 클라 복구가
+            #    다야복구라서 잘 진행이 안되면 바로 15번 복구를 진행해야하는데 14번을 계속 쳐다보고있는 문제"*).
+            #    예전: 💎 를 세워도 십자가가 남아 있으니 60초 지켜보고 '한 번 더' 를 4판까지 — 한 클라에 약 5분
+            #    (11-30 16:25~16:30 #02). 무료가 없는 것은 다시 해도 안 된다. 오인(btn·free)은 [▶ 전부 복구] 의
+            #    '한 바퀴 더'(`_fix_redo_list`)가 다른 클라를 다 한 뒤에 다시 본다. 🚫 여기서 다시 돌리지 말 것.
+            try:
+                _pn = getattr(self, "_fix_paid_now", None) or set()
+                if int(si) in _pn or marked:
+                    _pn.discard(int(si))
+                    click_log(f"fix #{si:02d} 💎 무료 복구가 없어 멈췄다 — 십자가는 남았지만 "
+                              f"**더 보지 않고 바로 다음 클라로** (손으로 해주세요)")
+                    self._fix_done(si, "💎 무료 복구가 없다 — 바로 다음 클라")
                     return
             except Exception:
                 pass
