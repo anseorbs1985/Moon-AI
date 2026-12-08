@@ -4597,6 +4597,15 @@ SLEEP_WAKE = ("fix", "jakwi", "dragon", "mondex", "resc", "herox", "circus", "ba
 #      (접속 중엔 퍼플이 맨 앞이어야 그림·클릭이 맞는다 — 접속.md 2026-11-04).
 #    ⚠ '메인런처는 앞으로 튀어나오지 않는다' 의 **사용자 지정 예외**는 이것 하나다.
 WED_PURPLE_FRONT = True
+# 🟣 **재부팅 직후 퍼플은 작게** (2026-12-09 사용자: *"컴퓨터를 재부팅 햇을때는 퍼플을 처음에 화면을 좀 작게 해서 띄워줄수잇어?
+#    큰 화면으로 해버리니까 런처를 가리네 … 지금 화면처럼만 띄워줘도 좋긴한데 내가 전체자동실행을 누르면 화면을 최대로 하니깐"*).
+#    📏 메인 지금 퍼플 (0,0,2185,1392) = 작업 영역 폭의 0.8535 · 런처 세로바 x 2408~ 를 안 가린다.
+#    [전체 자동실행](`_run`)은 시작할 때 퍼플을 작업 영역 전체로 다시 맞추므로 접속 좌표는 그대로 맞는다.
+#    · 윈도 켜진 지 `PURPLE_BOOT_WIN` 안 · 게임 창 0개 · 작업 없음 · 퍼플이 그 크기보다 클 때 **퍼플 창마다 한 번** 줄인다.
+#    · 포커스·앞뒤는 안 건드린다 (NOZORDER·NOACTIVATE) · 누르는 것 없음. 끄려면 False.
+PURPLE_BOOT_SMALL = True
+PURPLE_BOOT_WIN = 1800             # 윈도 켜진 지 이만큼(초) 안에 뜬 퍼플만
+PURPLE_SMALL_RATIO = 2185 / 2560   # 작업 영역 폭에 곱한다 (메인 2185)
 # 🔓 **작업이 끝나면 '맨 뒤' 규칙을 없앤다** (2026-12-02 사용자: *"작업이 끝나면 맨 뒤 규칙을 없애죠 어차피 인제 리니지m 클라
 #    뒤에 메인런처가 옆고 옆으로 옮겨서 필요없자나"*). 📏 실측: 메인런처는 세로바로 x 2408~2576 · 클라 격자는 x 2352 에서
 #    끝난다 → **겹치지 않는다**. 오히려 퍼플(0~2560 전체 화면) 뒤로 숨어 작업표시줄을 눌러야 했다.
@@ -51472,6 +51481,69 @@ class App(tk.Tk):
                   f"{getattr(self, '_busy_task', None) or '없음'} · 섬실행기 "
                   f"{'돎' if self._island_running() else '안 돎'}")
 
+    def _purple_boot_small_loop(self):
+        """🟣 재부팅 직후 크게 뜬 퍼플을 **작게** 줄인다 (스레드 · 2026-12-09 사용자 · 위 `PURPLE_BOOT_SMALL`).
+        윈도 켜진 지 `PURPLE_BOOT_WIN` 이 지나거나 게임 창이 뜨면 스스로 끝난다."""
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        k = ctypes.windll.kernel32
+        k.GetTickCount64.restype = ctypes.c_ulonglong
+        _pp = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "purple_small.json")
+        try:
+            _boot = int(time.time() - k.GetTickCount64() / 1000.0) // 60      # 이번 부팅 (분 단위)
+        except Exception:
+            return
+        try:
+            _st = json.load(io.open(_pp, encoding="utf-8"))
+        except Exception:
+            _st = {}
+        done = set(_st.get("done") or []) if _st.get("boot") == _boot else set()
+        if k.GetTickCount64() / 1000.0 > PURPLE_BOOT_WIN:
+            return
+        click_log(f"[퍼플작게] 🟣 윈도 켜진 지 {k.GetTickCount64() / 60000.0:.0f}분 — 퍼플이 크게 뜨면 작게 줄인다 "
+                  f"(작업 영역 폭 × {PURPLE_SMALL_RATIO:.3f})")
+        while k.GetTickCount64() / 1000.0 < PURPLE_BOOT_WIN:
+            time.sleep(random.uniform(1.6, 2.6))
+            try:
+                if self._game_win_count() > 0:
+                    click_log("[퍼플작게] 🎮 게임 창이 떴다 — 그만 본다")
+                    return
+                if self._is_busy():
+                    continue
+                h = self._purple_hwnd()
+                if not h or h in done or win32gui.IsIconic(h):
+                    continue
+                rc = wintypes.RECT()
+                u.SystemParametersInfoW(0x0030, 0, ctypes.byref(rc), 0)    # 작업 영역
+                wl, wt, wr, wb = rc.left, rc.top, rc.right, rc.bottom
+                tw = int((wr - wl) * PURPLE_SMALL_RATIO)
+                l, t, r, b = win32gui.GetWindowRect(h)
+                if (r - l) <= tw + 40:
+                    continue                                   # 이미 작다 (사람이 줄였거나)
+                zoomed = bool(u.IsZoomed(h))
+                nx, ny, nh = max(l, wl), max(t, wt), min(b, wb) - max(t, wt)
+                if zoomed:
+                    # 최대화면 SetWindowPos 가 안 먹는다 → '보통 크기' 를 바꾸며 되돌린다 (포커스 안 뺏음)
+                    pl = list(win32gui.GetWindowPlacement(h))
+                    pl[1] = 4                                  # SW_SHOWNOACTIVATE
+                    pl[4] = (nx - wl, ny - wt, nx - wl + tw, ny - wt + nh)
+                    win32gui.SetWindowPlacement(h, tuple(pl))
+                else:
+                    u.SetWindowPos(h, 0, nx, ny, tw, nh, 0x0004 | 0x0010)   # NOZORDER·NOACTIVATE
+                time.sleep(0.8)
+                r2 = win32gui.GetWindowRect(h)
+                done.add(h)
+                try:
+                    io.open(_pp, "w", encoding="utf-8").write(json.dumps({"boot": _boot, "done": sorted(done)}))
+                except Exception:
+                    pass
+                click_log(f"[퍼플작게] 🟣 재부팅 뒤 큰 퍼플 {(l, t, r, b)}{' (최대화)' if zoomed else ''} → "
+                          f"{tuple(r2)} 로 줄였다 — 런처를 안 가리게 · [전체 자동실행] 은 다시 크게 맞춘다")
+            except Exception as e:
+                click_log(f"[퍼플작게] ⚠ {e!r}")
+                time.sleep(5)
+
     def _wed_purple_loop(self):
         """🟣 수요일 — **클라가 하나도 없을 때** 메인런처를 퍼플 위에 두고, **클라가 뜨면 한 번 맨 뒤로** 보낸다 (스레드).
 
@@ -51577,6 +51649,8 @@ class App(tk.Tk):
                 self._me_hwnd = None
             self._wed_thr = threading.Thread(target=self._wed_purple_loop, daemon=True)
             self._wed_thr.start()
+            if PURPLE_BOOT_SMALL:
+                threading.Thread(target=self._purple_boot_small_loop, daemon=True).start()
         try:
             self._runbtn_check()
         except Exception:
