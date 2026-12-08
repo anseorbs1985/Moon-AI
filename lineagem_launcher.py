@@ -6498,6 +6498,7 @@ INVX_BUFFER  = (1.0, 3.0)
 #    · 전부 했으면 다음 ▶ 는 처음부터 전부 · 하루(05시)가 바뀌어도 처음부터
 #    · 슬롯 개별 ▶ 는 이 기록과 상관없이 그 클라를 한다
 INV_DAY_HOUR = 5
+INV_RESUME_SEC = 1800       # ⏭ 아이템정리 이어하기는 끊은 지 이만큼 안에 다시 눌렀을 때만 (2026-12-08 사용자) — 지나면 처음부터 전부
 
 
 # 🧘 화면이 바뀔 때는 **지금보다 20~50% 더** 쉬고, 누르기 직전에 **그 자리가 가라앉은 것을 보고** 누른다
@@ -38574,13 +38575,17 @@ class App(tk.Tk):
             random.shuffle(targets)
         # 🎴 중간에 끊었으면 — 한 클라는 빼고 이어서
         _pp = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "inv_progress.json")
+        # ⏭ 이어하기(끝낸 클라 건너뛰기)는 **방금 끊었을 때만** (2026-12-08 사용자: *"왜 지금 아이템정리햇는데 몇개만
+        #    하고 꺼버리는거야"* — 18:30 ■ 뒤 20:54 에 다시 눌렀더니 16개 중 2개만 했다). `INV_RESUME_SEC` 이 지났으면 처음부터 전부.
         _day = time.strftime("%Y-%m-%d", time.localtime(time.time() - INV_DAY_HOUR * 3600))
         _done = []
         if slot_idx is None:
             try:
                 _d = json.load(io.open(_pp, encoding="utf-8"))
-                if _d.get("day") == _day:
+                if _d.get("day") == _day and time.time() - float(_d.get("t") or 0) < INV_RESUME_SEC:
                     _done = [int(x) for x in (_d.get("done") or [])]
+                elif _d.get("day") == _day and _d.get("done"):
+                    click_log(f"[아이템정리] ⏭ 지난번에 끊은 지 {INV_RESUME_SEC // 60}분이 넘었다 — 이어하지 않고 **처음부터 전부** 한다")
             except Exception:
                 _done = []
             _left = [t for t in targets if t not in _done]
@@ -38598,14 +38603,14 @@ class App(tk.Tk):
                 if si not in _done:
                     _done.append(si)
                 os.makedirs(os.path.dirname(_pp), exist_ok=True)
-                io.open(_pp, "w", encoding="utf-8").write(json.dumps({"day": _day, "done": _done}))
+                io.open(_pp, "w", encoding="utf-8").write(json.dumps({"day": _day, "done": _done, "t": time.time()}))
             except Exception as e:
                 click_log(f"[아이템정리] ⚠ 진행 기록 실패 — {e}")
         if slot_idx is None:
             _mark_reset = [] if not _done else _done
             try:
                 os.makedirs(os.path.dirname(_pp), exist_ok=True)
-                io.open(_pp, "w", encoding="utf-8").write(json.dumps({"day": _day, "done": _mark_reset}))
+                io.open(_pp, "w", encoding="utf-8").write(json.dumps({"day": _day, "done": _mark_reset, "t": time.time()}))
             except Exception:
                 pass
         click_log(f"[아이템정리] 🎴 시작 — 클라 {[t + 1 for t in targets]} (등록 그림 {len(inv_items())}장)")
@@ -38732,6 +38737,7 @@ class App(tk.Tk):
         since = 0                    # 마지막으로 깔 것을 본 뒤 굴린 칸 수
         moved_any = False            # 한 번이라도 목록이 움직였나
         _climbed = False
+        _tail_open = False           # 🔽 아래쪽(끝)에서 열렸다 — 보이는 것부터 하고, 끝에서 몇 줄만 위를 본다 (2026-12-08)
         eatf = set(inv_meta().get("eat_first") or []) if INV_EATF_ON else set()
         eat_n = [0]
 
@@ -38779,24 +38785,16 @@ class App(tk.Tk):
             return None
 
         if INV_CLIMB_ON and INV_UP_SMALL and inv_tail_seen(big):
-            # 🔽 **가방이 아래쪽(끝)에서 열렸으면 3~5칸만 올라가 거기서 아래로** (2026-11-25 사용자:
-            #    *"인벤토리가 아래쪽에잇으면 그냥 한 3~5칸만위로 올리라니까 왜 끝까지 위로 올려서 다시 내리냐고
-            #    대부분 까야할게 전부 아래에 잇으니까 위로 많이 올리지마"*) — 맨 위까지 오르지 않는다.
-            _tc, _up = time.time(), random.randint(*INV_UP_SMALL)
-            for _i in range(_up):
-                if self._item_stop or not self._inv_hand_wait(tag):
-                    break
-                wheel_at(lx, ly, 1)
-                nap(random.uniform(*INV_BURST_GAP))
-            nap(random.uniform(*INV_WHEEL_GAP))
-            _b2 = grab()
-            if _b2 is not None:
-                big = _b2
+            # 🔽 **가방이 아래쪽(끝)에서 열렸으면 먼저 올라가지 않는다 — 지금 보이는 것부터 다 깐다** (2026-12-08 사용자:
+            #    *"아래에서 넌 분명히 카드를 봣는데 왜 그냥 올리는거야? 왜 위에서부터 찾을려고 하는거야"*).
+            #    예전(11-25 *"3~5칸만위로 올리라니까"*)에는 먼저 3~5칸 올라간 뒤 내려와서, 보이던 카드를 지나쳐 올라갔다.
+            #    이제: 보이는 칸 전부 → 끝(빈칸) → '아래쪽 다시 보기'(`INV_REPASS_UP` 5~7칸만 올라가 아래로) **한 번**.
+            #    🚫 맨 위로 가지 않는다 · 🚫 보이는 것을 두고 먼저 올라가지 말 것.
+            _tail_open = True
             if eatf and _eat_here() == "stop":
                 return done
-            _climbed = True
-            click_log(f"[아이템정리] {tag} 🧭 가방이 **아래쪽**에서 열렸다 → 위로 {_up}칸만 올라가 "
-                      f"거기서 아래로 끝까지 훑는다 ({time.time() - _tc:.1f}초)")
+            click_log(f"[아이템정리] {tag} 🧭 가방이 **아래쪽**에서 열렸다 → **보이는 것부터** 다 하고, "
+                      f"끝에서 몇 줄만 올라가 위쪽을 한 번 본다")
         elif INV_CLIMB_ON and not INV_UP_SMALL:
             _tc, _cl, _miss = time.time(), 0, 0
             while _cl < INV_CLIMB_MAX and not self._item_stop:
@@ -38831,8 +38829,8 @@ class App(tk.Tk):
                 click_log(f"[아이템정리] {tag} 🧭 **맨 위**까지 올라갔다 (휠 {_cl}칸 · {time.time() - _tc:.1f}초"
                           + (f" · 🥇 먼저 먹은 것 {eat_n[0]}번" if eatf else "")
                           + ") → 위에서 아래로 끝까지 한 번 훑는다")
-        if _climbed:
-            pass
+        if _climbed or _tail_open:
+            pass                     # _tail_open — 아래로(sdir -1) 그대로: 보이는 것을 다 하면 '빈칸' 에서 끝 → 다시 보기
         elif inv_tail_seen(big):
             sdir = 1
             click_log(f"[아이템정리] {tag} 🧭 가방이 **끝(빈칸이 보이는 자리)**에서 열렸다 — 여기서 위로 훑는다 "
@@ -38899,7 +38897,7 @@ class App(tk.Tk):
         #    제대로 안하냐"*) — 96레벨 상자 등에서 나온 물건(뽑기팩·훈장)은 **아래쪽(끝)에 늦게**
         #    들어올 수 있다. 한 번만 보면 못 보고 끝난다 → 끝에서 몇 줄 올라가 아래쪽을 한 번 더.
         _repass = 0
-        got_new = [False]
+        got_new = [_tail_open]           # 🔽 아래쪽에서 열렸으면 보이는 것을 다 한 뒤 몇 줄 위를 한 번 본다
         full_skip = set()                # 🎒 가방이 꽉 차서 미룬 상자 종류
         full_at = [None]                 # 그때까지 깐 수
         box_stages = []                  # 📦 상자는 맨 나중에 — [안 느는 상자, 칸이 크게 느는 상자] 차례로
@@ -39276,7 +39274,10 @@ class App(tk.Tk):
                 #    아래쪽에 잇어 위로 올리지말고"*). 나온 물건이 그려질 틈을 주고 몇 줄만 올라갔다 다시 내려간다.
                 nap(random.uniform(*INV_REPASS_WAIT))
                 _tc, _cl = time.time(), 0
-                _up = random.randint(*(INV_FULL_UP if _full_up else INV_REPASS_UP))
+                # 🔽 아래쪽에서 열린 판의 첫 다시 보기는 **3~5칸**(INV_UP_SMALL) — 2026-12-08 사용자: *"위로 살짝 올려서 깔거잇나 봐 그리고
+                #    위까지 내가 적당히 올리라고한거 기억하면서"* (11-25 *"한 3~5칸만위로"*)
+                _tail_rp = bool(_tail_open and _repass == 1 and not _full_up)
+                _up = random.randint(*(INV_FULL_UP if _full_up else (INV_UP_SMALL if _tail_rp else INV_REPASS_UP)))
                 while _cl < _up and not self._item_stop:
                     if not self._inv_hand_wait(tag):
                         break
@@ -39287,8 +39288,9 @@ class App(tk.Tk):
                 if self._item_stop:
                     break
                 sdir, since, stick, deferred, moved_any, downs = -1, 0, None, False, True, 0
-                click_log(f"[아이템정리] {tag} 🔁 상자를 깠다 — **아래쪽을 한 번 더 훑는다** "
-                          f"(끝에서 {_cl}칸 올라갔다 다시 내려간다)")
+                click_log(f"[아이템정리] {tag} " + ("🔽 아래쪽에 보이던 것을 다 했다 — **위로 살짝 올려** 깔 것이 있나 본다 "
+                          if _tail_rp else "🔁 상자를 깠다 — **아래쪽을 한 번 더 훑는다** ")
+                          + f"(끝에서 {_cl}칸 올라갔다 다시 내려간다)")
                 continue
             if (INV_GEM_HUNT and INV_QS_ON and fams and not qs_busy and not qs_done and pick is None
                     and not capped and not self._item_stop and done < INV_OPEN_MAX):
