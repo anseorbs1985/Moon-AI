@@ -921,7 +921,18 @@ INV_ELX_TIP_BOX  = (150, 120, 400, 165)  # 이름표 '퓨어 엘릭서' — 📏
 #    가방 칸을 한 번 눌러 고르고 → 빠른 칸을 눌러 올리고 → 아래로 짧게 끌어 자동 사용을 켠다 (첫째 칸과 같은 방법).
 #    그 칸에 **남은 숫자가 있으면** 건드리지 않는다 · 가방에서 두 번 눌러 먹지 않는다
 INV_QS2_ON       = True
-INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4, "qs_cube": 10}
+INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4, "qs_cube": 10, "qs_grow": 4}
+# 🧪 **성장의 물약(10%)** 도 빠른 칸 **4번째** (2026-12-09 사용자 #07 녹화 rec9: *"성장의물약 (10%)짜리는 기존에 아이템을
+#    다 사용햇기 때문에 이걸 넣어줬어 기존에 아이템이 있으면 아래에 배치하지말고 다 쓰면 배치해줘"* · *"빠른칸 4번째에
+#    성장의 비약인가가 있어 … 다 쓰면은 성장의물약을 넣어주고 기존께 계속 사용중이면은 냅두고"*)
+#    → 그 칸(성장 비약 자리)이 **비었을 때만** 올린다. 한 칸에 두 종류라 하나를 올리면 그 칸 종류는 전부 건드리지 않는다.
+#    ⚠ 물약은 개수가 적어(2) 노란 숫자 점이 0~4 뿐이다 (📏 기준 15) → 숫자로는 '비었다' 로 보인다.
+#      그래서 **그 칸에 성장의 물약 그림이 살아 있나** 를 따로 본다 (가방 그림을 빠른 칸에 댄다 — 다이아몬드와 같은 방법).
+#    📏 rec9 — 올린 뒤 그 칸 그림 0.86~0.95 · 밝기 242~251 / 올리기 전(다 쓴 비약) 0.27~0.48 · 밝기 163 /
+#       다른 화면 800장 그 칸 최고 0.70
+INV_QS2_TPL_LIVE = ("qs_grow",)
+INV_QS2_TPL_MIN  = 0.80
+INV_QS2_TPL_COL  = 70.0
 # 🎲 **수호자의 행운 큐브 (이벤트)** → 오른쪽 아래 빠른 칸 줄 **4번째** (2026-12-02 사용자 #01 녹화 rec5 ·
 #    *"그리고 아래에 배치하는것도 해줘야해 그 위치에"*). 그 줄도 칸 사이가 31.6 이라 첫째(211)부터 세면 **10번째**(495,274).
 #    사용자 시범: 가방에서 큐브 한 번 → 그 칸 → 아래로 끌기(자동) — 3·4번째와 같은 방법.
@@ -1062,6 +1073,18 @@ INV_GEM_TEN_IMG  = "cnt_ten"      # click_templates/cnt_ten.png — 은빛 다�
 INV_GEM_FAST_NAP  = (0.30, 0.55)  # 두 번 누른 뒤 칸을 다시 보기까지
 INV_GEM_FAST_SAME = 4             # 칸이 이만큼 연달아 안 바뀌면 그만 (재사용 대기 등)
 INV_GEM_FAST_MAX  = 14            # 한 칸에 최대 몇 번 (10개 + 여유)
+# 🔴🔵 **드래곤의 루비 · 드래곤의 사파이어** (2026-12-09 사용자 #07 녹화 rec9: *"드래곤의 루비, 드래곤의 사파이어는,
+#    그 주황색 드래곤의다이아몬드 처럼 15개인가 10개인가 이하면 그냥 다 먹어주고 안먹어지면 패스하고"* —
+#    시범에서 루비 12개 · 사파이어 15개를 그 칸을 따닥따닥 눌러 다 먹었다)
+#    → 개수가 **한 자리 · 10~19** 면 다이아몬드처럼 빠르게 연달아 먹는다. 20 이상 · 못 읽으면 **건드리지 않는다**.
+#      안 먹어지면(4번 연달아 안 바뀜 · 두 번) 그 클라에서는 더 누르지 않는다. 빠른 칸에는 올리지 않는다.
+#    ⚠ 루비는 빨강·주황 아이콘 색이 '노란 숫자' 검사에 섞여 12 를 '세 자리' 로 읽었다 → 숫자 색을 더 좁혀
+#      (G ≥ 0.70·R) 오른쪽 끝에 붙은 덩어리만 센다. 십의 자리는 **가는 '1'** 일 때만 10~19 로 본다.
+#    📏 rec9 12·15 → 10~19 · rec5·6 루비 7 → 한 자리 · 루비 20(14장) → 20 이상 · 사파이어 8·9(11장) → 한 자리 ·
+#       rec8 사파이어 11 은 '1' 이 굵게 찍혀 못 읽음 → 둔다 (안전한 쪽)
+INV_GEM_TEEN_GRP  = ("gem_ruby", "gem_sapph")
+INV_GEM_TEEN_EAT  = "gem_eat2"    # 먹을 루비·사파이어 칸 (다이아몬드와 따로 — 한쪽이 안 먹어져도 다른 쪽은 먹는다)
+INV_GEM_TEEN_MAX  = 24            # 한 칸에 최대 몇 번 (19개 + 여유)
 #   🚨 자동 표시는 **다 먹은 뒤에도 남는다** (#04·#08·#12 실측 — 회색 다이아몬드 + 파란 표시 + 숫자 없음).
 #      그래서 '자동이 켜져 있나' 가 아니라 **'숫자가 남아 있나'** 로 다 먹었는지 본다.
 INV_SEL_RING    = 45              # 📏 고른 가방 칸 테두리 밝기 — 고름 65.5 / 평소 22~27
@@ -6418,7 +6441,20 @@ def inv_tpl(name):
 #   🚫 상점은 구매 가격 옆이 **주화 그림(톱니)** 일 때만 확인을 누른다 — 아니면 취소.
 INVX_ON = True
 INVX_GROUPS = {"craft_seal": "craft", "x_coin": "shop", "x_fest": "craft_fest", "x_medal": "collect",
-               "x_alch": "craft_alch"}
+               "x_alch": "craft_alch", "x_gold": "collect_gold"}
+# 🪙 **약탈한 황금 → 아이템 컬렉션 맨 위 줄** (2026-12-09 사용자 #07 녹화 rec9: *"황금색 아이템을 아이템등록을 했고,
+#    그냥 클릭해서 제일 위에 넣어주면 되고"*). 사용자 순서 그대로:
+#    황금 칸 → 정보 창 [등록] → 아이템 컬렉션('약탈한 황금' 으로 걸러져 열린다) → **맨 위 줄 '해적섬의 보물 I'** 의 칸
+#    → 오른쪽 '약탈한 황금' 정보 → 파란 [등록] → **숫자판** (가진 수가 이미 들어 있다 · 1599) [확인]
+#    → '약탈한 황금을(를) 등록하시겠습니까?' [확인] → 컬렉션 ✕ → 가방을 다시 열고 이어서 훑는다.
+#    🚫 단계마다 그 그림을 본 뒤에만 누른다 · 등록하면 황금은 사라진다(게임 규칙 — 사용자가 원한 것) · 다야 안 든다.
+#    ⚠ 이 줄은 15000 개를 모아야 '완성' 이라 '완성' 글자를 보지 않는다 — 확인 창이 닫혔으면 된 것.
+#    📏 rec9 — 그 화면 1.00 / 다른 화면 756장 최고: 맨 위 줄 0.38 · 이름 0.56 (가방 정보 창 0.88 → 오른쪽 칸만 본다) ·
+#       숫자판 0.49 · 확인 창 0.57 · 가방 황금 그림은 다른 녹화의 황금 칸(345~1,663)에만 걸렸다
+INVX_CG_ROW_BOX  = (100, 78, 205, 106)   # 맨 위 줄 이름 '해적섬의 보물 I [추천]' 을 찾는 자리
+INVX_CG_SLOT     = (-34, 30)             # 그 이름 가운데 → 그 줄 첫 칸 (📏 이름 151,92 · 칸 115,122 · 사용자 119,123)
+INVX_CG_NAME_BOX = (420, 92, 500, 122)   # 오른쪽 아이템 정보의 '약탈한 황금'
+INVX_CG_PAD_OK   = (309, 229)            # 숫자판 [확인] (📏 사용자 314,228)
 # 🏅 **아이템 컬렉션 등록** (2026-11-25 사용자 — #01 에서 클로드가 손으로 해 보인 순서 그대로)
 #   탑번개의 훈장(96레벨 달성 기념 축하 상자에서 나온다) → 꾹 → 정보 창 [등록 (1)] → 아이템 컬렉션
 #   (그 아이템으로 걸러져 열린다) → 그 줄의 칸 → 오른쪽 파란 [등록] → '등록하시겠습니까?' [확인]
@@ -7392,6 +7428,36 @@ def inv_qs_cube_live(big, slot=10):
         return None, -1.0, -1.0, -1.0
 
 
+def inv_qs_tpl_live(big, slot, grp):
+    """🧪 빠른 칸 n번째에 그 종류(가방 그림)가 **살아 있나** → (True/False/None, 그림 점수, 색차, 아이콘 밝기)."""
+    import cv2
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        dx = INV_QS_STEP * (slot - 1)
+        ic = big[int(260 * ky):int(278 * ky), int((199 + dx) * kx):int((223 + dx) * kx)].astype(int)
+        br = float(np.percentile(ic.max(2), 95))
+        a = big[int(252 * ky):int(296 * ky), int((190 + dx) * kx):int((234 + dx) * kx)]
+        best, col = -1.0, 999.0
+        for g, t in inv_items():
+            if g != grp:
+                continue
+            t = _inv_fit(t, kx, ky)
+            if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+                continue
+            r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+            _, mx, _, ml = cv2.minMaxLoc(r)
+            if mx > best:
+                p = a[ml[1]:ml[1] + t.shape[0], ml[0]:ml[0] + t.shape[1]].astype(np.float32)
+                best = float(mx)
+                col = float(np.abs(p.mean((0, 1)) - t.astype(np.float32).mean((0, 1))).max())
+        if best < 0:
+            return None, best, col, br
+        return (best >= INV_QS2_TPL_MIN and col <= INV_QS2_TPL_COL and br >= INV_QS_LIVE_BR), best, col, br
+    except Exception:
+        return None, -1.0, 999.0, -1.0
+
+
 def inv_qs_count(big, slot=1):
     """아래 빠른 칸 n번째의 남은 개수 숫자 (노란 점 수 · -1 = 못 봄)."""
     try:
@@ -7451,6 +7517,58 @@ def _inv_is_ten(m):
     hook = int(cs[r - 6:r - 4].sum())
     return (int(cs[r]) >= 4 and int(cs[r - 1]) == 0 and int(cs[r - 2]) >= 3 and int(cs[r - 3]) == 0
             and int(cs[r - 4]) >= 4 and hook <= 2 and int(cs[:r - 6].sum()) == 0)
+
+
+def inv_gem_teen(big, cx, cy):
+    """🔴🔵 루비·사파이어 칸 개수 → (종류, 설명). 종류: 'one'(1~9) · 'teen'(10~19) · 'none' · 'many'(20+·애매) · 'dim' · '?'."""
+    import cv2
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        ic = big[cy - int(round(11 * ky)):cy + int(round(3 * ky)), cx - int(round(10 * kx)):cx + int(round(10 * kx))]
+        a = big[cy + int(round(3 * ky)):cy + int(round(14 * ky)), cx - int(round(8 * kx)):cx + int(round(18 * kx))]
+        if a.size == 0 or ic.size == 0:
+            return "?", "칸 밖"
+        br = float(np.percentile(ic.max(2), 95))
+        if br < INV_GEM_EAT_BR:
+            return "dim", f"아이콘 밝기 {br:.0f}"
+        if abs(kx - 1) > 0.02 or abs(ky - 1) > 0.02:
+            a = cv2.resize(a, (26, 11), interpolation=cv2.INTER_AREA)
+        a = a.astype(int)
+        R, G, B = a[:, :, 2], a[:, :, 1], a[:, :, 0]
+        m = (R >= 170) & (G >= 0.70 * R) & (B <= 0.62 * R) & (R - B >= 70)
+        cs = m.sum(0)
+        runs, st = [], None
+        for i, c in enumerate(list(cs) + [0]):
+            if c > 0 and st is None:
+                st = i
+            elif c == 0 and st is not None:
+                if int(cs[st:i].sum()) >= 3:
+                    runs.append((st, i))
+                st = None
+        if not runs:
+            return "none", "숫자 안 보임"
+        keep = [runs[-1]]
+        for r in reversed(runs[:-1]):          # 오른쪽 끝 숫자에 붙은 것만 (멀리 떨어진 것은 아이콘 색)
+            if keep[0][0] - r[1] <= 2:
+                keep.insert(0, r)
+            else:
+                break
+        if keep[-1][1] < 19:
+            return "many", f"숫자가 오른쪽 끝에 없다 ({keep})"
+        if len(keep) == 1:
+            w = keep[0][1] - keep[0][0]
+            return ("one", f"한 자리 (폭 {w})") if w <= 4 else ("many", f"두 자리 이상 (붙음 · 폭 {w})")
+        if len(keep) == 2:
+            s0, e0 = keep[0]
+            col = cs[s0:e0]
+            w0, top, tot = e0 - s0, int(col.max()), int(col.sum())
+            if top >= 4 and (w0 <= 2 or (w0 <= 3 and top >= 0.55 * tot)):
+                return "teen", f"10~19 (앞 숫자 '1' · 폭 {w0})"
+            return "many", f"두 자리 — 앞 숫자가 '1' 이 아니다 (폭 {w0} · 열 {col.tolist()})"
+        return "many", f"세 자리 이상 ({len(keep)} 덩어리)"
+    except Exception as e:
+        return "?", f"오류 {e}"
 
 
 def inv_gem_small(big, cx, cy):
@@ -38929,6 +39047,7 @@ class App(tk.Tk):
                 click_log(f"[아이템정리] {tag} 🧺 아래 빠른 칸을 **다 먹었다/비었다** (남은 숫자 {_qc} · 자동 {_qa}) — "
                           f"물병·다이아몬드가 보이면 그 칸에 올린다")
         # 🧺 빠른 칸 3·4 — 남은 숫자가 있으면 그 물건은 이번에 건드리지 않는다 (두 번 눌러 먹지도 않는다)
+        _qs2_busy = {}                   # 칸 번호 → 남은 게 있는 까닭 ('' = 비었다)
         for _g2, _sl in INV_QS2_SLOT.items():
             if not INV_QS2_ON:
                 skip.add(_g2)
@@ -38943,10 +39062,22 @@ class App(tk.Tk):
                     skip.add(_g2)
                     click_log(f"[아이템정리] {tag} 🎲 빠른 칸 큐브 자리를 못 봤다 — 이번엔 큐브를 건드리지 않는다")
                 continue
-            _c2 = inv_qs_count(big, _sl)
-            if _c2 >= INV_QS2_CNT_MIN:
+            if _sl not in _qs2_busy:
+                _c2 = inv_qs_count(big, _sl)
+                _qw = f"숫자 점 {_c2}" if _c2 >= INV_QS2_CNT_MIN else ""
+                if not _qw:
+                    # 🧪 숫자가 작은 물약(성장의 물약 2개 등)은 숫자 점으로 안 보인다 → 그 칸 그림이 살아 있나
+                    for _gt in INV_QS2_TPL_LIVE:
+                        if INV_QS2_SLOT.get(_gt) != _sl:
+                            continue
+                        _tl, _tv, _tc, _tb = inv_qs_tpl_live(big, _sl, _gt)
+                        if _tl:
+                            _qw = f"{_gt} 그림 {_tv:.2f} · 색차 {_tc:.0f} · 밝기 {_tb:.0f}"
+                            break
+                _qs2_busy[_sl] = _qw
+            if _qs2_busy[_sl]:
                 skip.add(_g2)
-                click_log(f"[아이템정리] {tag} 🧺 빠른 칸 {_sl}번째에 **남은 게 있다** (숫자 점 {_c2}) — "
+                click_log(f"[아이템정리] {tag} 🧺 빠른 칸 {_sl}번째에 **남은 게 있다** ({_qs2_busy[_sl]}) — "
                           f"{_g2} 는 건드리지 않는다")
         # 🔁 **상자를 깠으면 아래쪽을 한 번 더 훑는다** (2026-11-25 사용자: *"6번 클라 왜 하다가 꺼버리냐 ? 왜 마무리를
         #    제대로 안하냐"*) — 96레벨 상자 등에서 나온 물건(뽑기팩·훈장)은 **아래쪽(끝)에 늦게**
@@ -39133,7 +39264,9 @@ class App(tk.Tk):
                         continue
                     if g in INV_QS2_SLOT:
                         # 🧺 빠른 칸 3·4 — 두 번 누르지 않고 그 칸에 올린다 · 한 클라에 한 번
+                        #    (같은 칸을 쓰는 다른 종류도 이번엔 건드리지 않는다 — 성장 비약 ↔ 성장의 물약)
                         skip.add(g)
+                        skip.update(_k for _k, _v in INV_QS2_SLOT.items() if _v == INV_QS2_SLOT[g])
                         stick = None
                         if self._inv_qs_place(tag, P, anc, cx, cy, g, slot=INV_QS2_SLOT[g]):
                             done += 1
@@ -39148,9 +39281,10 @@ class App(tk.Tk):
                             done += 1
                         nap(random.uniform(*INV_GAP))
                         continue
-                    if g == INV_GEM_EAT_GRP:
-                        # ⚡ 10개 이하 다이아몬드 — 창을 기다리지 않고 그 칸을 빠르게 연달아 먹는다
-                        _fr = self._inv_gem_eat_fast(anc, tag, P, L, T, cx, cy, big, grab)
+                    if g in (INV_GEM_EAT_GRP, INV_GEM_TEEN_EAT):
+                        # ⚡ 10개 이하 다이아몬드 · 19개 이하 루비·사파이어 — 창을 기다리지 않고 그 칸을 빠르게 연달아 먹는다
+                        _fr = self._inv_gem_eat_fast(anc, tag, P, L, T, cx, cy, big, grab,
+                                                     teen=(g == INV_GEM_TEEN_EAT))
                         if _fr == "stop":
                             return done
                         stick = None
@@ -39162,7 +39296,8 @@ class App(tk.Tk):
                             fails[g] = fails.get(g, 0) + 1
                             if fails[g] >= 2:
                                 skip.add(g)
-                                click_log(f"[아이템정리] {tag} ⏭ 작은 다이아몬드가 안 먹어진다 — 이 클라에서 더 누르지 않는다")
+                                click_log(f"[아이템정리] {tag} ⏭ " + ("루비·사파이어" if g == INV_GEM_TEEN_EAT else "작은 다이아몬드")
+                                          + "가 안 먹어진다 — 이 클라에서 더 누르지 않는다")
                         nap(random.uniform(*INV_GAP))
                         continue
                     before = big
@@ -39537,6 +39672,8 @@ class App(tk.Tk):
         """🛠 꾹 눌러 제작('craft') · 시즌 상점 교환('shop') → 'ok' · 'skip'(아무것도 안 바뀜) · 'stop'."""
         self._invx_ctx = (anc, L, T)
         try:
+            if kind == "collect_gold":
+                return self._invx_collect_gold(anc, tag, L, T, cx, cy)
             if kind in INVX_KINDS:
                 return self._invx_craft(anc, tag, L, T, cx, cy, kind)
             if kind in INVX_COLL:
@@ -39733,6 +39870,63 @@ class App(tk.Tk):
             return "skip"
         click_log(f"[아이템정리] {tag} 🏅 ✅ **{nm}** 을(를) 아이템 컬렉션에 등록했다")
         self.status.set(f"🎴 {tag} {nm} 컬렉션 등록")
+        return "ok"
+
+    def _invx_collect_gold(self, anc, tag, L, T, cx, cy):
+        """🪙 약탈한 황금 → 아이템 컬렉션 맨 위 줄(해적섬의 보물 I) 에 가진 만큼 등록 → 'ok' · 'skip' · 'stop'."""
+        x, y, v, b = self._invx_open_info(anc, tag, L, T, cx, cy, "invx_link_coll")
+        if x is None:
+            return self._invx_info_close(anc, tag, L, T, b)
+        kx, ky = self._invx_k(b)
+        self._invx_coll_nap()
+        self._invx_tap_px(tag, L, T, x, y)                      # 정보 창 [등록]
+        x, y, v, b = self._invx_wait(anc, "invx_co_title", tmax=INVX_SEE_SLOW)
+        if x is None:
+            return self._invx_unknown(tag, b, "아이템 컬렉션 창이 안 떴다", v)
+        rx, ry, rv, b = self._invx_wait(anc, "invx_cg_row", tmax=INVX_SEE, box=INVX_CG_ROW_BOX)
+        if rx is None:
+            return self._invx_unknown(tag, b, "컬렉션 맨 위 줄이 '해적섬의 보물 I' 이 아니다", rv)
+        self._invx_coll_nap()
+        self._invx_tap_px(tag, L, T, rx + INVX_CG_SLOT[0] * kx, ry + INVX_CG_SLOT[1] * ky)   # 맨 위 줄 첫 칸
+        x, y, v, b = self._invx_wait(anc, "invx_cg_name", tmax=INVX_SEE, box=INVX_CG_NAME_BOX)
+        if x is None:
+            return self._invx_unknown(tag, b, "오른쪽에 '약탈한 황금' 정보가 안 떴다", v)
+        gx, gy, gv, b = self._invx_wait(anc, "invx_co_reg", tmax=INVX_SEE)
+        if gx is None:
+            return self._invx_unknown(tag, b, "오른쪽 [등록] 이 안 보인다", gv)
+        self._invx_coll_nap()
+        self._invx_tap_px(tag, L, T, gx, gy)                    # 오른쪽 파란 [등록]
+        x, y, v, b = self._invx_wait(anc, "invx_cg_pad", tmax=INVX_SEE)
+        if x is None:
+            return self._invx_unknown(tag, b, "숫자판이 안 떴다", v)
+        self._invx_coll_nap()
+        self._invx_tap(tag, L, T, kx, ky, INVX_CG_PAD_OK)      # 숫자판 [확인] (가진 수 그대로)
+        x, y, v, b = self._invx_wait(anc, "invx_cg_ask", tmax=INVX_SEE)
+        if x is None:
+            return self._invx_unknown(tag, b, "'약탈한 황금을(를) 등록하시겠습니까?' 창이 안 떴다", v)
+        self._invx_coll_nap()
+        self._invx_tap(tag, L, T, kx, ky, INVX_COLL_OK)        # [확인]
+        gone, t0 = False, time.time()
+        while time.time() - t0 < INVX_SEE_SLOW and not self._item_stop:
+            b = grab_window(anc)
+            if (b is not None and invx_find(b, "invx_cg_ask")[0] is None
+                    and invx_find(b, "invx_cg_pad")[0] is None):
+                gone = True
+                break
+            nap(random.uniform(*INVX_POLL))
+        self._invx_coll_nap()
+        for _t in range(3):                                     # 컬렉션 ✕ — 그 창이 보일 때만
+            b = grab_window(anc)
+            if invx_find(b, "invx_co_title")[0] is None:
+                break
+            self._invx_tap(tag, L, T, kx, ky, INVX_COLL_X)
+            nap(random.uniform(0.4, 0.7))
+        if not gone:
+            p = self._inv_shot(b, tag, "gold") if b is not None else ""
+            click_log(f"[아이템정리] ⚠ {tag} 🪙 [확인] 뒤에도 확인 창이 남아 있었다 — 창을 닫고 이어서 한다 · 화면 {p}")
+            return "skip"
+        click_log(f"[아이템정리] {tag} 🪙 ✅ **약탈한 황금** 을 아이템 컬렉션 맨 위 줄(해적섬의 보물 I)에 등록했다")
+        self.status.set(f"🎴 {tag} 약탈한 황금 컬렉션 등록")
         return "ok"
 
     def _invx_shop(self, anc, tag, L, T, cx, cy):
@@ -40085,7 +40279,7 @@ class App(tk.Tk):
         click_log(f"[아이템정리] 🚫 {tag} 가방을 다시 못 열었다 — 이 클라는 여기서 끝낸다 · 화면 {p}")
         return False
 
-    def _inv_gem_eat_fast(self, anc, tag, P, L, T, cx, cy, big, grab):
+    def _inv_gem_eat_fast(self, anc, tag, P, L, T, cx, cy, big, grab, teen=False):
         """⚡ 다이아몬드 칸(cx,cy) 을 빠르게 연달아 먹는다 → 먹은 수 · 'stop'.
         두 번 누름 → 0.30~0.55초 → 칸만 다시 본다 (그림이 바뀌었나 · 개수 숫자가 바뀌었나).
         그 칸에 다이아몬드가 없거나 10개를 넘으면(다른 묶음이 밀려 들어옴) 그만 · 가방이 안 보이면 _inv_after 에 맡긴다."""
@@ -40096,7 +40290,9 @@ class App(tk.Tk):
         h = int(14 * kx)
         before = big
         why = "다 먹었다"
-        for _i in range(INV_GEM_FAST_MAX):
+        _grp = INV_GEM_TEEN_GRP if teen else INV_QS_GEM_GRP
+        _nm = "🔴🔵 루비·사파이어" if teen else "💎 작은 다이아몬드"
+        for _i in range(INV_GEM_TEEN_MAX if teen else INV_GEM_FAST_MAX):
             if self._item_stop:
                 return "stop"
             if not self._inv_hand_wait(tag):
@@ -40111,7 +40307,7 @@ class App(tk.Tk):
                 break
             if inv_win_score(b, "inv_open", INV_TAB_BOX) < INV_WIN_MATCH:
                 # 가방 위로 무언가 떴다 — 아는 창이면 닫고, 모르면 멈춘다 (늘 하던 대로)
-                self._inv_last_grp = INV_GEM_EAT_GRP
+                self._inv_last_grp = INV_GEM_TEEN_EAT if teen else INV_GEM_EAT_GRP
                 self._inv_multi = False
                 r = self._inv_after(anc, tag, P, before, cx, cy)
                 if r == "stop":
@@ -40137,7 +40333,7 @@ class App(tk.Tk):
             n += 1
             before = b
             # 그 칸에 아직 다이아몬드가 있고 10개 이하인가 (밀려 들어온 다른 묶음은 그 개수로 다시 판단)
-            hit = [x for x in (inv_find(b) or []) if x[2] in INV_QS_GEM_GRP
+            hit = [x for x in (inv_find(b) or []) if x[2] in _grp
                    and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
             if not hit:
                 # 📏 먹은 칸은 잠깐 빛난다(녹화 rec6) — 그림이 안 맞을 수 있다 → 한 번 쉬고 다시 본다
@@ -40145,17 +40341,17 @@ class App(tk.Tk):
                 b3 = grab()
                 if b3 is not None:
                     b = before = b3
-                    hit = [x for x in (inv_find(b) or []) if x[2] in INV_QS_GEM_GRP
+                    hit = [x for x in (inv_find(b) or []) if x[2] in _grp
                            and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
             if not hit:
                 why = "그 칸에 다이아몬드가 없다 (다 먹었다)"
                 break
-            k, kw = inv_gem_small(b, hit[0][1], hit[0][0])
-            if not (k in ("one", "ten") or k == "none"):
-                why = f"그 칸이 10개 넘는 묶음이다 ({kw}) — 그대로 둔다"
+            k, kw = (inv_gem_teen if teen else inv_gem_small)(b, hit[0][1], hit[0][0])
+            if not (k in ("one", "ten", "teen") or k == "none"):
+                why = f"그 칸이 {'19' if teen else '10'}개 넘는 묶음이다 ({kw}) — 그대로 둔다"
                 break
             cx, cy = hit[0][1], hit[0][0]
-        click_log(f"[아이템정리] {tag} ⚡ 💎 작은 다이아몬드를 **빠르게 연달아** 먹었다 — {n}개 · "
+        click_log(f"[아이템정리] {tag} ⚡ {_nm}를 **빠르게 연달아** 먹었다 — {n}개 · "
                   f"{time.time() - t0:.1f}초 · {why}")
         return n
 
@@ -40168,6 +40364,24 @@ class App(tk.Tk):
         if logs is None:
             logs = self._inv_gem_logs = {}
         for h in hits:
+            if h[2] in INV_GEM_TEEN_GRP:
+                # 🔴🔵 루비·사파이어 — 19개 이하면 먹는다 · 아니면 **아예 건드리지 않는다** (두 번 눌러 먹지 않게 뺀다)
+                k, why = inv_gem_teen(big, h[1], h[0])
+                near = bool(stick and stick[0] == INV_GEM_TEEN_EAT and abs(h[1] - stick[1]) < 14 * kx
+                            and abs(h[0] - stick[2]) < 24 * kx)
+                eat = k in ("one", "teen") or (k == "none" and near)
+                if not eat or INV_GEM_TEEN_EAT in skip:
+                    _lk = (tag, h[2], k)
+                    if not eat and time.time() - logs.get(_lk, 0.0) > 60.0:
+                        logs[_lk] = time.time()
+                        click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} 칸 개수 — {why} → 20개가 넘거나 못 읽었다 — 건드리지 않는다")
+                    continue
+                _lk = (tag, h[2], k)
+                if time.time() - logs.get(_lk, 0.0) > 60.0:
+                    logs[_lk] = time.time()
+                    click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} 칸 개수 — {why} → **19개 이하라 그냥 먹는다**")
+                out.append((h[0], h[1], INV_GEM_TEEN_EAT, h[3], h[4]))
+                continue
             if h[2] in INV_QS_GEM_GRP:
                 k, why = inv_gem_small(big, h[1], h[0])
                 near = bool(stick and stick[0] == INV_GEM_EAT_GRP and abs(h[1] - stick[1]) < 14 * kx
@@ -40311,6 +40525,11 @@ class App(tk.Tk):
         if slot > 1:
             # 셋째·넷째 칸은 고를 때 빠른 칸 줄 전체가 파랗게 빛나 자동 표시로는 못 가린다 → 남은 숫자로 본다
             qc = inv_qs_count(b, slot) if b is not None else -1
+            if qc < INV_QS2_CNT_MIN and g in INV_QS2_TPL_LIVE and b is not None:
+                _tl, _tv, _tc, _tb = inv_qs_tpl_live(b, slot, g)
+                if _tl:
+                    qc = INV_QS2_CNT_MIN          # 🧪 숫자는 작아 안 보여도 그 칸 그림이 살아 있다
+                    click_log(f"[아이템정리] {tag} 🧪 빠른 칸 {slot}번째 {g} 그림 {_tv:.2f} · 밝기 {_tb:.0f} — 올라갔다")
             if qc >= INV_QS2_CNT_MIN:
                 click_log(f"[아이템정리] {tag} 🧺 **{g}** 를 아래 빠른 칸 {slot}번째에 올리고 자동 사용을 켰다 "
                           f"(숫자 점 {qc} · 파란 점 {qa})")
