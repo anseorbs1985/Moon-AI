@@ -962,6 +962,15 @@ INV_OK_BOX    = (255, 215, 370, 285)  # [모두 확인] 을 찾는 자리
 #      평소 수량 창 1.00 그대로 · 수량 창이 아닌 화면 451장 최고 0.50(수량) · 0.55([모두 확인]) — 기준 0.85.
 INV_MATCH     = 0.80              # 아이템 그림 (📏 고른 칸이 화면마다 0.80~1.00 · 걸러내는 것은 색 차이)
 INV_COLOR_MAX = 12.0              # 평균 색 차이 (📏 고른 칸 ≤3.6 · 다른 색 같은 모양 ≥30.7)
+# 🔒 2026-12-09 사용자: "열쇠로 잠군거는 좀 냅둬 무시하고 다른거 넘어가" — #08 에 **빨간 자물쇠로 잠근
+#    드래곤의 다이아몬드(10개)** 가 작은 다이아몬드 그림(0.98)에 걸려 '10개 이하라 먹는다' 로 계속 눌렀다.
+#    → 칸 왼쪽 아래에 빨간 자물쇠가 있으면 **그 칸은 없는 것으로** 친다 (어떤 종류로 걸려도 · 다른 칸은 그대로).
+#    그림 `invx_lock_red.png` (9x9 · 546 창 · 칸 가운데 기준 x-16..-7, y+2..+11) + 순수 빨강 점.
+#    📏 진짜(#08) 그림 1.00 · 빨강 27점 / 저장 화면 700장 등록 칸 1036개: 그림 최고 0.54 · 빨강 최고 20(그림 0.37)
+#    ⚠ 장비의 **흰 자물쇠**는 보지 않는다 (사용자가 말한 것은 빨간 자물쇠 · 등록 아이템에는 한 번도 없었다).
+INV_LOCK_ON    = True
+INV_LOCK_MATCH = 0.65             # 자물쇠 그림 (📏 진짜 1.00 · 아닌 칸 ≤0.54)
+INV_LOCK_RED   = 12               # 순수 빨강 점 (R>190 · G<60 · B<50) (📏 진짜 27 · 아닌 칸 ≤20 — 그림과 **둘 다** 넘어야)
 INV_WIN_MATCH = 0.85              # 가방 탭·결과·수량 창 (📏 그 창 1.00 · 아닐 때 ≤0.61)
 INV_OK_MATCH  = 0.80              # [모두 확인] (📏 그 창 1.00 · 아닐 때 0.61)
 INV_EMPTY_V   = 8.0               # 빈칸 = 평균 밝기 < 8 이고 밝은 점이 거의 없다 (📏 빈칸 2.5 · 아이템 ≥20.9)
@@ -7154,6 +7163,32 @@ def inv_moved(a, b, maxd=110):
             return True
 
 
+_INV_LOCK_SAID = {}
+
+
+def inv_locked(big, cy, cx):
+    """🔒 칸 왼쪽 아래에 빨간 자물쇠가 있나 → (잠김?, 그림 점수, 빨강 점) · cy, cx = 칸 가운데(창 안 픽셀)."""
+    import cv2
+    try:
+        t = inv_tpl("invx_lock_red")
+        if big is None or t is None:
+            return False, -1.0, 0
+        kx, ky = _inv_k(big)
+        t = _inv_fit(t, kx, ky)
+        y0, y1 = max(0, int(cy - 1 * ky)), int(cy + 15 * ky)
+        x0, x1 = max(0, int(cx - 20 * kx)), int(cx - 2 * kx)
+        a = big[y0:y1, x0:x1]
+        if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+            return False, -1.0, 0
+        v = float(cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED).max())
+        b = big[max(0, int(cy + 2 * ky)):int(cy + 14 * ky), max(0, int(cx - 18 * kx)):int(cx - 4 * kx)].astype(int)
+        red = int(((b[..., 2] > 190) & (b[..., 1] < 60) & (b[..., 0] < 50)).sum())
+        red = int(round(red / max(0.01, kx * ky)))
+        return (v >= INV_LOCK_MATCH and red >= INV_LOCK_RED), v, red
+    except Exception:
+        return False, -1.0, 0
+
+
 def inv_find(big, skip=()):
     """보이는 칸에서 등록한 아이템 → [(y, x, 종류, 점수, 색차)] 위에서부터 (창 안 픽셀 · 칸 가운데)."""
     import cv2
@@ -7203,9 +7238,20 @@ def inv_find(big, skip=()):
         kx, ky = _inv_k(big)
     except Exception:
         kx = ky = 1.0
+    _lk = []      # 🔒 빨간 자물쇠 칸 — 그 칸은 다른 종류로도 다시 잡지 않는다
     for o in sorted(out, key=lambda o: -o[3]):
-        if any(abs(o[1] - k[1]) < 14 * kx and abs(o[0] - k[0]) < 14 * ky for k in keep):
+        if any(abs(o[1] - k[1]) < 14 * kx and abs(o[0] - k[0]) < 14 * ky for k in keep + _lk):
             continue
+        if INV_LOCK_ON:
+            _l = inv_locked(big, o[0], o[1])
+            if _l[0]:
+                _lk.append(o)
+                _n = time.time()
+                if _n - _INV_LOCK_SAID.get(o[2], 0) > 60:
+                    _INV_LOCK_SAID[o[2]] = _n
+                    click_log(f"[아이템정리] 🔒 {o[2]} 칸에 **빨간 자물쇠** (그림 {_l[1]:.2f} · 빨강 {_l[2]}) — "
+                              f"잠근 것이라 건드리지 않고 넘어간다")
+                continue
         keep.append(o)
     return sorted(keep)
 
