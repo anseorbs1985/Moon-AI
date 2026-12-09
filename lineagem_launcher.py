@@ -1070,7 +1070,12 @@ INV_GEM_TEN_IMG  = "cnt_ten"      # click_templates/cnt_ten.png — 은빛 다�
 # ⚡ **작은 다이아몬드는 빠르게 연달아 먹는다** (2026-12-03 사용자: *"금방 먹은 빨간색 드래곤의 다이아몬드는 그냥
 #    빨리 먹어버려"*). 📏 11:18 #09 — 2개 먹는 데 9초 (두 번 누름 → 창 기다림 1.6초 → '변화 없음' → 참을성 쉼 1.4~2.4초).
 #    시범(사용자)은 그 칸을 계속 따닥따닥 눌렀다 → 창을 기다리지 않고 **두 번 누름 → 짧게 쉼 → 칸만 다시 본다**.
-INV_GEM_FAST_NAP  = (0.30, 0.55)  # 두 번 누른 뒤 칸을 다시 보기까지
+INV_GEM_FAST_NAP  = (0.16, 0.30)  # 두 번 누른 뒤 칸을 다시 보기까지 (전 0.30~0.55 · 2026-12-10 사용자: 좀 빨리 — 실수 없는 한도의 50~70%)
+INV_GEM_FAST_HUH  = (0.06, (0.25, 0.55))   # 가끔 멈칫 (확률, 초) — 사람처럼 (전 8% · 0.3~0.7)
+INV_GEM_GLOW_NAP  = (0.38, 0.58)  # 먹은 칸이 빛나서 그림이 안 맞을 때 한 번 쉬고 다시 본다 (전 0.45~0.70)
+#   📏 2026-12-10 실측 — 한 개에 약 2초 (#08 루비 9개 18.2초): 가방 전체 훑기(inv_find)가 한 번에 0.43초 ·
+#      빛남 때문에 두 번 훑는 일이 잦았다 → 이제 **그 칸 둘레만** 그 종류 그림으로 본다 (몇 ms) ·
+#      누르기 전에도 그 칸이 아직 그 다이아몬드인지 본다 (늦게 밀려 들어온 다른 물건을 두 번 누르지 않게)
 INV_GEM_FAST_SAME = 4             # 칸이 이만큼 연달아 안 바뀌면 그만 (재사용 대기 등)
 INV_GEM_FAST_MAX  = 14            # 한 칸에 최대 몇 번 (10개 + 여유)
 # 🔴🔵 **드래곤의 루비 · 드래곤의 사파이어** (2026-12-09 사용자 #07 녹화 rec9: *"드래곤의 루비, 드래곤의 사파이어는,
@@ -6455,6 +6460,13 @@ INVX_CG_ROW_BOX  = (100, 78, 205, 106)   # 맨 위 줄 이름 '해적섬의 보�
 INVX_CG_SLOT     = (-34, 30)             # 그 이름 가운데 → 그 줄 첫 칸 (📏 이름 151,92 · 칸 115,122 · 사용자 119,123)
 INVX_CG_NAME_BOX = (420, 92, 500, 122)   # 오른쪽 아이템 정보의 '약탈한 황금'
 INVX_CG_PAD_OK   = (309, 229)            # 숫자판 [확인] (📏 사용자 314,228)
+# ⚡ 약탈한 황금은 빠르게 (2026-12-10 사용자: *"컬렉션에 좀 빠르게는 어려울까 … 실수하지않고 너가할수잇는
+#    한도의 50~70%"*) — 단계마다 **그 창 그림을 본 뒤에만** 누르는 것은 그대로 · 쉬는 시간만 줄인다.
+#    📏 사용자 녹화(rec9) 한 번 약 12초 · 예전 우리 약 40~50초 (단계 사이 3~5초 + 그림 본 뒤 1~3초 + 25% 1~4초 멈칫)
+INVX_CG_NAP      = (0.5, 1.0)             # 단계 사이 (다른 컬렉션은 3~5초 그대로)
+INVX_CG_BUF      = (0.3, 0.6)             # 창 그림을 본 뒤 (다른 것은 1~3초 그대로)
+INVX_CG_STEP     = (0.12, 0.25)           # 누른 뒤
+INVX_CG_PAUSE    = (0.10, (0.4, 1.2))     # 가끔 멈칫 (확률, 초)
 # 🏅 **아이템 컬렉션 등록** (2026-11-25 사용자 — #01 에서 클로드가 손으로 해 보인 순서 그대로)
 #   탑번개의 훈장(96레벨 달성 기념 축하 상자에서 나온다) → 꾹 → 정보 창 [등록 (1)] → 아이템 컬렉션
 #   (그 아이템으로 걸러져 열린다) → 그 줄의 칸 → 오른쪽 파란 [등록] → '등록하시겠습니까?' [확인]
@@ -7225,8 +7237,9 @@ def inv_locked(big, cy, cx):
         return False, -1.0, 0
 
 
-def inv_find(big, skip=()):
-    """보이는 칸에서 등록한 아이템 → [(y, x, 종류, 점수, 색차)] 위에서부터 (창 안 픽셀 · 칸 가운데)."""
+def inv_find(big, skip=(), only=None, near=None):
+    """보이는 칸에서 등록한 아이템 → [(y, x, 종류, 점수, 색차)] 위에서부터 (창 안 픽셀 · 칸 가운데).
+    only = 이 종류만 본다 · near = (cy, cx) 그 칸 둘레만 본다 (⚡ 다이아몬드 빨리 먹기 — 2026-12-10)."""
     import cv2
     import numpy as np
     out = []
@@ -7234,13 +7247,22 @@ def inv_find(big, skip=()):
         kx, ky = _inv_k(big)
         x0, y0, x1, y1 = INV_LIST
         X0, Y0 = int(x0 * kx), int(y0 * ky)
-        a = big[Y0:int(y1 * ky), X0:int(x1 * kx)]
+        LY0, LY1 = Y0, int(y1 * ky)              # 목록 위·아래 끝 (반쯤 잘린 칸 거르기)
+        if near is not None:
+            _ny, _nx = int(near[0]), int(near[1])
+            _X1 = int(x1 * kx)
+            nX0 = max(X0, _nx - int(30 * kx))
+            nY0 = max(Y0, _ny - int(30 * ky))
+            a = big[nY0:min(LY1, _ny + int(30 * ky)), nX0:min(_X1, _nx + int(30 * kx))]
+            X0, Y0 = nX0, nY0
+        else:
+            a = big[Y0:LY1, X0:int(x1 * kx)]
         _mins = inv_meta().get("min") or {}      # 종류별 더 높은 기준 (은색 상자 ↔ 은색 카드)
         # 📐 그림이 칸 가운데 기준(x-12, y-12)으로 잘리지 않은 종류는 그만큼 되돌린다 (2026-11-26 —
         #    명예 코인 Choice 는 아래 코인 줄만 잘랐다. 안 되돌리면 맨 아래 줄 칸을 '반쯤 잘린 칸' 으로 버린다)
         _offs = inv_meta().get("off") or {}
         for g, t0 in inv_items():
-            if g in skip:
+            if g in skip or (only is not None and g not in only):
                 continue
             t = _inv_fit(t0, kx, ky)
             if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
@@ -7258,7 +7280,7 @@ def inv_find(big, skip=()):
                     continue
                 # 칸이 목록 안에 다 들어와 있어야 한다 (반쯤 잘린 칸은 다음 화면에서)
                 # (15 → 13 · 2026-11-26 — 맨 아래 줄은 가운데 199~200 · 칸 끝 212 인데 214 를 1칸 넘어 버렸다)
-                if cy - 13 * ky < Y0 or cy + 13 * ky > Y0 + a.shape[0]:
+                if cy - 13 * ky < LY0 or cy + 13 * ky > LY1:
                     continue
                 p = a[y:y + t.shape[0], x:x + t.shape[1]].astype(np.float32)
                 col = float(np.abs(p.mean((0, 1)) - tm).max())
@@ -39703,7 +39725,7 @@ class App(tk.Tk):
         click_at(L + int(x), T + int(y))
         invx_human_nap(INVX_STEP)
 
-    def _invx_wait(self, anc, name, tmax=None, box=None, thr=None):
+    def _invx_wait(self, anc, name, tmax=None, box=None, thr=None, buf=None):
         """그 그림이 뜰 때까지 → (x, y, 점수, 화면) · 못 보면 (None, None, 최고점수, 마지막 화면)."""
         t0 = time.time()
         best, last = -1.0, None
@@ -39715,7 +39737,7 @@ class App(tk.Tk):
                 last = b
                 x, y, v = invx_find(b, name, box, thr)
                 if x is not None:
-                    calm_nap(INVX_BUFFER)          # ⏳ 버퍼링 구간 — 1~3초 더
+                    calm_nap(INVX_BUFFER if buf is None else buf)   # ⏳ 버퍼링 구간 — 1~3초 더 (황금은 짧게)
                     b2 = grab_window(anc)
                     if b2 is not None:
                         x2, y2, v2 = invx_find(b2, name, box, thr)
@@ -39739,11 +39761,11 @@ class App(tk.Tk):
         finally:
             pyautogui.mouseUp(x, y)
 
-    def _invx_open_info(self, anc, tag, L, T, cx, cy, link):
+    def _invx_open_info(self, anc, tag, L, T, cx, cy, link, buf=None):
         """칸을 꾹 눌러 정보 창의 그 글자(link)를 찾는다 — 첫 누름이 창 띄우기로만 먹으면 한 번 더."""
         for _t in range(2):
             self._invx_hold(tag, L, T, cx, cy)
-            r = self._invx_wait(anc, link, tmax=2.0)
+            r = self._invx_wait(anc, link, tmax=2.0, buf=buf)
             if r[0] is not None:
                 return r
             _p = ""
@@ -39872,40 +39894,57 @@ class App(tk.Tk):
         self.status.set(f"🎴 {tag} {nm} 컬렉션 등록")
         return "ok"
 
+    def _invx_cg_nap(self):
+        """⚡ 황금 단계 사이 — 0.6~1.2초 랜덤 (다른 컬렉션은 3~5초)."""
+        nap(random.uniform(*INVX_CG_NAP) * random.uniform(0.95, 1.10))
+
+    def _invx_cg_tap(self, tag, L, T, x, y):
+        """⚡ 황금 전용 누르기 — 가라앉은 뒤 누르고 짧게 쉰다 (가끔 멈칫)."""
+        if not self._inv_hand_wait(tag):
+            raise RuntimeError("멈춤")
+        screen_calm(L + int(x), T + int(y))
+        click_at(L + int(x), T + int(y))
+        calm_nap(INVX_CG_STEP)
+        if random.random() < INVX_CG_PAUSE[0]:
+            nap(random.uniform(*INVX_CG_PAUSE[1]))
+
     def _invx_collect_gold(self, anc, tag, L, T, cx, cy):
-        """🪙 약탈한 황금 → 아이템 컬렉션 맨 위 줄(해적섬의 보물 I) 에 가진 만큼 등록 → 'ok' · 'skip' · 'stop'."""
-        x, y, v, b = self._invx_open_info(anc, tag, L, T, cx, cy, "invx_link_coll")
+        """🪙 약탈한 황금 → 아이템 컬렉션 맨 위 줄(해적섬의 보물 I) 에 가진 만큼 등록 → 'ok' · 'skip' · 'stop'.
+        ⚡ 2026-12-10 — 그림을 본 뒤에만 누르는 것은 그대로 · 쉬는 시간만 짧게 (INVX_CG_*)."""
+        _t0 = time.time()
+        _B = INVX_CG_BUF
+        x, y, v, b = self._invx_open_info(anc, tag, L, T, cx, cy, "invx_link_coll", buf=_B)
         if x is None:
             return self._invx_info_close(anc, tag, L, T, b)
         kx, ky = self._invx_k(b)
-        self._invx_coll_nap()
-        self._invx_tap_px(tag, L, T, x, y)                      # 정보 창 [등록]
-        x, y, v, b = self._invx_wait(anc, "invx_co_title", tmax=INVX_SEE_SLOW)
+        self._invx_cg_nap()
+        self._invx_cg_tap(tag, L, T, x, y)                      # 정보 창 [등록]
+        x, y, v, b = self._invx_wait(anc, "invx_co_title", tmax=INVX_SEE_SLOW, buf=_B)
         if x is None:
             return self._invx_unknown(tag, b, "아이템 컬렉션 창이 안 떴다", v)
-        rx, ry, rv, b = self._invx_wait(anc, "invx_cg_row", tmax=INVX_SEE, box=INVX_CG_ROW_BOX)
+        rx, ry, rv, b = self._invx_wait(anc, "invx_cg_row", tmax=INVX_SEE, box=INVX_CG_ROW_BOX, buf=_B)
         if rx is None:
             return self._invx_unknown(tag, b, "컬렉션 맨 위 줄이 '해적섬의 보물 I' 이 아니다", rv)
-        self._invx_coll_nap()
-        self._invx_tap_px(tag, L, T, rx + INVX_CG_SLOT[0] * kx, ry + INVX_CG_SLOT[1] * ky)   # 맨 위 줄 첫 칸
-        x, y, v, b = self._invx_wait(anc, "invx_cg_name", tmax=INVX_SEE, box=INVX_CG_NAME_BOX)
+        self._invx_cg_nap()
+        self._invx_cg_tap(tag, L, T, rx + INVX_CG_SLOT[0] * kx, ry + INVX_CG_SLOT[1] * ky)   # 맨 위 줄 첫 칸
+        x, y, v, b = self._invx_wait(anc, "invx_cg_name", tmax=INVX_SEE, box=INVX_CG_NAME_BOX, buf=_B)
         if x is None:
             return self._invx_unknown(tag, b, "오른쪽에 '약탈한 황금' 정보가 안 떴다", v)
-        gx, gy, gv, b = self._invx_wait(anc, "invx_co_reg", tmax=INVX_SEE)
+        gx, gy, gv, b = self._invx_wait(anc, "invx_co_reg", tmax=INVX_SEE, buf=_B)
         if gx is None:
             return self._invx_unknown(tag, b, "오른쪽 [등록] 이 안 보인다", gv)
-        self._invx_coll_nap()
-        self._invx_tap_px(tag, L, T, gx, gy)                    # 오른쪽 파란 [등록]
-        x, y, v, b = self._invx_wait(anc, "invx_cg_pad", tmax=INVX_SEE)
+        self._invx_cg_nap()
+        self._invx_cg_tap(tag, L, T, gx, gy)                    # 오른쪽 파란 [등록]
+        x, y, v, b = self._invx_wait(anc, "invx_cg_pad", tmax=INVX_SEE, buf=_B)
         if x is None:
             return self._invx_unknown(tag, b, "숫자판이 안 떴다", v)
-        self._invx_coll_nap()
-        self._invx_tap(tag, L, T, kx, ky, INVX_CG_PAD_OK)      # 숫자판 [확인] (가진 수 그대로)
-        x, y, v, b = self._invx_wait(anc, "invx_cg_ask", tmax=INVX_SEE)
+        self._invx_cg_nap()
+        self._invx_cg_tap(tag, L, T, INVX_CG_PAD_OK[0] * kx, INVX_CG_PAD_OK[1] * ky)      # 숫자판 [확인] (가진 수 그대로)
+        x, y, v, b = self._invx_wait(anc, "invx_cg_ask", tmax=INVX_SEE, buf=_B)
         if x is None:
             return self._invx_unknown(tag, b, "'약탈한 황금을(를) 등록하시겠습니까?' 창이 안 떴다", v)
-        self._invx_coll_nap()
-        self._invx_tap(tag, L, T, kx, ky, INVX_COLL_OK)        # [확인]
+        self._invx_cg_nap()
+        self._invx_cg_tap(tag, L, T, INVX_COLL_OK[0] * kx, INVX_COLL_OK[1] * ky)   # [확인]
         gone, t0 = False, time.time()
         while time.time() - t0 < INVX_SEE_SLOW and not self._item_stop:
             b = grab_window(anc)
@@ -39914,18 +39953,18 @@ class App(tk.Tk):
                 gone = True
                 break
             nap(random.uniform(*INVX_POLL))
-        self._invx_coll_nap()
+        self._invx_cg_nap()
         for _t in range(3):                                     # 컬렉션 ✕ — 그 창이 보일 때만
             b = grab_window(anc)
             if invx_find(b, "invx_co_title")[0] is None:
                 break
-            self._invx_tap(tag, L, T, kx, ky, INVX_COLL_X)
-            nap(random.uniform(0.4, 0.7))
+            self._invx_cg_tap(tag, L, T, INVX_COLL_X[0] * kx, INVX_COLL_X[1] * ky)
+            nap(random.uniform(0.3, 0.5))
         if not gone:
             p = self._inv_shot(b, tag, "gold") if b is not None else ""
             click_log(f"[아이템정리] ⚠ {tag} 🪙 [확인] 뒤에도 확인 창이 남아 있었다 — 창을 닫고 이어서 한다 · 화면 {p}")
             return "skip"
-        click_log(f"[아이템정리] {tag} 🪙 ✅ **약탈한 황금** 을 아이템 컬렉션 맨 위 줄(해적섬의 보물 I)에 등록했다")
+        click_log(f"[아이템정리] {tag} 🪙 ✅ **약탈한 황금** 을 아이템 컬렉션 맨 위 줄(해적섬의 보물 I)에 등록했다 ({time.time() - _t0:.1f}초)")
         self.status.set(f"🎴 {tag} 약탈한 황금 컬렉션 등록")
         return "ok"
 
@@ -40299,8 +40338,8 @@ class App(tk.Tk):
                 return "stop"
             self._inv_dbl(L + cx, T + cy)
             nap(random.uniform(*INV_GEM_FAST_NAP))
-            if random.random() < 0.08:
-                nap(random.uniform(0.3, 0.7))                 # 가끔 멈칫 (사람처럼)
+            if random.random() < INV_GEM_FAST_HUH[0]:
+                nap(random.uniform(*INV_GEM_FAST_HUH[1]))    # 가끔 멈칫 (사람처럼)
             b = grab()
             if b is None:
                 why = "화면을 못 찍었다"
@@ -40328,20 +40367,26 @@ class App(tk.Tk):
                 if same >= INV_GEM_FAST_SAME:
                     why = f"{same}번 연달아 안 바뀐다 (재사용 대기?)"
                     break
+                # 🛡 다시 누르기 전에 그 칸이 아직 그 다이아몬드인가 (늦게 밀려 들어온 다른 물건을 누르지 않게)
+                if not [x for x in (inv_find(b, only=_grp, near=(cy, cx)) or [])
+                        if abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]:
+                    why = "다시 누르기 전 그 칸에 다이아몬드가 안 보인다 — 그만"
+                    break
                 continue
             same = 0
             n += 1
             before = b
             # 그 칸에 아직 다이아몬드가 있고 10개 이하인가 (밀려 들어온 다른 묶음은 그 개수로 다시 판단)
-            hit = [x for x in (inv_find(b) or []) if x[2] in _grp
+            #    ⚡ 그 칸 둘레만 그 종류 그림으로 본다 (가방 전체 0.43초 → 몇 ms · 2026-12-10)
+            hit = [x for x in (inv_find(b, only=_grp, near=(cy, cx)) or []) if x[2] in _grp
                    and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
             if not hit:
                 # 📏 먹은 칸은 잠깐 빛난다(녹화 rec6) — 그림이 안 맞을 수 있다 → 한 번 쉬고 다시 본다
-                nap(random.uniform(0.45, 0.70))
+                nap(random.uniform(*INV_GEM_GLOW_NAP))
                 b3 = grab()
                 if b3 is not None:
                     b = before = b3
-                    hit = [x for x in (inv_find(b) or []) if x[2] in _grp
+                    hit = [x for x in (inv_find(b, only=_grp, near=(cy, cx)) or []) if x[2] in _grp
                            and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
             if not hit:
                 why = "그 칸에 다이아몬드가 없다 (다 먹었다)"
