@@ -891,12 +891,22 @@ INV_POLY_Y   = 161                    # 그림을 대는 가운데 y
 INV_POLY_CLK = 160                    # 누르는 y (사용자 157)
 INV_POLY_MIN = 0.80
 INV_POLY_GAP = 0.08                   # 1등 − 2등
+# ⏳ **은색 Choice 상자 (시계)** — 2026-12-10 사용자 #01 녹화(rec11): 여섯 칸 중 3번째
+#    「주말 월드 던전 시간 충전석 (각인)」 → [+1] → [모두 확인]. 변신 뽑기팩이 없는 선택 창에서 **이 목록의 그림**을 찾는다.
+#    📏 여섯 칸이 모양이 같고 색만 다르다 — 고른 칸 1.00·색차 0 · 다른 다섯 칸 0.76~0.85 (파랑은 색차 10)
+#       → 기준 0.93 + 색차 8 이하 + 1등−2등 0.08 · 다른 화면 2090장 최고 0.57 · 고른 뒤(빛남) 0.30
+#    못 찾으면 예전처럼 [취소] → 그 상자는 이 클라에서 건너뛴다 (모르는 것은 고르지 않는다).
+INV_PICK_X    = (185, 222, 260, 296, 333, 370)   # 선택 창 칸 가운데 x (앞 셋 = INV_POLY_X)
+INV_PICK_LIST = (("inv_choice_charge", 0.93, 8.0, "⏳ 주말 월드 던전 시간 충전석 (각인)"),)
+INV_PICK_GAP  = 0.08
 # 🧪 먹는 것(성수)은 한 번 먹으면 잠깐 다음 것이 안 먹어진다 — '변화 없음' 두 번이면 건너뛰던 것을
 #    그 종류만 더 기다리며 더 해본다 (2026-11-26 사용자: *"성수는 2개씩만 먹어버리는 로컬들이 있어 끝까지 먹도록"*)
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
 # 2026-12-02 사용자: *"큰물약은 안먹어지면 안먹어도 된다 먹을만큼 먹어주고 축복의성수는 계속 다 먹어줘야한다"*
 #    → 성수만 6 → 12 (큰물약 = bead_red 는 그 밖 종류처럼 안 먹어지면 넘어간다)
-INV_PATIENT     = {"holy_water": 12, "food_soup": 12, "gem_eat": 4}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+INV_PATIENT     = {"holy_water": 12, "food_soup": 12, "gem_eat": 4, "box_purple": 4}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+#   📦 box_purple — 2026-12-10 로컬 #04: 다이아몬드를 빠르게 먹은 2초 뒤 두 번 눌러도 창이 안 떠 건너뛰었다
+#      (3초 뒤 시계 상자 2개는 같은 수량 창으로 잘 깠다 → 게임이 잠깐 입력을 안 받은 것) → 쉬었다 4번까지
 #   🍲 food_soup — 2026-12-03 사용자: *"스프처럼 생긴거는 그냥 다 먹어 시간이 좀 걸리는데 그냥 먹어"* ·
 #      시범 녹화: 누르면 '재사용 대기 시간입니다. 다시 시도해주세요.' 가 뜨고 안 먹어진다 → 성수처럼 쉬었다 다시
 INV_PATIENT_NAP = (1.4, 2.4)          # 그 종류가 안 먹어졌으면 이만큼 더 쉬고 다시
@@ -1166,6 +1176,7 @@ INV_GEM_TEN_IMG  = "cnt_ten"      # click_templates/cnt_ten.png — 은빛 다�
 #    시범(사용자)은 그 칸을 계속 따닥따닥 눌렀다 → 창을 기다리지 않고 **두 번 누름 → 짧게 쉼 → 칸만 다시 본다**.
 INV_GEM_FAST_NAP  = (0.16, 0.30)  # 두 번 누른 뒤 칸을 다시 보기까지 (전 0.30~0.55 · 2026-12-10 사용자: 좀 빨리 — 실수 없는 한도의 50~70%)
 INV_GEM_FAST_HUH  = (0.06, (0.25, 0.55))   # 가끔 멈칫 (확률, 초) — 사람처럼 (전 8% · 0.3~0.7)
+INV_GEM_AFTER_NAP = (0.9, 1.6)    # 연달아 먹은 뒤 다음 아이템까지 (2026-12-10 — 바로 다음 상자가 안 열렸다)
 INV_GEM_GLOW_NAP  = (0.38, 0.58)  # 먹은 칸이 빛나서 그림이 안 맞을 때 한 번 쉬고 다시 본다 (전 0.45~0.70)
 #   📏 2026-12-10 실측 — 한 개에 약 2초 (#08 루비 9개 18.2초): 가방 전체 훑기(inv_find)가 한 번에 0.43초 ·
 #      빛남 때문에 두 번 훑는 일이 잦았다 → 이제 **그 칸 둘레만** 그 종류 그림으로 본다 (몇 ms) ·
@@ -6963,6 +6974,46 @@ def inv_choice_poly(big):
     except Exception:
         pass
     return None, sc
+
+
+def inv_choice_pick(big):
+    """🃏 선택 창에서 고를 칸 → (INV_PICK_X 번호 or None, [점수], 이름).
+    ① 변신 뽑기팩(세 칸 · 예전 그대로) ② 없으면 INV_PICK_LIST 의 그림을 여섯 칸에서 (점수 + 색 + 겨루기)."""
+    import cv2
+    import numpy as np
+    _pi, _ps = inv_choice_poly(big)
+    if _pi is not None:
+        return _pi, _ps, "🃏 변신 뽑기팩"
+    try:
+        if big is None:
+            return None, _ps, None
+        kx, ky = _inv_k(big)
+        y = INV_POLY_Y
+        for nm, vmin, cmax, label in INV_PICK_LIST:
+            t0 = inv_tpl(nm)
+            if t0 is None:
+                continue
+            t = _inv_fit(t0, kx, ky)
+            tm = t.astype(np.float32).mean((0, 1))
+            sc = []
+            for x in INV_PICK_X:
+                a = big[int((y - 20) * ky):int((y + 20) * ky), int((x - 20) * kx):int((x + 20) * kx)]
+                if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+                    sc.append((-1.0, 999.0))
+                    continue
+                r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+                _, mx, _, ml = cv2.minMaxLoc(r)
+                p = a[ml[1]:ml[1] + t.shape[0], ml[0]:ml[0] + t.shape[1]].astype(np.float32)
+                sc.append((float(mx), float(np.abs(p.mean((0, 1)) - tm).max())))
+            o = sorted(range(len(sc)), key=lambda i: -sc[i][0])
+            v1, c1 = sc[o[0]]
+            v2 = sc[o[1]][0] if len(o) > 1 else -1.0
+            if v1 >= vmin and c1 <= cmax and v1 - v2 >= INV_PICK_GAP:
+                return o[0], [v for v, _c in sc], label
+            _ps = list(_ps) + [v for v, _c in sc]
+    except Exception:
+        pass
+    return None, _ps, None
 
 
 def inv_win_score(big, name, box):
@@ -39410,6 +39461,8 @@ class App(tk.Tk):
                                                      teen=(g == INV_GEM_TEEN_EAT))
                         if _fr == "stop":
                             return done
+                        if _fr:
+                            nap(random.uniform(*INV_GEM_AFTER_NAP))   # 연달아 먹은 뒤 — 다음 것을 게임이 받을 틈
                         stick = None
                         if _fr > 0:
                             done += _fr
@@ -41238,18 +41291,24 @@ class App(tk.Tk):
                         return "skip"
                     nap(random.uniform(0.45, 0.70))
                     continue
-                _coin = self._inv_coin_pick(anc, tag, P, b)    # 🪙 명예 코인 Choice 면 초록 칸만
+                _pre = inv_choice_pick(b)
+                if _pre[0] is not None and _pre[2] != "🃏 변신 뽑기팩":
+                    # ⏳ 목록의 그림(충전석 각인)이 보인다 — 코인 상자가 아니다 (2026-12-10 rec11: 금색 돌 테두리를
+                    #    코인 칸으로 보고 '초록 칸이 하나가 아니다' 로 [취소] 하려 했다)
+                    _coin = None
+                else:
+                    _coin = self._inv_coin_pick(anc, tag, P, b)    # 🪙 명예 코인 Choice 면 초록 칸만
                 if _coin == "stop":
                     return "stop"
                 if _coin == "cancel":
                     return "same"
                 _pick = "맨 앞 카드"
                 if _coin is None:
-                    _pi, _ps = inv_choice_poly(b)
+                    _pi, _ps, _pn = inv_choice_pick(b)
                     _pss = " · ".join(f"{v:.2f}" for v in _ps)
                     if _pi is not None:
-                        click_at(*P((INV_POLY_X[_pi], INV_POLY_CLK)))   # 🃏 변신 뽑기팩 칸
-                        _pick = f"🃏 변신 뽑기팩 ({_pi + 1}번째 칸 · {_pss})"
+                        click_at(*P((INV_PICK_X[_pi], INV_POLY_CLK)))   # 🃏 변신 뽑기팩 / ⏳ 충전석 칸
+                        _pick = f"{_pn} ({_pi + 1}번째 칸 · {_pss})"
                     elif _csub:
                         # 제목이 「보 상」 인 선택 창인데 변신 칸을 못 찾았다.
                         # 📏 [모두 확인] 뒤에도 창이 ~1초 남고 고른 칸이 빛나 그림이 안 맞는다(녹화 #43~45)
@@ -41260,12 +41319,12 @@ class App(tk.Tk):
                             self._inv_choice_n = max(0, _chn - 1)
                             continue
                         b = b5
-                        _pi, _ps = inv_choice_poly(b)
+                        _pi, _ps, _pn = inv_choice_pick(b)
                         _pss = " · ".join(f"{v:.2f}" for v in _ps)
                     if _pi is not None:
-                        if "변신" not in _pick:
-                            click_at(*P((INV_POLY_X[_pi], INV_POLY_CLK)))   # 🃏 변신 뽑기팩 칸 (다시 보고 찾았다)
-                            _pick = f"🃏 변신 뽑기팩 ({_pi + 1}번째 칸 · {_pss} · 다시 봄)"
+                        if "번째 칸" not in _pick:
+                            click_at(*P((INV_PICK_X[_pi], INV_POLY_CLK)))   # 🃏 / ⏳ 칸 (다시 보고 찾았다)
+                            _pick = f"{_pn} ({_pi + 1}번째 칸 · {_pss} · 다시 봄)"
                     elif _csub:
                         # 다시 봐도 변신 칸이 없다 → 모르는 것은 고르지 않는다
                         x, y, v = inv_ok_find(b)
@@ -41278,7 +41337,7 @@ class App(tk.Tk):
                         else:
                             click_at(*P(INV_COIN_CANCEL))
                         nap(random.uniform(*INV_SHUT_NAP))
-                        click_log(f"[아이템정리] 🚫 {tag} 🃏 보상 선택 창에서 **변신 뽑기팩 칸을 못 찾았다** "
+                        click_log(f"[아이템정리] 🚫 {tag} 🃏 보상 선택 창에서 **고를 칸(변신 뽑기팩·충전석 각인)을 못 찾았다** "
                                   f"({_pss}) → [취소] · 이 상자는 이 클라에서 건너뛴다 · 화면 {p}")
                         return "skip"
                     else:
