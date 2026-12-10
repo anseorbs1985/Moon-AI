@@ -168,11 +168,102 @@ def _act_label(th):
         return "?"
 
 
+_ACT_KEYS = ("press", "keyDown", "hotkey", "typewrite", "write", "키")
+# ✋ **자동복구가 도는 동안**은 누르기 직전마다 사람 손을 본다 (2026-12-10 사용자: *"자동복구가 되는데 문제는
+#    내가 그컴퓨터를 조작할려는데 복구가 되어버리니까 키가 씹혀"* → ①+② 골랐다).
+#    on = 유휴복구·작업 뒤 복구·아지트 복구가 켠다 · 사슬이 끝나면(`_fix_idle_tick`) 끈다 · 사람이 누른 복구는 끈다.
+#    사람이 마우스나 키보드를 만지면 → 그 자리에서 멈춘다 → 손을 `FIX_YIELD_QUIET` 초 떼면 → 맨 앞 창을 되돌리고 이어서.
+#    ■ 를 누르면 기다리다 말고 보내지 않는다. 기다리는 동안 복구 잠금 시각을 늘려 '굳은 잠금' 으로 풀리지 않게 한다.
+_HAND_YIELD = {"on": False, "app": None}
+FIX_YIELD_QUIET = (2.0, 3.5)      # 손을 이만큼 떼야 이어서 한다 (매번 랜덤)
+
+
+def _hand_any_idle():
+    try:
+        import precise_click as _pcx
+        f = getattr(_pcx, "human_idle_any", None) or getattr(_pcx, "human_idle_seconds", None)
+        return float(f()) if f is not None else 999.0
+    except Exception:
+        return 999.0
+
+
+def _hand_yield_wait(me, what):
+    """✋ 자동복구 중 사람이 만지는 중이면 손을 뗄 때까지 기다린다 → 보내도 되면 True."""
+    app = _HAND_YIELD.get("app")
+    try:
+        if app is not None and not app._fix_chain_on():
+            return True                                     # 사슬이 이미 끝났다 (끄는 틱이 아직 안 돎)
+    except Exception:
+        pass
+    need = random.uniform(*FIX_YIELD_QUIET)
+    if _hand_any_idle() >= need:
+        return True
+    t0 = time.time()
+    try:
+        import ctypes as _ct
+        _u = _ct.windll.user32
+        fg0 = int(_u.GetForegroundWindow() or 0)
+    except Exception:
+        _u, fg0 = None, 0
+    try:
+        click_log(f"[유휴복구] ✋ 사람이 마우스·키보드를 쓰는 중 — 복구를 그 자리에서 멈추고 손을 뗄 때까지 기다린다 ({what})")
+    except Exception:
+        pass
+    try:
+        if app is not None:
+            app.after(0, lambda: app.status.set("🩹 ✋ 사람이 쓰는 중 — 자동복구를 멈췄습니다 (손을 떼면 이어서)"))
+    except Exception:
+        pass
+    while _hand_any_idle() < need:
+        if _STOP_AT[0] >= t0:
+            return False                                    # ■
+        b = _BLK.get(me)
+        if b is not None and time.time() < b[0]:
+            return False
+        try:
+            if app is not None and getattr(app, "_fix_hold", None) is not None:
+                app._fix_hold_at = time.time()              # 기다리는 동안 '굳은 잠금' 으로 풀리지 않게
+        except Exception:
+            pass
+        time.sleep(0.25)
+    # 🪟 기다리는 사이 사람이 다른 창을 앞으로 올렸으면 — 멈췄던 때의 창을 되돌린다 (키는 맨 앞 창으로 간다)
+    _back = ""
+    if _u is not None and fg0:
+        try:
+            if int(_u.GetForegroundWindow() or 0) != fg0 and _u.IsWindow(fg0):
+                try:
+                    _u.SetForegroundWindow(fg0)
+                except Exception:
+                    pass
+                time.sleep(0.15)
+                if int(_u.GetForegroundWindow() or 0) != fg0:
+                    click_log(f"[유휴복구] ✋ 손을 뗐지만 멈췄던 창을 앞으로 되돌리지 못했다 — 이 누름({what})은 보내지 않는다")
+                    return False
+                _back = " · 멈췄던 창을 앞으로 되돌렸다"
+        except Exception:
+            pass
+    try:
+        click_log(f"[유휴복구] ✋ 손을 떼서 이어서 한다 ({time.time() - t0:.0f}초 기다렸다{_back})")
+    except Exception:
+        pass
+    return True
+
+
+def _act_mark_key(what):
+    if what in _ACT_KEYS:
+        try:
+            import precise_click as _pck
+            _pck.mark_ours_key()
+        except Exception:
+            pass
+
+
 def act_gate(what=""):
     """누르기 직전 — True 면 보낸다, False 면 ■ 로 막혀 보내지 않는다."""
     try:
         th = threading.current_thread()
         if th is threading.main_thread():
+            _act_mark_key(what)
             return True
         me, now = th.ident, time.time()
         b = _BLK.get(me)
@@ -189,6 +280,9 @@ def act_gate(what=""):
             _BLK.pop(me, None)
             _BLK_SAID.discard(me)
         _ACT[me] = [now, _act_label(th)]
+        if _HAND_YIELD["on"] and not _hand_yield_wait(me, what):
+            return False
+        _act_mark_key(what)                 # ✋ 바로 뒤 훅에 오는 키는 사람 손으로 세지 않는다
     except Exception:
         pass
     return True
@@ -30325,6 +30419,7 @@ class App(tk.Tk):
         게임에서 첫 클릭이 보이기까지 몇 초가 걸린다(절전 깨우기·ESC·십자가
         확인). 그 사이 '안 눌렸다' 고 또 누르게 되므로 **즉시** 바꿔준다.
         🚫 이 순서를 바꾸지 말 것 — 돌리기 전에 바꿔야 즉각적으로 보인다."""
+        _HAND_YIELD["on"] = False        # ✋ 사람이 누른 복구 — 손 기다리기 없이
         self._fix_btn_look_set(si, "run")
         self.status.set(f"⏳ 복구 #{int(si):02d} 시작합니다 — 절전이면 먼저 깨웁니다")
         self._run_fix_slot(si)
@@ -30432,6 +30527,7 @@ class App(tk.Tk):
         🚫 절전 여부를 알 수 없으면(절전 그림·클라 16개) 예전 동작 그대로다.
         ⚠ 화면을 긁고 기다리는 일이라 **백그라운드 스레드**에서 한다. 목록을 돌리는
           것(`_fix_all_go`)만 `self.after(0, …)` 로 UI 에 돌려준다."""
+        _HAND_YIELD["on"] = False        # ✋ 사람이 누른 전부복구(·새벽) — 손 기다리기 없이
         if (not FIX_ALL_PREP or getattr(self, "_fix_queue", None)
                 or getattr(self, "_fix_hold", None) is not None):
             return self._fix_all_go(skip_paid=skip_paid)
@@ -30885,6 +30981,9 @@ class App(tk.Tk):
             self.after(FIX_IDLE_TICK_FAST_MS if _fast else FIX_IDLE_TICK_MS, self._fix_idle_tick)
 
     def _fix_idle_body(self):
+        # ✋ 자동복구 사슬이 끝났으면 '누를 때마다 손 보기' 를 끈다 (2026-12-10)
+        if _HAND_YIELD["on"] and not self._fix_chain_on():
+            _HAND_YIELD["on"] = False
         # ✅ **기본 켬 그대로** — 2026-10-20 에 잠깐 껐다가 사용자 지시로 되살렸다:
         #   *"전부 끄면 안 돼. 그럼 **상시로 깨우는 우편 자동받기만** 꺼줘."*
         if not self.cfg.get("fix_idle_on", True):
@@ -30945,6 +31044,8 @@ class App(tk.Tk):
         click_log(f"[유휴복구] 🚦 손을 뗀 지 {idle:.1f}초 → 복구 {len(q)}개 {q} 를 순서대로 (다야는 안 함)"
                   + (f" · 지난번에서 {int(time.time() - _last)}초 만에 **다시**" if _again else ""))
         self._fix_queue = q
+        _HAND_YIELD["app"] = self
+        _HAND_YIELD["on"] = True     # ✋ 도는 중에도 사람이 만지면 멈춘다
         self._fix_only = None        # 😴 '깨어 있는 것만' 은 전부복구 버튼만
         self._fix_bulk_ready = False
         self.status.set(self._line_status("🩹 복구 준비"))
@@ -48281,6 +48382,8 @@ class App(tk.Tk):
                         self._ajit_save()
                         click_log(f"[아지트] 🩹 #{si + 1:02d} 십자가가 있다 → 무료 복구를 건다 "
                                   f"({s.get('ftry', 1)}번째)")
+                        _HAND_YIELD["app"] = self
+                        _HAND_YIELD["on"] = True     # ✋ 자동 — 사람이 만지면 멈춘다
                         self._fix_all_go(auto=True, only=[si + 1], skip_paid=True)
                         nxt = 3000
                         break
@@ -52064,7 +52167,8 @@ class App(tk.Tk):
         그 함수가 없으면 윈도 유휴 시간으로 (우리 클릭도 세지만 막히지는 않는다)."""
         try:
             import precise_click as _pc
-            f = getattr(_pc, "human_idle_seconds", None)
+            # ✋ 2026-12-10 — **키보드도** 센다 (`human_idle_any`) · 자동복구만 이 함수를 쓴다
+            f = getattr(_pc, "human_idle_any", None) or getattr(_pc, "human_idle_seconds", None)
             if f is not None:
                 return float(f())
         except Exception:
@@ -52315,6 +52419,8 @@ class App(tk.Tk):
             return False
         click_log(f"[복구확인] 🩹 '{name}' 끝 — 깨어 있는 클라에 십자가 {cand} → **스스로 복구한다**"
                   + (f" · 💎 다야 {_paid} 는 그대로" if _paid else ""))
+        _HAND_YIELD["app"] = self
+        _HAND_YIELD["on"] = True     # ✋ 도는 중에도 사람이 만지면 멈춘다
         self.after(0, lambda: self._fix_all_go(auto=True, only=aw, skip_paid=True))
         t2 = time.time()
         idle = 0

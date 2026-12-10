@@ -374,6 +374,11 @@ def _watch_thread():
 
     def _kproc(code, wparam, lparam):
         try:
+            # ✋ 사람 키 (2026-12-10) — 실제 자판이거나, injected 라도 우리가 방금 보낸 것이 아니면
+            if code >= 0:
+                if (not (lparam.contents.flags & _LLKHF_INJECTED)
+                        or time.time() - (_WATCH.get("our_kts") or 0.0) > OURS_KEY_WIN):
+                    _WATCH["hkts"] = time.time()
             if code >= 0 and not (lparam.contents.flags & _LLKHF_INJECTED):
                 _WATCH["ts"] = time.time()
                 if wparam in (0x0100, 0x0104):          # 키 누름
@@ -446,6 +451,28 @@ def idle_seconds():
     if not _WATCH["on"]:
         return 999.0
     return time.time() - (_WATCH["ts"] or 0.0)
+
+
+def mark_ours_key():
+    """런처가 키를 보내기 직전에 부른다 — 바로 뒤에 훅에 오는 injected 키는 '우리 것' 으로 본다."""
+    _WATCH["our_kts"] = time.time()
+
+
+OURS_KEY_WIN = 1.5        # 우리가 키를 보낸 뒤 이 안에 오는 injected 키 = 우리 것
+
+
+def human_idle_any():
+    """✋ 사람이 **마우스 또는 키보드**를 마지막으로 만지고 지난 시간(초) (2026-12-10).
+
+    `human_idle_seconds()` 는 마우스만 본다 → 키만 치고 있으면 '손을 뗐다' 로 보여
+    🩹 자동복구가 끼어들어 키가 씹혔다 (사용자: *"그컴퓨터를 조작할려는데 복구가 되어버리니까 키가 씹혀"*).
+    키보드: 실제 자판(injected 아님) = 사람 · injected 라도 **우리가 방금 보낸 키가 아니면** 사람
+    (원격 조종 프로그램의 키는 injected 로 온다 — 2026-09-16 마우스와 같은 성질).
+    🚫 지금은 자동복구만 쓴다 — 다른 기능의 '손 기다리기' 를 바꾸지 않으려고 따로 둔다."""
+    if not _WATCH["on"]:
+        return 999.0
+    _t = max(_WATCH.get("hts") or 0.0, _WATCH.get("hkts") or 0.0)
+    return 999.0 if _t <= 0 else time.time() - _t
 
 
 def human_idle_seconds():
