@@ -382,6 +382,7 @@ def _watch_thread():
             if code >= 0 and not (lparam.contents.flags & _LLKHF_INJECTED):
                 _WATCH["ts"] = time.time()
                 if wparam in (0x0100, 0x0104):          # 키 누름
+                    _WATCH["kts_real"] = time.time()    # ⌨ 진짜 자판만 (2026-12-12 — 사람이 쓰는 클라 표시)
                     _WATCH["keys"].add(int(lparam.contents.vkCode))
                 elif wparam in (0x0101, 0x0105):        # 키 뗌
                     _WATCH["keys"].discard(int(lparam.contents.vkCode))

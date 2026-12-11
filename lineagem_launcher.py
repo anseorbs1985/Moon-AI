@@ -7903,7 +7903,10 @@ SLEEP_BTN_REL = (15, 273)
 SLEEP_BTN_BASE = (546, 307)
 SLEEP_AFTER_DELAY = (6.0, 10.0)      # 작업이 끝나고 이만큼 뒤에 (AUTO 등이 자리 잡게)
 SLEEP_AFTER_WAIT = 600               # 사람이 쓰는 중이면 이만큼까지 기다린다 (그 뒤엔 그만)
-SLEEP_SKIP_HUMAN = 300               # 사람이 이 안에 누른 클라는 재우지 않는다
+SLEEP_SKIP_HUMAN = 1800              # 사람이 이 안에 누르거나 키를 친 클라는 재우지 않는다
+#   ⏱ 2026-12-12 300 → 1800 (사용자: *"내가 절전은 해제하고 조작을 하는데 너가 다시 절전을 해버리는데 클라를"*)
+#      📏 12-11 '섬/던전' 끝 재우기가 사람이 9~19분 전에 누른 클라(#04·#12·#15·#16)를 재웠다 — 5분은 짧았다.
+#      키보드로만 쓰던 클라도 이제 '만짐' 으로 센다 (맨 앞 리니지 창 + 진짜 자판 · `_human_key_slot`).
 # 🏝📅 과거섬·스케줄은 마지막 클라를 누른 **직후**에 끝난다 — 그 클라들은 퍼플 녹화(과거섬은 약 77분)가
 #    막 시작된 참이라, 그때 절전 단추를 누르면 녹화가 엇나간다 (2026-11-27 #13 이 녹화 48초 만에 재워졌다).
 #    🚫 이 둘 뒤에는 재우지 않는다 — 녹화가 알아서 사냥(AUTO)까지 간다.
@@ -32222,9 +32225,15 @@ class App(tk.Tk):
         except Exception:
             return
         seen, last = None, {}
+        _hk = [None, 0.0]                     # ⌨ 마지막으로 본 진짜 자판 시각 · 마지막 확인
         while True:
             time.sleep(0.05)
             try:
+                # ⌨ 사람이 키보드로 쓰는 클라도 '사람이 만진 클라' (2026-12-12) — 절전 돌려놓기가 안 재운다
+                _k = _pc._WATCH.get("kts_real")
+                if _k and _k != _hk[0] and time.time() - _hk[1] > 1.0:
+                    _hk[0], _hk[1] = _k, time.time()
+                    self._human_key_slot()
                 if not self.cfg.get("fix_click_on", True):
                     seen = None
                     continue
@@ -33029,6 +33038,23 @@ class App(tk.Tk):
             if si not in before:
                 miss.pop(si, None)
         return gone
+
+    def _human_key_slot(self):
+        """⌨ 사람이 자판을 쳤다 — 맨 앞이 리니지 클라면 그 슬롯을 '사람이 만짐' 으로 적는다 (2026-12-12)."""
+        try:
+            import win32gui
+            fg = win32gui.GetForegroundWindow()
+            t = (win32gui.GetWindowText(fg) or "") if fg else ""
+            if not t.startswith("리니지M") or t.startswith("리니지M 자동 실행"):
+                return
+            l, tp, r, b = win32gui.GetWindowRect(fg)
+            s = self._slot_of_anchor(((l + r) // 2, (tp + b) // 2))
+            if s:
+                if not hasattr(self, "_human_slot_at"):
+                    self._human_slot_at = {}
+                self._human_slot_at[int(s)] = time.time()
+        except Exception:
+            pass
 
     def _slot_of_anchor(self, anchor):
         """화면 좌표가 몇 번 클라 안인지 (1부터). 못 찾으면 None.
@@ -52602,9 +52628,9 @@ class App(tk.Tk):
             # 🌙 **맨 앞 창이라고 빼지 않는다** (2026-11-28 사용자: *"절전을 할려면 다 하던지
             #    몇개는 빼놓는건 왜그런거냐"*). 작업이 끝난 직후 맨 앞 창은 **런처가 마지막에
             #    올린 클라**라 사람이 보던 창이 아니었다 — 그래서 매번 하나씩 깨어 있는 채 남았다.
-            #    사람이 실제로 쓰던 클라는 아래 '방금 누름'(5분)이 지킨다.
+            #    사람이 실제로 쓰던 클라는 아래 '사람이 만짐'(30분 · 클릭·자판)이 지킨다.
             if time.time() - hs.get(si + 1, 0.0) < SLEEP_SKIP_HUMAN:
-                kept.append(f"#{si + 1:02d}(방금 누름)")
+                kept.append(f"#{si + 1:02d}(사람이 {int((time.time() - hs.get(si + 1, 0.0)) // 60)}분 전 만짐)")
                 continue
             r = self._sleep_one(si, name)
             out.setdefault(r, []).append(si + 1)
