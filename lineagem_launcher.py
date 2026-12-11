@@ -1194,7 +1194,8 @@ INV_GEM_FAST_MAX  = 14            # 한 칸에 최대 몇 번 (10개 + 여유)
 #       rec8 사파이어 11 은 '1' 이 굵게 찍혀 못 읽음 → 둔다 (안전한 쪽)
 INV_GEM_TEEN_GRP  = ("gem_ruby", "gem_sapph")
 INV_GEM_TEEN_EAT  = "gem_eat2"    # 먹을 루비·사파이어 칸 (다이아몬드와 따로 — 한쪽이 안 먹어져도 다른 쪽은 먹는다)
-INV_GEM_TEEN_MAX  = 24            # 한 칸에 최대 몇 번 (19개 + 여유)
+INV_GEM_TEEN_MAX  = 30            # 한 칸에 최대 몇 번 (한 번 정리에 15~20개 + 여유)
+INV_GEM_TEEN_TAKE = (15, 20)      # 🔴🔵 한 번 정리할 때 종류마다 이만큼만 랜덤으로 먹는다 (2026-12-11 사용자: 너무 많으면 오래 걸린다)
 #   🚨 자동 표시는 **다 먹은 뒤에도 남는다** (#04·#08·#12 실측 — 회색 다이아몬드 + 파란 표시 + 숫자 없음).
 #      그래서 '자동이 켜져 있나' 가 아니라 **'숫자가 남아 있나'** 로 다 먹었는지 본다.
 INV_SEL_RING    = 45              # 📏 고른 가방 칸 테두리 밝기 — 고름 65.5 / 평소 22~27
@@ -39006,6 +39007,7 @@ class App(tk.Tk):
         anc = (L + W // 2, T + H // 2)
         self._inv_anc = anc                  # 🪟 누르기 전마다 이 클라가 맨 앞인지 본다
         self._inv_rune = None                # 📚 룬 선택 상자 — 이 클라에서 남은 차례 (처음 열 때 센다)
+        self._inv_teen_left = {}             # 🔴🔵 루비·사파이어 — 이 클라에서 이번에 더 먹을 수 (종류마다 15~20 랜덤)
         name = win32gui.GetWindowText(hw) or tag
         self.status.set(f"🎴 {tag} {name} 가방 정리 중...")
         click_log(f"[아이템정리] ▶ {tag} [{name}]")
@@ -39456,7 +39458,7 @@ class App(tk.Tk):
                         nap(random.uniform(*INV_GAP))
                         continue
                     if g in (INV_GEM_EAT_GRP, INV_GEM_TEEN_EAT):
-                        # ⚡ 10개 이하 다이아몬드 · 19개 이하 루비·사파이어 — 창을 기다리지 않고 그 칸을 빠르게 연달아 먹는다
+                        # ⚡ 10개 이하 다이아몬드 · 루비·사파이어(개수 상관없이) — 창을 기다리지 않고 그 칸을 빠르게 연달아 먹는다
                         _fr = self._inv_gem_eat_fast(anc, tag, P, L, T, cx, cy, big, grab,
                                                      teen=(g == INV_GEM_TEEN_EAT))
                         if _fr == "stop":
@@ -40485,9 +40487,27 @@ class App(tk.Tk):
         why = "다 먹었다"
         _grp = INV_GEM_TEEN_GRP if teen else INV_QS_GEM_GRP
         _nm = "🔴🔵 루비·사파이어" if teen else "💎 작은 다이아몬드"
+        _kind, _left = None, None
+        if teen:
+            # 🔴🔵 이번 정리에서 이 종류를 몇 개 먹나 — 종류마다 15~20 랜덤 (2026-12-11 사용자)
+            _k0 = [x for x in (inv_find(big, only=_grp, near=(cy, cx)) or [])
+                   if abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
+            _kind = _k0[0][2] if _k0 else None
+            _tl = getattr(self, "_inv_teen_left", None)
+            if _tl is None:
+                _tl = self._inv_teen_left = {}
+            if _kind is not None:
+                if _kind not in _tl:
+                    _tl[_kind] = random.randint(*INV_GEM_TEEN_TAKE)
+                _left = _tl[_kind]
+                if _left <= 0:
+                    return 0
         for _i in range(INV_GEM_TEEN_MAX if teen else INV_GEM_FAST_MAX):
             if self._item_stop:
                 return "stop"
+            if _left is not None and n >= _left:
+                why = f"이번 정리에서 {_kind} 는 {_left}개만 (15~20 랜덤) — 나머지는 다음에"
+                break
             if not self._inv_hand_wait(tag):
                 return "stop"
             self._inv_dbl(L + cx, T + cy)
@@ -40546,10 +40566,18 @@ class App(tk.Tk):
                 why = "그 칸에 다이아몬드가 없다 (다 먹었다)"
                 break
             k, kw = (inv_gem_teen if teen else inv_gem_small)(b, hit[0][1], hit[0][0])
-            if not (k in ("one", "ten", "teen") or k == "none"):
+            if teen and _kind is not None and hit[0][2] != _kind:
+                why = f"그 칸에 다른 종류({hit[0][2]})가 들어왔다 — 다시 훑어서 센다"
+                break
+            if teen and k in ("dim", "?"):
+                why = f"그 칸이 어둡거나 못 읽었다 ({kw}) — 그만"
+                break
+            if not teen and not (k in ("one", "ten", "teen") or k == "none"):
                 why = f"그 칸이 {'19' if teen else '10'}개 넘는 묶음이다 ({kw}) — 그대로 둔다"
                 break
             cx, cy = hit[0][1], hit[0][0]
+        if _left is not None:
+            self._inv_teen_left[_kind] = max(0, _left - n)
         click_log(f"[아이템정리] {tag} ⚡ {_nm}를 **빠르게 연달아** 먹었다 — {n}개 · "
                   f"{time.time() - t0:.1f}초 · {why}")
         return n
@@ -40564,21 +40592,29 @@ class App(tk.Tk):
             logs = self._inv_gem_logs = {}
         for h in hits:
             if h[2] in INV_GEM_TEEN_GRP:
-                # 🔴🔵 루비·사파이어 — 19개 이하면 먹는다 · 아니면 **아예 건드리지 않는다** (두 번 눌러 먹지 않게 뺀다)
+                # 🔴🔵 루비·사파이어 — **개수와 상관없이 다 먹는다** (2026-12-11 사용자 #15 녹화: 사파이어 39개를 직접 다 먹음
+                #    → "개수 상관없이 다 먹기"). 전에는 19개 이하만. 어두운 칸(dim)·못 본 칸(?)·숫자 없는 칸(먹던 칸이 아니면)은 그대로.
                 k, why = inv_gem_teen(big, h[1], h[0])
                 near = bool(stick and stick[0] == INV_GEM_TEEN_EAT and abs(h[1] - stick[1]) < 14 * kx
                             and abs(h[0] - stick[2]) < 24 * kx)
-                eat = k in ("one", "teen") or (k == "none" and near)
+                eat = k in ("one", "teen", "many") or (k == "none" and near)
+                _left = getattr(self, "_inv_teen_left", {}).get(h[2])
+                if eat and _left is not None and _left <= 0:
+                    _lk = (tag, h[2], "take")
+                    if time.time() - logs.get(_lk, 0.0) > 600.0:
+                        logs[_lk] = time.time()
+                        click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} — 이번 정리에서 먹을 만큼 먹었다 (15~20개 랜덤) → 나머지는 다음에")
+                    continue
                 if not eat or INV_GEM_TEEN_EAT in skip:
                     _lk = (tag, h[2], k)
                     if not eat and time.time() - logs.get(_lk, 0.0) > 60.0:
                         logs[_lk] = time.time()
-                        click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} 칸 개수 — {why} → 20개가 넘거나 못 읽었다 — 건드리지 않는다")
+                        click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} 칸 — {why} → 어둡거나 못 읽었다 — 건드리지 않는다")
                     continue
                 _lk = (tag, h[2], k)
                 if time.time() - logs.get(_lk, 0.0) > 60.0:
                     logs[_lk] = time.time()
-                    click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} 칸 개수 — {why} → **19개 이하라 그냥 먹는다**")
+                    click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} 칸 개수 — {why} → **개수와 상관없이 다 먹는다**")
                 out.append((h[0], h[1], INV_GEM_TEEN_EAT, h[3], h[4]))
                 continue
             if h[2] in INV_QS_GEM_GRP:
