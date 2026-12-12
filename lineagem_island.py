@@ -851,6 +851,13 @@ CARD_ORDER = {"토요일_악몽의섬": ["테베라스사막", "아틀란티스"
 #       잠긴 것이 아니다(카드 목록이 덜 떴거나 가렸다). 그때는 해적섬으로 가지 않고 그 슬롯만 멈춘다 (`CARD_LAST_NEEDS_LOCK`).
 CARD_FORCE_ONLY = {"토요일_악몽의섬": ("해적섬",)}
 CARD_LAST_NEEDS_LOCK = True
+# 🔒🌫 **잠긴 카드는 흐려져 제목 점수가 기준(0.80) 밑으로 떨어진다** (2026-12-12 사용자: *"테베 아틀 티칼 악몽/라바 돌면
+#    해적섬으로 가서 바로 돌아줘야지 왜 끝내버리냐 ?"*). 📏 토요일 #01·#11·#13·#16: 다 돈 뒤 악몽의섬 **0.74~0.76** (21번) ·
+#    열린 악몽의섬 0.97~0.98 (136번) · 화면에 없는 카드(테베·아틀·티칼) 0.49~0.62 → '없음' 이라 해적섬으로 안 갔다.
+#    → 이 점수대(`CARD_DIM_MIN` 이상 · 기준 미만)면 **그 자리의 자물쇠 그림**까지 본다 — 자물쇠가 보이면 🔒(잠김).
+#    자물쇠가 안 보이면 0.75초 뒤 다시 찍어 같은 흐린 점수면 🔒 · 아니면 예전처럼 '없음' · 그 화면은 `_card` 에 남긴다.
+CARD_DIM_MIN = 0.70
+CARD_DIM_SAME = 0.05   # 자물쇠가 안 보이면 0.75초 뒤 다시 찍어 **같은 흐린 점수**(±0.05)면 잠김 — 덜 뜬 목록은 점수가 바뀐다
 # 🔁 **라스타바드가 잠겼을 때 바꿔 탈 짝** (2026-11-05 사용자 요청).
 #    `{던전: {라스타바드 프리셋 이름: 악몽의섬 프리셋 이름}}` — 슬롯 이름으로 찾는다.
 #    🚫 이름을 짐작하지 않는다. 여기 없는 이름이면 바꾸지 않고 그 슬롯만 중단한다.
@@ -2984,6 +2991,25 @@ def card_open_one(name, anchor):
         return None, u"오류 %s" % e
 
 
+def _card_save(big, tag):
+    """🃏 판단이 애매했던 카드 화면을 남긴다 (`%LOCALAPPDATA%\\MoonAI\\click_templates\\_card` · 최근 40장)."""
+    try:
+        import cv2, glob
+        d = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "click_templates", "_card")
+        os.makedirs(d, exist_ok=True)
+        p = os.path.join(d, time.strftime("%m%d_%H%M%S") + "_" + tag + ".png")
+        ok, buf = cv2.imencode(".png", big)
+        if ok:
+            buf.tofile(p)
+        for q in sorted(glob.glob(os.path.join(d, "*.png")), key=os.path.getmtime)[:-40]:
+            try:
+                os.remove(q)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
 def card_pick_open(names, anchor):
     """🃏 우선순위대로 보고 **잠기지 않은 첫 카드** → (이름, 설명).
 
@@ -3023,6 +3049,40 @@ def card_pick_open(names, anchor):
                         cv2.matchTemplate(band, t2, cv2.TM_CCOEFF_NORMED))
                     if mx > best[0]:
                         best = (float(mx), ml, (tw, th))
+            if best[1] is not None and CARD_DIM_MIN <= best[0] < thr:
+                # 🔒🌫 흐린 카드 — 자물쇠가 보이면 잠긴 것 (2026-12-12)
+                cx = bx0 + best[1][0] + best[2][0] // 2
+                lk, lv = card_is_locked(big, cx)
+                if lk:
+                    seen.append(u"%s 🔒(흐림 %.2f·자물쇠 %.2f)" % (nm, best[0], lv))
+                    continue
+                # 자물쇠가 안 보이면 잠깐 뒤 다시 찍어 본다 — 덜 뜬 목록이면 점수가 바뀌고, 잠겨 흐린 카드면 그대로다
+                _card_save(big, u"dim_%s" % nm)
+                time.sleep(0.75)
+                s2 = -1.0
+                try:
+                    got2 = grab_window(anchor)
+                    if got2:
+                        b2 = got2[0]
+                        band2 = b2[by0:by0 + band.shape[0], bx0:bx0 + band.shape[1]] if band is not big else b2
+                        if band2.shape[:2] == band.shape[:2]:
+                            for _p in card_img_all(nm):
+                                t0 = cv2.imdecode(np.fromfile(_p, np.uint8), cv2.IMREAD_COLOR)
+                                if t0 is None:
+                                    continue
+                                for k in (ky, ky * 0.97, ky * 1.03, 1.0):
+                                    th, tw = int(round(t0.shape[0] * k)), int(round(t0.shape[1] * k))
+                                    if th < 4 or tw < 4 or th > band2.shape[0] or tw > band2.shape[1]:
+                                        continue
+                                    t2 = t0 if abs(k - 1.0) < 1e-6 else cv2.resize(t0, (tw, th))
+                                    s2 = max(s2, float(cv2.matchTemplate(band2, t2, cv2.TM_CCOEFF_NORMED).max()))
+                except Exception:
+                    s2 = -1.0
+                if CARD_DIM_MIN <= s2 < thr and abs(s2 - best[0]) <= CARD_DIM_SAME:
+                    seen.append(u"%s 🔒(흐림 두 번 %.2f→%.2f·자물쇠 %.2f)" % (nm, best[0], s2, lv))
+                    continue
+                seen.append(u"%s 없음(흐림 %.2f→%.2f·자물쇠 %.2f)" % (nm, best[0], s2, lv))
+                continue
             if best[1] is None or best[0] < thr:
                 seen.append(u"%s 없음(%.2f)" % (nm, max(best[0], 0)))
                 continue
