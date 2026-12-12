@@ -861,6 +861,14 @@ CARD_LAST_NEEDS_LOCK = True
 #    ③ 메뉴 판 밖을 누르려는데 메뉴가 열려 있으면 — 바로 앞이 메뉴 칸이면 그 칸을 한 번 더 · 아니면 ≡(✕)로 닫고 누른다 ·
 #       그래도 안 닫히면 그 슬롯 중단.
 MENU_GUARD   = True
+# 🗡🌀 **라바 28번(큐브) 전에 — 중앙 광장 텔레포트가 덜 됐으면 마저 한다** (2026-12-12 사용자: *"라바 이거 또 계속 멈춘다니까 …
+#    제발 던전안에서 제대로 돌아갈수잇게 해줘"*). 📏 로컬 두 대 12-12 28번 '그림 못 찾음' 3번이 **전부** 중앙 광장이 아니었다:
+#    침묵의 동굴에서 'NPC 즉시 이동' 창이 열린 채(텔레포터 줄을 안 받음) 2번 · '이동하시겠습니까?' 에서 [확인] 을 안 받음 1번.
+#    → 28번을 찾기 전에 ① '이동하시겠습니까?' 가 떠 있으면 [확인] ② 'NPC 즉시 이동' 의 **중앙 광장 텔레포터** 줄이 보이면 그 줄 → [확인].
+#    그림 `rasta_tp_row`(그 화면 1.00 · 다른 화면 2,908장 최고 0.62) · `rasta_tp_ask`(1.00 · 다른 포털 확인창 0.91 — 같은 창이다).
+RASTA_TP_J     = 27                   # 28번 (0부터)
+RASTA_TP_MATCH = 0.85
+RASTA_TP_OK    = (320, 252)           # '이동하시겠습니까?' [확인] (546x307)
 MENU_TPL     = "xreg_menu"
 MENU_BOX     = (394, 16, 462, 82)     # 546x307 창 안 — 저울 아이콘 둘레
 MENU_BTN     = (525, 18)              # ≡ (메뉴가 열리면 같은 자리가 ✕)
@@ -3028,6 +3036,31 @@ def _card_save(big, tag):
 
 
 _MENU_T = {}
+_TP_T = {}
+
+
+def rasta_tp_score(big, name, box):
+    """🗡🌀 (점수, 546 기준 가운데 x, y) — 못 보면 (-1, None, None)."""
+    try:
+        import cv2, numpy as np
+        p = os.path.join(IMG_DIR, name + ".png")
+        mt = os.path.getmtime(p)
+        if _TP_T.get(name, (None,))[0] != mt:
+            _TP_T[name] = (mt, cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR))
+        t = _TP_T[name][1]
+        H, W = big.shape[:2]
+        kx, ky = W / 546.0, H / 307.0
+        x0, y0, x1, y1 = box
+        a = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)]
+        if abs(kx - 1) > 0.02:
+            t = cv2.resize(t, (max(4, int(t.shape[1] * kx)), max(4, int(t.shape[0] * ky))))
+        if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+            return -1.0, None, None
+        r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+        _, v, _, ml = cv2.minMaxLoc(r)
+        return float(v), x0 + (ml[0] + t.shape[1] / 2.0) / kx, y0 + (ml[1] + t.shape[0] / 2.0) / ky
+    except Exception:
+        return -1.0, None, None
 
 
 def menu_open_score(big):
@@ -9444,6 +9477,11 @@ class IslandApp(tk.Tk):
                        f"({os.path.basename(rasta_img_path(ij))}) → 중단")
             return False
         best = -1.0
+        if j == RASTA_TP_J and mode != RASTA_SEE:
+            try:
+                self._rasta_tp_fix(key, si, anchor)      # 🗡🌀 중앙 광장에 못 갔으면 마저 (2026-12-12)
+            except Exception:
+                pass
         _t_see = time.time()
         t = 0
         while True:
@@ -10111,6 +10149,48 @@ class IslandApp(tk.Tk):
             return False
         except Exception:
             return False
+
+    def _rasta_tp_fix(self, key, si, anchor):
+        """🗡🌀 28번(큐브) 전에 — 텔레포터 줄·[확인] 이 안 먹어 중앙 광장에 못 갔으면 마저 한다."""
+        did = []
+        for _r in range(4):
+            if self._stop_flag:
+                return
+            sh = self._menu_shot(anchor)
+            if not sh:
+                return
+            big, kx, ky, org = sh
+            va, _x, _y = rasta_tp_score(big, "rasta_tp_ask", (200, 150, 350, 210))
+            if va >= RASTA_TP_MATCH:
+                try:
+                    self._focus_client(si, anchor)
+                    time.sleep(random.uniform(0.2, 0.35))
+                except Exception:
+                    pass
+                click_at(int(org[0] + RASTA_TP_OK[0] * kx), int(org[1] + RASTA_TP_OK[1] * ky))
+                did.append(f"'이동하시겠습니까?' [확인] ({va:.2f})")
+                time.sleep(random.uniform(2.6, 3.4))
+                continue
+            vr, rx, ry = rasta_tp_score(big, "rasta_tp_row", (5, 60, 175, 290))
+            if vr >= RASTA_TP_MATCH and rx is not None:
+                try:
+                    self._focus_client(si, anchor)
+                    time.sleep(random.uniform(0.2, 0.35))
+                except Exception:
+                    pass
+                click_at(int(org[0] + (rx + random.uniform(-6, 6)) * kx), int(org[1] + ry * ky))
+                did.append(f"'중앙 광장 텔레포터' 줄 ({vr:.2f})")
+                t0 = time.time()
+                while time.time() - t0 < 3.0 and not self._stop_flag:
+                    time.sleep(random.uniform(0.2, 0.3))
+                    sh2 = self._menu_shot(anchor)
+                    if sh2 and rasta_tp_score(sh2[0], "rasta_tp_ask", (200, 150, 350, 210))[0] >= RASTA_TP_MATCH:
+                        break
+                continue
+            break
+        if did:
+            self._rlog(f"[라스타] {key} #{si+1:02d} 28번 전 🌀 중앙 광장 텔레포트가 덜 됐었다 → 마저 눌렀다: "
+                       + " → ".join(did) + " · 이제 큐브를 찾는다")
 
     def _menu_wait(self, c, want_open, sec):
         t0 = time.time()
