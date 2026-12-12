@@ -851,6 +851,23 @@ CARD_ORDER = {"토요일_악몽의섬": ["테베라스사막", "아틀란티스"
 #       잠긴 것이 아니다(카드 목록이 덜 떴거나 가렸다). 그때는 해적섬으로 가지 않고 그 슬롯만 멈춘다 (`CARD_LAST_NEEDS_LOCK`).
 CARD_FORCE_ONLY = {"토요일_악몽의섬": ("해적섬",)}
 CARD_LAST_NEEDS_LOCK = True
+# ☰ **오른쪽 위 ≡ 메뉴를 보고 누른다** (2026-12-12 사용자: *"오른쪽 상단 에 줄바 세개 클릭하고 할때 그걸 안받아 버리니까
+#    마을에서 오토를 눌러버리는 사태가 발생함"* · *"1번클라보면 우측 상단에 세줄짜리 잇잖아 그걸 안꺼버리니까 마을에서 전부 오토를 돌려버려"*).
+#    예전엔 ≡ 를 좌표로만 눌러 — 안 열려도(안 받음) 다음 칸(메뉴 칸)을 맨땅에 누르고, 메뉴가 열린 채 남으면 다음 ≡ 가 ✕ 가 되어
+#    순서가 통째로 어긋난 채 끝의 [AUTO] 까지 갔다 → 마을에서 오토.
+#    📏 메뉴 판의 저울(거래소) 아이콘 `xreg_menu` — 메뉴가 열린 화면 0.96~0.98 (17장) · 아닌 화면 2,728장 최고 0.6대.
+#    ① ≡ 칸(오른쪽 위 · 바로 다음 칸이 메뉴 판 안)을 누르기 전에 메뉴가 **이미 열려 있으면 안 누른다** (누르면 닫힌다)
+#    ② 누른 뒤 메뉴가 열렸나 본다 — 안 열리면 `MENU_RETRY` 번 더 · 그래도 안 열리면 **그 슬롯 중단** (오토까지 가지 않는다)
+#    ③ 메뉴 판 밖을 누르려는데 메뉴가 열려 있으면 — 바로 앞이 메뉴 칸이면 그 칸을 한 번 더 · 아니면 ≡(✕)로 닫고 누른다 ·
+#       그래도 안 닫히면 그 슬롯 중단.
+MENU_GUARD   = True
+MENU_TPL     = "xreg_menu"
+MENU_BOX     = (394, 16, 462, 82)     # 546x307 창 안 — 저울 아이콘 둘레
+MENU_BTN     = (525, 18)              # ≡ (메뉴가 열리면 같은 자리가 ✕)
+MENU_MATCH   = 0.85
+MENU_PANEL_X = 370                    # 메뉴 판 왼쪽 끝 (이보다 오른쪽 = 메뉴 판 안)
+MENU_OPEN_WAIT = 2.5
+MENU_RETRY   = 2
 # 🔒🌫 **잠긴 카드는 흐려져 제목 점수가 기준(0.80) 밑으로 떨어진다** (2026-12-12 사용자: *"테베 아틀 티칼 악몽/라바 돌면
 #    해적섬으로 가서 바로 돌아줘야지 왜 끝내버리냐 ?"*). 📏 토요일 #01·#11·#13·#16: 다 돈 뒤 악몽의섬 **0.74~0.76** (21번) ·
 #    열린 악몽의섬 0.97~0.98 (136번) · 화면에 없는 카드(테베·아틀·티칼) 0.49~0.62 → '없음' 이라 해적섬으로 안 갔다.
@@ -3008,6 +3025,34 @@ def _card_save(big, tag):
                 pass
     except Exception:
         pass
+
+
+_MENU_T = {}
+
+
+def menu_open_score(big):
+    """☰ ≡ 메뉴 판이 열려 있나 — 저울 아이콘 점수 (못 보면 -1)."""
+    try:
+        import cv2, numpy as np
+        p = os.path.join(IMG_DIR, MENU_TPL + ".png")
+        mt = os.path.getmtime(p)
+        if _MENU_T.get("mt") != mt:
+            _MENU_T["t"] = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+            _MENU_T["mt"] = mt
+        t = _MENU_T.get("t")
+        if t is None or big is None:
+            return -1.0
+        H, W = big.shape[:2]
+        kx, ky = W / 546.0, H / 307.0
+        x0, y0, x1, y1 = MENU_BOX
+        a = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)]
+        if abs(kx - 1) > 0.02:
+            t = cv2.resize(t, (max(4, int(t.shape[1] * kx)), max(4, int(t.shape[0] * ky))))
+        if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+            return -1.0
+        return float(cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED).max())
+    except Exception:
+        return -1.0
 
 
 def card_pick_open(names, anchor):
@@ -10039,6 +10084,116 @@ class IslandApp(tk.Tk):
     _last_focus = None      # 마지막으로 앞으로 올린 클라 (같은 창이면 다시 안 올린다)
 
     @staticmethod
+    def _menu_shot(c):
+        """☰ (그림, kx, ky, 창 왼쪽위) — 못 찍으면 None."""
+        try:
+            got = grab_window(c)
+            if not got:
+                return None
+            big, (ox, oy) = got
+            H, W = big.shape[:2]
+            return big, W / 546.0, H / 307.0, (ox, oy)
+        except Exception:
+            return None
+
+    def _menu_opener(self, coords, j, kx, ky, org):
+        """☰ j 칸이 **≡ 를 여는 칸**인가 — 오른쪽 위이고, 바로 다음 좌표가 메뉴 판 안."""
+        try:
+            c = coords[j]
+            rx, ry = (c[0] - org[0]) / kx, (c[1] - org[1]) / ky
+            if not (rx >= 505 and ry <= 32):
+                return False
+            for j2 in range(j + 1, min(len(coords), j + 3)):
+                c2 = coords[j2]
+                if c2:
+                    r2x, r2y = (c2[0] - org[0]) / kx, (c2[1] - org[1]) / ky
+                    return MENU_PANEL_X <= r2x <= 546 and 25 <= r2y <= 240
+            return False
+        except Exception:
+            return False
+
+    def _menu_wait(self, c, want_open, sec):
+        t0 = time.time()
+        v = -1.0
+        while time.time() - t0 < sec and not self._stop_flag:
+            sh = self._menu_shot(c)
+            if sh:
+                v = menu_open_score(sh[0])
+                if (v >= MENU_MATCH) == want_open:
+                    return True, v
+            time.sleep(random.uniform(0.15, 0.25))
+        return False, v
+
+    def _menu_pre(self, key, si, slot, j, c, coords):
+        """☰ 이 칸을 누르기 전 — 'ok'(누른다) · 'skip'(안 누르고 지나간다) · 'abort'(그 슬롯 중단)."""
+        if not MENU_GUARD or not c:
+            return "ok"
+        sh = self._menu_shot(c)
+        if not sh:
+            return "ok"
+        big, kx, ky, org = sh
+        v = menu_open_score(big)
+        if v < 0:
+            return "ok"
+        if self._menu_opener(coords, j, kx, ky, org):
+            if v >= MENU_MATCH:
+                self._rlog(f"[메뉴] {key} #{si+1:02d} {j+1}번 ☰ ≡ 메뉴가 **이미 열려 있다** ({v:.2f}) "
+                           f"→ 누르면 닫히므로 안 누르고 다음 칸으로")
+                return "skip"
+            return "ok"
+        if v < MENU_MATCH:
+            return "ok"
+        rx = (c[0] - org[0]) / kx
+        if rx >= MENU_PANEL_X:
+            return "ok"                      # 메뉴 판 안(또는 오른쪽 위)을 누른다 — 그대로
+        # 메뉴가 열린 채로 메뉴 판 밖을 누르려 한다 → 순서가 어긋났다
+        prev = None
+        for jp in range(j - 1, max(-1, j - 3), -1):
+            cp = coords[jp] if jp < len(coords) else None
+            if cp:
+                prx, pry = (cp[0] - org[0]) / kx, (cp[1] - org[1]) / ky
+                if MENU_PANEL_X <= prx and not (prx >= 505 and pry <= 32):
+                    prev = (jp, cp)
+                break
+        for tries in range(2):
+            if prev and tries == 0:
+                click_at(*prev[1])
+                why = f"바로 앞 {prev[0]+1}번 메뉴 칸이 안 먹었다 → 그 칸을 한 번 더 눌렀다"
+            else:
+                click_at(int(org[0] + MENU_BTN[0] * kx), int(org[1] + MENU_BTN[1] * ky))
+                why = "≡ 메뉴가 열린 채 남아 있다 → ✕ 로 닫았다"
+            ok, v2 = self._menu_wait(c, False, MENU_OPEN_WAIT)
+            if ok:
+                self._rlog(f"[메뉴] {key} #{si+1:02d} {j+1}번 ☰ 누르기 전 메뉴가 열려 있었다 ({v:.2f}) — {why} "
+                           f"({v2:.2f}) → 이어서 누른다")
+                time.sleep(random.uniform(0.3, 0.6))
+                return "ok"
+        self._rlog(f"[메뉴] {key} #{si+1:02d} {j+1}번 ☰ ≡ 메뉴가 **안 닫힌다** ({v:.2f}) → 이 슬롯 중단 "
+                   f"(이어서 누르면 순서가 어긋나 마을에서 오토를 누른다)")
+        return "abort"
+
+    def _menu_post(self, key, si, slot, j, c, coords):
+        """☰ ≡ 를 여는 칸을 누른 뒤 — 메뉴가 열렸나. 안 열리면 다시 · 끝내 안 열리면 False (그 슬롯 중단)."""
+        if not MENU_GUARD or not c:
+            return True
+        sh = self._menu_shot(c)
+        if not sh or not self._menu_opener(coords, j, sh[1], sh[2], sh[3]):
+            return True
+        if menu_open_score(sh[0]) < 0:
+            return True
+        for tries in range(MENU_RETRY + 1):
+            ok, v = self._menu_wait(c, True, MENU_OPEN_WAIT)
+            if ok:
+                if tries:
+                    self._rlog(f"[메뉴] {key} #{si+1:02d} {j+1}번 ☰ ≡ 가 안 먹어 {tries}번 더 눌러 열렸다 ({v:.2f})")
+                return True
+            if tries < MENU_RETRY and not self._stop_flag:
+                click_at(*c)
+        self._rlog(f"[메뉴] {key} #{si+1:02d} {j+1}번 ☰ ≡ 를 {MENU_RETRY + 1}번 눌렀는데 **메뉴가 안 열린다** ({v:.2f}) "
+                   f"→ 이 슬롯 중단 (이어서 누르면 마을에서 오토를 누른다)")
+        return False
+
+    @staticmethod
     def _slot_anchor(slot):
         """그 슬롯이 어느 클라인지 알려주는 기준 좌표 — 등록된 첫 좌표."""
         for c in ((slot or {}).get("coords") or []):
@@ -10800,7 +10955,13 @@ class IslandApp(tk.Tk):
                     except Exception:
                         pass
                     self._last_focus = si
-                click_at(*c)
+                _mg = self._menu_pre(key, si, slot, j, c, coords)     # ☰ ≡ 메뉴를 보고 누른다 (2026-12-12)
+                if _mg == "abort":
+                    return None
+                if _mg == "ok":
+                    click_at(*c)
+                    if not self._menu_post(key, si, slot, j, c, coords):
+                        return None
             did = True
         if rec and not self._stop_flag:
             # 녹화는 키보드 입력이라 '앞에 있는 창'으로만 들어간다 → 이 클라를 먼저 앞으로
@@ -11785,7 +11946,16 @@ class IslandApp(tk.Tk):
                                     pass
                                 self._last_focus = si
                             # 💊 던전별 물약 퍼센트 (고른 슬롯만) — 웨이브(`_do_one_click`)와 한 쌍
-                            click_at(*self._pot_xy(key, si, slot, j, coords[j]))
+                            _cxy = self._pot_xy(key, si, slot, j, coords[j])
+                            _mg = self._menu_pre(key, si, slot, j, _cxy, coords)   # ☰ 웨이브와 한 쌍 (2026-12-12)
+                            if _mg == "abort":
+                                self._rlog(u"[중단] %s #%02d %d번(%s) — ≡ 메뉴 확인에서 멈췄다" % (key, si + 1, j + 1, lbl))
+                                break
+                            if _mg == "ok":
+                                click_at(*_cxy)
+                                if not self._menu_post(key, si, slot, j, _cxy, coords):
+                                    self._rlog(u"[중단] %s #%02d %d번(%s) — ≡ 메뉴가 안 열려 멈췄다" % (key, si + 1, j + 1, lbl))
+                                    break
                         did = True
                     elif _ax:
                         # 🅰 라스타바드 [AUTO] 기본 자리 — 그 클라를 먼저 앞으로
