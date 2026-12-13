@@ -897,7 +897,11 @@ INV_POLY_GAP = 0.08                   # 1등 − 2등
 #       → 기준 0.93 + 색차 8 이하 + 1등−2등 0.08 · 다른 화면 2090장 최고 0.57 · 고른 뒤(빛남) 0.30
 #    못 찾으면 예전처럼 [취소] → 그 상자는 이 클라에서 건너뛴다 (모르는 것은 고르지 않는다).
 INV_PICK_X    = (185, 222, 260, 296, 333, 370)   # 선택 창 칸 가운데 x (앞 셋 = INV_POLY_X)
-INV_PICK_LIST = (("inv_choice_charge", 0.93, 8.0, "⏳ 주말 월드 던전 시간 충전석 (각인)"),)
+# 🧪 **은색 Choice 상자 → 퓨어 엘릭서** (2026-12-13 사용자 #08 녹화 rec14: *"초이스 상자가 잇는데 거기에서 클릭하면
+#    선택해야하는데 엘릭서를 클릭하면 되거든"*) — 세 칸(파란 결정 · 퓨어 엘릭서 · 금가루) 중 2번째 → [모두 확인 (1)].
+#    상자 그림 `inv_box_chsel_1` (빨간 '새것' 점을 피해 아래쪽만 · off [0,-6]) · 칸 그림 `inv_choice_pelx` (개수 숫자 뺌 20x20).
+INV_PICK_LIST = (("inv_choice_charge", 0.93, 8.0, "⏳ 주말 월드 던전 시간 충전석 (각인)"),
+                 ("inv_choice_pelx", 0.90, 10.0, "🧪 퓨어 엘릭서"))
 INV_PICK_GAP  = 0.08
 # 🧪 먹는 것(성수)은 한 번 먹으면 잠깐 다음 것이 안 먹어진다 — '변화 없음' 두 번이면 건너뛰던 것을
 #    그 종류만 더 기다리며 더 해본다 (2026-11-26 사용자: *"성수는 2개씩만 먹어버리는 로컬들이 있어 끝까지 먹도록"*)
@@ -917,6 +921,18 @@ INV_SAME_TRIES  = 3                   # 이번에 한 번이라도 깐 종류는
 INV_SAME_NAP    = (0.9, 1.5)          # 변화 없음 뒤 쉬는 시간
 INV_TIDY_N      = 3                   # 🧹 끝날 때 ≡ 메뉴·가방이 남았으면 몇 번까지 닫나
 INV_TIDY_NAP    = (0.6, 1.0)          # 그 전에 화면이 가라앉기를 (닫히는 중인 창을 또 보지 않게)
+# 🧽 **끝나면 아무 창 없는 화면** (2026-12-13 사용자: *"거래소 등록할때 끝까지 마무리 안하고 거래소를 그대로 켜고
+#    다른일을 하는게 많고 아이템정리할때 인벤토리를 열어두고 종료를 해버리는 경우가 엄청나게 많은데 … 딱 전부
+#    마무리하면 딱 아무것도 없는 화면으로 해줘야하잖아"*).
+#    거래소등록 `close()` · 아이템정리 `_inv_tidy_end` 는 있었지만 ⓐ 중간에 빠져나가는 길(오류·그만둠)에서는
+#    안 불렸고 ⓑ 닫은 직후 바로 한 번만 봐서, 늦게 닫히거나 늦게 뜨는 창을 놓쳤다.
+#    → 클라 하나가 끝날 때마다(어느 길로 끝나든 · ■ 멈춤만 빼고) `_finish_clean`:
+#      가라앉기를 기다렸다 보고 → **보이는 창만** 그 창의 ✕/[취소] → 다시 본다 ·
+#      **두 번 연달아 아무 창도 없을 때** 끝. 🚫 모르는 화면·빈 화면에서는 아무것도 누르지 않는다.
+CLEAN_ON      = True
+CLEAN_N       = 5                     # 닫기를 몇 번까지
+CLEAN_SETTLE  = (0.8, 1.3)            # 보기 전에 가라앉기를
+CLEAN_CONFIRM = (0.6, 1.0)            # 빈 화면을 한 번 더 확인하기 전
 # 📚 **룬 선택 상자 (이벤트)** — 2026-11-29 사용자 #03 녹화
 #    상자 두 번 → 「원하는 보상을 선택해 주세요.」(네 칸: 성장·힘·민첩·지식의 룬) → 룬 칸 → [+1] → [모두 확인]
 #    나누는 법 (사용자): 8개 → 2·2·2·2 · 7개 → 성장 1 · 힘 2 · 민첩 2 · 지식 2 · 1~2개 → 성장만
@@ -6566,6 +6582,100 @@ INVX_CG_ROW_BOX  = (100, 78, 205, 106)   # 맨 위 줄 이름 '해적섬의 보�
 INVX_CG_SLOT     = (-34, 30)             # 그 이름 가운데 → 그 줄 첫 칸 (📏 이름 151,92 · 칸 115,122 · 사용자 119,123)
 INVX_CG_NAME_BOX = (420, 92, 500, 122)   # 오른쪽 아이템 정보의 '약탈한 황금'
 INVX_CG_PAD_OK   = (309, 229)            # 숫자판 [확인] (📏 사용자 314,228)
+# 🪙 **500개 이상일 때만 등록** (2026-12-13 사용자: *"약탈자 황금은 500개 미만은 그냥 냅두고 500개 이상만 등록해줘"*)
+#    숫자판에 가진 수가 크게 뜬다(📏 rec9 '1599') → 거기서 읽고, 모자라면 [취소] → 컬렉션 ✕ → 가방으로.
+#    ① 노란 숫자 덩어리 수: 네 개 이상 = 1000 이상(등록) · 두 개 이하 = 100 미만(그대로)
+#    ② 세 자리면 앞자리를 알아야 해서 **윈도우 글자 읽기**(Windows.Media.Ocr — 설치 없이 윈도우에 들어 있다)로 읽는다.
+#       읽은 자리 수가 덩어리 수와 다르거나 못 읽으면 **등록하지 않는다** (안전한 쪽 — 황금은 그대로 남는다).
+#    모자랐던 클라는 INVX_CG_LOW_SEC 동안 황금을 다시 열어 보지 않는다 (정리마다 컬렉션을 여닫지 않게).
+INVX_CG_MIN      = 500
+INVX_CG_PAD_CANCEL = (236, 229)          # 숫자판 [취소] (📏 rec9 0010 — 취소 235,229 · 확인 309,229)
+INVX_CG_NUM_BOX  = (232, 182, 312, 202)  # 숫자판 가운데 노란 숫자 (📏 '1599' x 264~281 · y 187~195)
+INVX_CG_LOW_SEC  = 3 * 3600
+_INVX_CG_LOW = {}                        # 클라 → (읽은 수, 시각)
+_INVX_OCR_PS = r"""param([string]$p)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics,ContentType=WindowsRuntime]
+$at = ([System.WindowsRuntimeSystemExtensions].GetMethods() | ? { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Aw($op, $t) { $m = $at.MakeGenericMethod($t); $k = $m.Invoke($null, @($op)); $k.Wait(); $k.Result }
+$f = Aw ([Windows.Storage.StorageFile]::GetFileFromPathAsync($p)) ([Windows.Storage.StorageFile])
+$s = Aw ($f.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+$d = Aw ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+$b = Aw ($d.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+$e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if ($e -eq $null) { $e = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new('en-US')) }
+$r = Aw ($e.RecognizeAsync($b)) ([Windows.Media.Ocr.OcrResult])
+'OCR:' + $r.Text
+"""
+
+
+def win_ocr(img):
+    """윈도우에 들어 있는 글자 읽기로 그림의 글자를 읽는다 → 글자 (못 읽으면 None). 1~2초."""
+    import cv2
+    import subprocess
+    try:
+        d = os.path.join(LOGS_DIR, "ocr")
+        os.makedirs(d, exist_ok=True)
+        ps = os.path.join(d, "win_ocr.ps1")
+        try:
+            same = io.open(ps, encoding="utf-8-sig").read() == _INVX_OCR_PS
+        except Exception:
+            same = False
+        if not same:
+            io.open(ps, "w", encoding="utf-8-sig").write(_INVX_OCR_PS)
+        p = os.path.join(d, "ocr_%d.png" % threading.get_ident())
+        cv2.imencode(".png", img)[1].tofile(p)
+        r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps, p],
+                           capture_output=True, timeout=15, creationflags=0x08000000)
+        out = r.stdout.decode("utf-8", "ignore") + r.stdout.decode("cp949", "ignore")
+        for ln in out.splitlines():
+            if ln.startswith("OCR:"):
+                return ln[4:].strip()
+    except Exception:
+        pass
+    return None
+
+
+def gold_pad_count(big):
+    """🪙 숫자판의 가진 수 → (수 or None, 설명). 1000 이상은 1000, 100 미만은 99 로 돌려준다 (그것만 알면 된다)."""
+    import cv2
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        x0, y0, x1, y1 = INVX_CG_NUM_BOX
+        c = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)]
+        a = c.astype(int)
+        B, G, R = a[..., 0], a[..., 1], a[..., 2]
+        m = (R > 150) & (G > 100) & (R - B > 60)
+        cols = m.any(0)
+        if not cols.any():
+            return None, "숫자가 안 보인다"
+        blobs, on = 0, False
+        for v in cols.tolist():
+            if v and not on:
+                blobs += 1
+            on = v
+        base = abs(kx - 1) < 0.02 and abs(ky - 1) < 0.02
+        if base and blobs >= 4:
+            return 1000, f"숫자 {blobs}자리 (1000 이상)"
+        if base and blobs <= 2:
+            return 99, f"숫자 {blobs}자리 (100 미만)"
+        # 노란 숫자 둘레만 잘라 읽는다 (둘레 무늬를 글자로 읽지 않게)
+        xs, ys = np.where(cols)[0], np.where(m.any(1))[0]
+        p = max(2, int(round(3 * kx)))
+        c = c[max(0, ys.min() - p):ys.max() + p + 1, max(0, xs.min() - p):xs.max() + p + 1]
+        z = cv2.resize(c, None, fx=4, fy=4, interpolation=cv2.INTER_CUBIC)
+        t = win_ocr(z)
+        dg = "".join(ch for ch in (t or "") if ch.isdigit())
+        if not dg:
+            return None, f"글자 읽기 실패 ({t!r} · 덩어리 {blobs})"
+        if base and len(dg) != blobs:
+            return None, f"읽은 '{t}' 자리 수가 덩어리 {blobs} 와 다르다"
+        return int(dg), f"읽음 '{t}' (덩어리 {blobs})"
+    except Exception as e:
+        return None, f"읽기 실패 {type(e).__name__}"
 # ⚡ 약탈한 황금은 빠르게 (2026-12-10 사용자: *"컬렉션에 좀 빠르게는 어려울까 … 실수하지않고 너가할수잇는
 #    한도의 50~70%"*) — 단계마다 **그 창 그림을 본 뒤에만** 누르는 것은 그대로 · 쉬는 시간만 줄인다.
 #    📏 사용자 녹화(rec9) 한 번 약 12초 · 예전 우리 약 40~50초 (단계 사이 3~5초 + 그림 본 뒤 1~3초 + 25% 1~4초 멈칫)
@@ -37896,6 +38006,10 @@ class App(tk.Tk):
                 tot += self._xreg_slot(si)
             except Exception as e:
                 click_log(f"[거래소등록] ⚠ #{si + 1:02d} 오류 — {type(e).__name__}: {e} (이 클라는 넘어간다)")
+            try:
+                self._finish_clean(si, "거래소등록", "_xreg_stop")      # 🧽 끝나면 빈 화면 (2026-12-13)
+            except Exception as e:
+                click_log(f"[거래소등록] ⚠ #{si + 1:02d} 🧽 마무리 확인 오류 — {type(e).__name__}: {e}")
             if n < len(targets) - 1 and not getattr(self, "_xreg_stop", False):
                 nap(random.uniform(*XREG_SLOT_GAP))
         click_log(f"[거래소등록] 💱 끝 — 모두 {tot}개 올렸다"
@@ -39005,6 +39119,10 @@ class App(tk.Tk):
                 click_log(f"[아이템정리] ⚠ #{si + 1:02d} 오류 — {type(e).__name__}: {e} "
                           f"({os.path.basename(_w.filename)}:{_w.lineno} {_w.name}) "
                           f"(이 클라는 넘어간다 · 다음 실행에 다시 본다)")
+            try:
+                self._finish_clean(si, "아이템정리", "_item_stop")     # 🧽 끝나면 빈 화면 (2026-12-13)
+            except Exception as e:
+                click_log(f"[아이템정리] ⚠ #{si + 1:02d} 🧽 마무리 확인 오류 — {type(e).__name__}: {e}")
             if not self._item_stop and not _err:
                 _mark(si)           # 끝까지 돈 클라만 (■ 멈춤으로 끊긴 클라는 다음에 다시)
             if n < len(targets) - 1 and not self._item_stop:
@@ -39441,6 +39559,12 @@ class App(tk.Tk):
                         # 🛠 꾹 눌러 제작·교환 — 한 클라에 한 번 (끝나면 가방을 다시 연다)
                         skip.add(g)
                         stick = None
+                        if INVX_GROUPS[g] == "collect_gold":
+                            _lw = _INVX_CG_LOW.get(tag)
+                            if _lw and time.time() - _lw[1] < INVX_CG_LOW_SEC:
+                                click_log(f"[아이템정리] {tag} 🪙 약탈한 황금 — {int((time.time() - _lw[1]) // 60)}분 전에 "
+                                          f"{_lw[0]}개({INVX_CG_MIN} 미만)였다 → 이번엔 열지 않는다")
+                                continue
                         if INVX_COIN_MIN and INVX_GROUPS[g] == "shop":
                             # 🪙 10개 미만이면 어차피 못 산다 — 상점을 열지 않고 넘어간다
                             #    (사용자: *"10개 미만이면 제작하지마 그냥 넘어가 어차피 안만들어져 막혀"*)
@@ -39732,6 +39856,84 @@ class App(tk.Tk):
                 click_log(f"[아이템정리] ⚠ {tag} 🧹 마무리 오류 — {type(e).__name__}: {e}")
         click_log(f"[아이템정리] ✔ {tag} 끝 — {done}번 깠다" + (f" · 건너뛴 것 {sorted(skip)}" if skip else ""))
         return done
+
+    def _finish_clean(self, si, who, stop_attr):
+        """🧽 클라 하나를 끝낼 때 남은 창(거래소·수량·확인·설명 패널·컬렉션·결과·가방·≡ 메뉴)을 **보이는 것만** 닫고,
+        두 번 연달아 빈 화면일 때 끝 → True(깨끗) · False(남음/멈춤)."""
+        if not CLEAN_ON or getattr(self, stop_attr, False):
+            return False
+        tag = f"#{si + 1:02d}"
+        try:
+            hw = (self._client_hwnds_by_slot() or [])[si][4]
+            L, T, R, B = win32gui.GetWindowRect(hw)
+        except Exception:
+            return False
+        W, H = R - L, B - T
+        kx, ky = W / float(INV_BASE_W), H / float(INV_BASE_H)
+        anc = (L + W // 2, T + H // 2)
+
+        def P(rel):
+            return L + int((rel[0] + random.randint(-2, 2)) * kx), T + int((rel[1] + random.randint(-1, 1)) * ky)
+
+        def what(b):
+            try:
+                if itemreg_sell_seen(anc, big=b)[0]:
+                    return "아이템 설명 패널", XREG_PANEL_X
+            except Exception:
+                pass
+            if xreg_score(b, "xreg_ask") >= XREG_MATCH:
+                return "'판매 등록하시겠습니까?' 창", XREG_ASK_NO
+            if xreg_score(b, "xreg_qty") >= XREG_MATCH:
+                return "판매 수량 창", XREG_QTY_NO
+            if xreg_score(b, "xreg_title") >= XREG_MATCH:
+                return "거래소", XREG_CLOSE
+            if invx_find(b, "invx_co_title")[0] is not None:
+                return "아이템 컬렉션", INVX_COLL_X
+            if inv_win_score(b, "inv_result", INV_RES_BOX) >= INV_WIN_MATCH:
+                return "결과 창", tuple((inv_meta().get("result") or {}).get("close") or (526, 19))
+            if inv_win_score(b, "inv_open", INV_TAB_BOX) >= INV_WIN_MATCH:
+                return "가방", INV_CLOSE
+            if xreg_score(b, "xreg_menu") >= XREG_MATCH:
+                return "≡ 메뉴 판", XREG_MENU
+            return None, None
+
+        closed, clean = [], 0
+        _old_anc = getattr(self, "_inv_anc", None)
+        self._inv_anc = anc
+        try:
+            for _i in range(CLEAN_N * 2):
+                if getattr(self, stop_attr, False):
+                    return False
+                nap(random.uniform(*(CLEAN_CONFIRM if clean else CLEAN_SETTLE)))
+                b = grab_window(anc)
+                if b is None:
+                    return False
+                nm, rel = what(b)
+                if nm is None:
+                    clean += 1
+                    if clean >= 2:
+                        if closed:
+                            click_log(f"[{who}] {tag} 🧽 끝에 남은 창을 닫았다 ({' → '.join(closed)}) — 빈 화면 확인")
+                        return True
+                    continue
+                clean = 0
+                if len(closed) >= CLEAN_N:
+                    break
+                if not self._inv_hand_wait(tag, stop=stop_attr):
+                    return False
+                try:
+                    self._focus_client_at(anc)
+                except Exception:
+                    pass
+                click_at(*P(rel))
+                closed.append(nm)
+            b = grab_window(anc)
+            p = self._inv_shot(b, tag, "clean") if b is not None else ""
+            click_log(f"[{who}] ⚠ {tag} 🧽 {len(closed)}번 닫아도 창이 남았다 ({' → '.join(closed)}) — "
+                      f"더 누르지 않는다 · 화면 {p}")
+            return False
+        finally:
+            self._inv_anc = _old_anc
 
     def _inv_tidy_end(self, anc, tag, P, grab, tab_open):
         """🧹 한 클라를 끝낼 때 ≡ 메뉴 판 · 가방이 남아 있으면 닫는다 (보일 때만 누른다)."""
@@ -40120,6 +40322,32 @@ class App(tk.Tk):
         x, y, v, b = self._invx_wait(anc, "invx_cg_pad", tmax=INVX_SEE, buf=_B)
         if x is None:
             return self._invx_unknown(tag, b, "숫자판이 안 떴다", v)
+        # 🪙 500개 이상만 (2026-12-13 사용자) — 숫자판의 가진 수를 읽는다 · 모자라거나 못 읽으면 [취소]
+        _n, _why = gold_pad_count(b)
+        if _n is None or _n < INVX_CG_MIN:
+            if _n is not None:
+                _INVX_CG_LOW[tag] = (_n, time.time())
+                _msg = f"🪙 약탈한 황금이 **{INVX_CG_MIN}개 미만** ({_n} · {_why}) — 등록하지 않고 그대로 둔다"
+            else:
+                _msg = f"🪙 숫자판의 황금 수를 못 읽었다 ({_why}) — 안전하게 등록하지 않는다 · 화면 {self._inv_shot(b, tag, 'goldnum')}"
+            self._invx_cg_nap()
+            self._invx_cg_tap(tag, L, T, INVX_CG_PAD_CANCEL[0] * kx, INVX_CG_PAD_CANCEL[1] * ky)   # 숫자판 [취소]
+            t0 = time.time()
+            while time.time() - t0 < INVX_SEE and not self._item_stop:
+                b = grab_window(anc)
+                if b is not None and invx_find(b, "invx_cg_pad")[0] is None:
+                    break
+                nap(random.uniform(*INVX_POLL))
+            self._invx_cg_nap()
+            for _t in range(3):                                 # 컬렉션 ✕ — 그 창이 보일 때만
+                b = grab_window(anc)
+                if b is None or invx_find(b, "invx_co_title")[0] is None:
+                    break
+                self._invx_cg_tap(tag, L, T, INVX_COLL_X[0] * kx, INVX_COLL_X[1] * ky)
+                nap(random.uniform(0.3, 0.5))
+            click_log(f"[아이템정리] {tag} {_msg}")
+            return "skip"
+        click_log(f"[아이템정리] {tag} 🪙 숫자판 황금 {_n} ({_why}) — {INVX_CG_MIN}개 이상이라 등록한다")
         self._invx_cg_nap()
         self._invx_cg_tap(tag, L, T, INVX_CG_PAD_OK[0] * kx, INVX_CG_PAD_OK[1] * ky)      # 숫자판 [확인] (가진 수 그대로)
         x, y, v, b = self._invx_wait(anc, "invx_cg_ask", tmax=INVX_SEE, buf=_B)
