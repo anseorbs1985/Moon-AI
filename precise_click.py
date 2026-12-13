@@ -502,3 +502,286 @@ def button_down():
         _WATCH["down"] = False
         return False
     return bool(_WATCH["down"] or _WATCH["keys"])
+
+
+# ── ⌨🖱 입력 감시를 **따로 뜬 작은 프로그램**에서 (2026-12-13) ─────────────────────
+# 사용자: *"키도 안눌리고 이게 뭐야"* · *"한글로 하면 이상한 글씨만 나와"*.
+# 📏 저수준 훅은 컴퓨터 **전체** 입력을 먼저 받는다 — 훅이 늦으면 윈도가 그만큼 기다려 키·마우스가 통째로 멈칫한다.
+#    훅이 런처 안(파이썬 한 덩어리)에 있어서 런처가 16클라를 찍는 동안 늦었다:
+#    12-13 18:09:45 물약감시 16클라 확인 바로 뒤 **1,109ms** · 10:40 875ms (`[입력지연]`).
+# → 훅만 하는 프로그램(`pythonw precise_click.py --hook` · 높은 우선순위 · 다른 일 없음)이 공유 메모리에 시각을 적고,
+#   런처는 읽기만 한다. 기능(사람 손·클릭 감지·키 감지·지연 기록)은 그대로다.
+#   못 띄우면 예전처럼 런처 안에서 건다 (기능이 죽지 않게).
+import mmap as _mmap
+import os as _os
+import sys as _sys2
+
+HOOK_VER   = 1
+_HK_MAGIC  = 0x4D4F4F4E
+_HK_TAG    = "MoonAI_InputHook"
+_HK_MUTEX  = "MoonAI_InputHook_mx"
+_HK_LAGN   = 64
+
+
+class _HkShm(ctypes.Structure):
+    _fields_ = [("magic", ctypes.c_int), ("ver", ctypes.c_int), ("quit", ctypes.c_int), ("pid", ctypes.c_int),
+                ("ts", ctypes.c_double), ("hts", ctypes.c_double), ("hkts", ctypes.c_double),
+                ("kts_real", ctypes.c_double), ("our_kts", ctypes.c_double),
+                ("beat", ctypes.c_double), ("alive", ctypes.c_double),
+                ("click_n", ctypes.c_longlong), ("click_x", ctypes.c_int), ("click_y", ctypes.c_int),
+                ("down", ctypes.c_int), ("nkeys", ctypes.c_int),
+                ("lag_n", ctypes.c_longlong),
+                ("lag_t", ctypes.c_double * _HK_LAGN), ("lag_d", ctypes.c_int * _HK_LAGN),
+                ("lag_w", ctypes.c_int * _HK_LAGN)]
+
+
+_HK = {"mm": None, "shm": None, "mode": None, "lag_seen": 0, "retry": 0.0}
+
+
+def _hk_map():
+    if _HK["shm"] is None:
+        mm = _mmap.mmap(-1, ctypes.sizeof(_HkShm), tagname=_HK_TAG)
+        _HK["mm"] = mm
+        _HK["shm"] = _HkShm.from_buffer(mm)
+    return _HK["shm"]
+
+
+def _hk_alive(s, now=None):
+    now = time.time() if now is None else now
+    return s.magic == _HK_MAGIC and s.ver == HOOK_VER and now - s.alive < 6.0
+
+
+def _hk_spawn():
+    """감시 프로그램을 띄운다 (이미 살아 있으면 그대로) → 살아 있으면 True."""
+    try:
+        s = _hk_map()
+        now = time.time()
+        s.beat = now
+        if _hk_alive(s, now):
+            return True
+        if s.magic == _HK_MAGIC and now - s.alive < 6.0:      # 다른 판이 살아 있다 → 끄고 새로
+            s.quit = 1
+            t0 = time.time()
+            while time.time() - t0 < 3.5 and time.time() - s.alive < 6.0 and s.magic == _HK_MAGIC:
+                time.sleep(0.1)
+                if time.time() - s.alive > 2.5:
+                    break
+        s.quit = 0
+        s.beat = time.time()
+        import subprocess
+        exe = _sys2.executable or "pythonw"
+        if exe.lower().endswith("python.exe"):
+            exe = exe[:-10] + "pythonw.exe"
+        me = _os.path.abspath(__file__)
+        subprocess.Popen([exe, me, "--hook"], cwd=_os.path.dirname(me),
+                         creationflags=0x08000000, close_fds=True)
+        t0 = time.time()
+        while time.time() - t0 < 5.0:
+            time.sleep(0.1)
+            if _hk_alive(s):
+                return True
+        return False
+    except Exception:
+        return False
+
+
+def _sync():
+    """공유 메모리 → `_WATCH` (따로 뜬 감시를 쓸 때만)."""
+    s = _HK.get("shm")
+    if s is None or _HK.get("mode") != "proc":
+        return
+    try:
+        now = time.time()
+        s.beat = now
+        _WATCH["ts"] = s.ts
+        _WATCH["hts"] = s.hts
+        _WATCH["hkts"] = s.hkts
+        _WATCH["kts_real"] = s.kts_real
+        _WATCH["click_n"] = int(s.click_n)
+        _WATCH["click_xy"] = (int(s.click_x), int(s.click_y))
+        _WATCH["down"] = bool(s.down)
+        if s.nkeys > 0:
+            _WATCH["keys"].add(-1)
+        else:
+            _WATCH["keys"].clear()
+        n = int(s.lag_n)
+        seen = _HK["lag_seen"]
+        if n > seen:
+            lg = _WATCH.setdefault("lag", [])
+            for i in range(max(seen, n - _HK_LAGN), n):
+                k = i % _HK_LAGN
+                if len(lg) < 200:
+                    lg.append((float(s.lag_t[k]), int(s.lag_d[k]), int(s.lag_w[k])))
+            _HK["lag_seen"] = n
+        # 감시 프로그램이 죽었으면 30초에 한 번 다시 띄운다
+        if now - s.alive > 10.0 and now - _HK["retry"] > 30.0:
+            _HK["retry"] = now
+            import threading
+            threading.Thread(target=_hk_spawn, daemon=True).start()
+    except Exception:
+        pass
+
+
+def watch_get(k, default=None):
+    _sync()
+    return _WATCH.get(k, default)
+
+
+_start_watch_inproc = start_input_watch
+
+
+def start_input_watch():
+    """감시 시작 (여러 번 불러도 한 번만) — 먼저 **따로 뜬 감시 프로그램**, 안 되면 런처 안에서."""
+    if _WATCH["on"]:
+        return True
+    try:
+        if _hk_spawn():
+            s = _HK["shm"]
+            _HK["lag_seen"] = int(s.lag_n)
+            _HK["mode"] = "proc"
+            _WATCH["on"] = True
+            _sync()
+            return True
+    except Exception:
+        pass
+    _HK["mode"] = "inproc"
+    return _start_watch_inproc()
+
+
+_mark_ours_key0 = mark_ours_key
+
+
+def mark_ours_key():
+    _mark_ours_key0()
+    s = _HK.get("shm")
+    if s is not None and _HK.get("mode") == "proc":
+        try:
+            s.our_kts = _WATCH["our_kts"]
+        except Exception:
+            pass
+
+
+def _hk_wrap(f):
+    def g(*a, **kw):
+        _sync()
+        return f(*a, **kw)
+    g.__name__, g.__doc__ = f.__name__, f.__doc__
+    return g
+
+
+for _n in ("last_click", "idle_seconds", "human_idle_any", "human_idle_seconds", "button_down", "lag_take"):
+    globals()[_n] = _hk_wrap(globals()[_n])
+
+
+def _hook_main():
+    """⌨🖱 따로 뜬 감시 프로그램 — 훅만 건다 (다른 일 없음)."""
+    u = ctypes.windll.user32
+    k = ctypes.windll.kernel32
+    k.CreateMutexW.restype = ctypes.c_void_p
+    mx = k.CreateMutexW(None, False, _HK_MUTEX)
+    if not mx or k.GetLastError() == 183:
+        return
+    try:
+        k.SetPriorityClass(k.GetCurrentProcess(), 0x00000080)   # HIGH_PRIORITY_CLASS
+        k.SetThreadPriority(k.GetCurrentThread(), 2)
+    except Exception:
+        pass
+    k.GetTickCount.restype = ctypes.c_ulong
+    s = _hk_map()
+    s.quit = 0
+    s.pid = _os.getpid()
+    s.ver = HOOK_VER
+    s.alive = 0.0
+    if s.beat <= 0:
+        s.beat = time.time()
+    keys = set()
+
+    HOOKPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_size_t, ctypes.POINTER(_MSLLHOOKSTRUCT))
+    KBPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_int, ctypes.c_size_t, ctypes.POINTER(_KBDLLHOOKSTRUCT))
+    u.SetWindowsHookExW.restype = ctypes.c_void_p
+    u.SetWindowsHookExW.argtypes = [ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
+    u.UnhookWindowsHookEx.argtypes = [ctypes.c_void_p]
+    u.CallNextHookEx.restype = ctypes.c_ssize_t
+    u.CallNextHookEx.argtypes = None
+    k.GetModuleHandleW.restype = ctypes.c_void_p
+
+    def _mproc(code, wparam, lparam):
+        try:
+            if code >= 0:
+                c = lparam.contents
+                fl = c.flags
+                ours = (int(c.dwExtraInfo) == _OURS)
+                now = time.time()
+                if not ours:
+                    d = (k.GetTickCount() - int(c.time)) & 0xFFFFFFFF
+                    if 80 <= d < 60000:
+                        i = int(s.lag_n) % _HK_LAGN
+                        s.lag_t[i] = now
+                        s.lag_d[i] = d
+                        s.lag_w[i] = int(wparam)
+                        s.lag_n += 1
+                    if wparam == 0x0201:
+                        s.click_x, s.click_y = int(c.pt.x), int(c.pt.y)
+                        s.click_n += 1
+                    s.hts = now
+                if not (fl & (_LLMHF_INJECTED | _LLMHF_LOWER_IL_INJECTED)):
+                    s.ts = now
+                    if wparam in (0x0201, 0x0204, 0x0207):
+                        s.down = 1
+                    elif wparam in (0x0202, 0x0205, 0x0208):
+                        s.down = 0
+        except Exception:
+            pass
+        return u.CallNextHookEx(None, code, wparam, ctypes.cast(lparam, ctypes.c_void_p))
+
+    def _kproc(code, wparam, lparam):
+        try:
+            if code >= 0:
+                c = lparam.contents
+                now = time.time()
+                inj = c.flags & _LLKHF_INJECTED
+                if not inj or now - s.our_kts > OURS_KEY_WIN:
+                    s.hkts = now
+                if not inj:
+                    s.ts = now
+                    if wparam in (0x0100, 0x0104):
+                        s.kts_real = now
+                        keys.add(int(c.vkCode))
+                    elif wparam in (0x0101, 0x0105):
+                        keys.discard(int(c.vkCode))
+                    s.nkeys = len(keys)
+        except Exception:
+            pass
+        return u.CallNextHookEx(None, code, wparam, ctypes.cast(lparam, ctypes.c_void_p))
+
+    mcb, kcb = HOOKPROC(_mproc), KBPROC(_kproc)
+    hm = u.SetWindowsHookExW(14, ctypes.cast(mcb, ctypes.c_void_p), k.GetModuleHandleW(None), 0)
+    hk = u.SetWindowsHookExW(13, ctypes.cast(kcb, ctypes.c_void_p), k.GetModuleHandleW(None), 0)
+    if not hm or not hk:
+        return
+    s.alive = time.time()
+    s.magic = _HK_MAGIC                                   # 훅이 걸린 뒤에야 살아 있다고 적는다
+    u.SetTimer(None, 0, 2000, None)
+    msg = ctypes.wintypes.MSG()
+    while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        if msg.message == 0x0113:                         # WM_TIMER — 살아 있다고 적고, 그만둘지 본다
+            now = time.time()
+            s.alive = now
+            if s.quit or s.ver != HOOK_VER or now - s.beat > 300:   # 런처가 5분 넘게 안 읽으면 끝
+                break
+            if len(keys) and now - max(s.ts, 0) > 5:
+                keys.clear()
+                s.nkeys = 0
+            continue
+        u.TranslateMessage(ctypes.byref(msg))
+        u.DispatchMessageW(ctypes.byref(msg))
+    try:
+        u.UnhookWindowsHookEx(hm)
+        u.UnhookWindowsHookEx(hk)
+    except Exception:
+        pass
+    s.alive = 0.0
+
+
+if __name__ == "__main__" and "--hook" in _sys2.argv:
+    _hook_main()

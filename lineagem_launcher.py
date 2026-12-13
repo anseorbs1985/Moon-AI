@@ -32230,7 +32230,7 @@ class App(tk.Tk):
             time.sleep(0.05)
             try:
                 # ⌨ 사람이 키보드로 쓰는 클라도 '사람이 만진 클라' (2026-12-12) — 절전 돌려놓기가 안 재운다
-                _k = _pc._WATCH.get("kts_real")
+                _k = _pc.watch_get("kts_real") if hasattr(_pc, "watch_get") else _pc._WATCH.get("kts_real")   # ⌨ 따로 뜬 감시에서 읽는다 (2026-12-13)
                 if _k and _k != _hk[0] and time.time() - _hk[1] > 1.0:
                     _hk[0], _hk[1] = _k, time.time()
                     self._human_key_slot()
