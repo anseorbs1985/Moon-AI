@@ -867,6 +867,20 @@ MENU_GUARD   = True
 #    → 28번을 찾기 전에 ① '이동하시겠습니까?' 가 떠 있으면 [확인] ② 'NPC 즉시 이동' 의 **중앙 광장 텔레포터** 줄이 보이면 그 줄 → [확인].
 #    그림 `rasta_tp_row`(그 화면 1.00 · 다른 화면 2,908장 최고 0.62) · `rasta_tp_ask`(1.00 · 다른 포털 확인창 0.91 — 같은 창이다).
 RASTA_TP_J     = 27                   # 28번 (0부터)
+# 🏘🅰 **악몽의섬·해적섬 — 마을에서 오토를 누르지 않는다** (2026-12-13 사용자: *"해적섬 마을이건 악몽의섬 마을이건
+#    여기에서 오토 돌리지마라 · 왜 사냥터까지 클릭을 안하고 마을에서 오토가 돌아가는거냐"*).
+#    프리셋은 마을에서 25 NPC → 26 텔레포터 줄 → 27 [확인] → 28 [AUTO] 인데 28 은 **화면을 안 보고** 눌렀다
+#    → 26·27 이 씹히면 마을에서 오토 (12-12 라바 28번과 같은 병). 오토 칸(창 안 423,229 · 21번 뒤)을 누르기 전에:
+#    ① '이동하시겠습니까?' 가 떠 있으면 [확인] ② 'NPC 즉시 이동' 창이 열려 있으면 26번 줄 → [확인]
+#    ③ 아무것도 안 열렸는데 마을이면 25번 NPC 부터 한 번 더 ④ 그래도 마을이면 **오토를 안 누르고 그 슬롯 중단**.
+#    마을 = 미니맵 아래 파란 'Safety Zone' **또는** 장소그림 '마을'이 겨루기로 이김 (장소 칸은 왼쪽 위라 텔레포터 창이 덮으면 못 본다).
+#    📏 `npc_panel` 그 화면 3장 1.00 · 다른 화면 2,917장 최고 0.44 · `zone_safety` 0.62↑·파랑 0.12↑ 98장 **전부** 진짜 Safety Zone(기린 마을·아지트·침묵의 동굴·서커스 광장 … 눈으로 확인) ·
+#       Normal Zone 은 흰 글자라 파란 기운 ≈ 0 이다.
+AUTO_GUARD     = True
+AUTO_REL       = (423, 229)           # 악몽의섬 프리셋 28번 [AUTO] (546x307)
+AUTO_NPC_REL   = (437, 102)           # 25번 NPC 버튼
+AUTO_SAFE_V    = 0.62
+AUTO_SAFE_BLUE = 0.12
 RASTA_TP_MATCH = 0.85
 RASTA_TP_OK    = (320, 252)           # '이동하시겠습니까?' [확인] (546x307)
 MENU_TPL     = "xreg_menu"
@@ -3037,6 +3051,26 @@ def _card_save(big, tag):
 
 _MENU_T = {}
 _TP_T = {}
+
+
+def zone_safety(big):
+    """🏘 미니맵 아래 'Safety Zone'(파란 글자) → (점수, 파란 기운). 못 보면 (-1, 0)."""
+    try:
+        import cv2, numpy as np
+        v, x, y = rasta_tp_score(big, "zone_safety", (430, 115, 546, 155))
+        if v < 0 or x is None:
+            return -1.0, 0.0
+        H, W = big.shape[:2]
+        kx, ky = W / 546.0, H / 307.0
+        p = big[int((y - 5.5) * ky):int((y + 5.5) * ky), int((x - 13.5) * kx):int((x + 13.5) * kx)].astype(float)
+        if p.size == 0:
+            return v, 0.0
+        g = p.sum(2)
+        m = g >= np.percentile(g, 75)
+        B, G, R = p[..., 0][m], p[..., 1][m], p[..., 2][m]
+        return v, float(np.mean((B - R) / (B + G + R + 1)))
+    except Exception:
+        return -1.0, 0.0
 
 
 def rasta_tp_score(big, name, box):
@@ -10192,6 +10226,111 @@ class IslandApp(tk.Tk):
             self._rlog(f"[라스타] {key} #{si+1:02d} 28번 전 🌀 중앙 광장 텔레포트가 덜 됐었다 → 마저 눌렀다: "
                        + " → ".join(did) + " · 이제 큐브를 찾는다")
 
+    def _town_now(self, key, c, big):
+        """🏘 지금 마을인가 → (True/False, 까닭)."""
+        why = []
+        try:
+            sv = place_scores([TOWN_KEY, key], c)
+            if sv:
+                rk = sorted(sv.items(), key=lambda kv: -kv[1])
+                tv = rk[0][1]
+                v2 = rk[1][1] if len(rk) > 1 else 0.0
+                ratio = (tv / v2) if v2 > 0 else 99.0
+                if rk[0][0] == TOWN_KEY and tv >= PLACE_MATCH and ratio >= PLACE_RATIO:
+                    return True, f"장소그림 마을 {tv:.2f}·{ratio:.2f}배"
+                why.append(f"장소 {rk[0][0]} {tv:.2f}")
+        except Exception:
+            pass
+        v, bl = zone_safety(big)
+        if v >= AUTO_SAFE_V and bl >= AUTO_SAFE_BLUE:
+            return True, f"Safety Zone {v:.2f}·파랑 {bl:.2f}"
+        why.append(f"Safety {v:.2f}·파랑 {bl:.2f}")
+        return False, " · ".join(why)
+
+    def _auto_guard(self, key, si, slot, j, c, coords):
+        """🏘🅰 오토 칸을 누르기 전 — 텔레포트를 마저 하고, 그래도 마을이면 'abort'."""
+        if not AUTO_GUARD or not c or key != RASTA_KEY or j < 20:
+            return "ok"
+        sh = self._menu_shot(c)
+        if not sh:
+            return "ok"
+        big, kx, ky, org = sh
+
+        def rel(cc):
+            return ((cc[0] - org[0]) / kx, (cc[1] - org[1]) / ky) if cc else None
+
+        def near(cc, p, d=18):
+            r = rel(cc)
+            return bool(r) and abs(r[0] - p[0]) <= d and abs(r[1] - p[1]) <= d
+
+        if not near(c, AUTO_REL, 15):
+            return "ok"
+        cs = list(coords or [])
+        ok_c = cs[j - 1] if j >= 1 and near(cs[j - 1], RASTA_TP_OK, 20) else None
+        row_c = cs[j - 2] if j >= 2 and cs[j - 2] and rel(cs[j - 2])[0] < 175 else None
+        npc_c = cs[j - 3] if j >= 3 and near(cs[j - 3], AUTO_NPC_REL, 20) else None
+        did, redo = [], False
+
+        def wait_for(name, box, sec):
+            t0 = time.time()
+            while time.time() - t0 < sec and not self._stop_flag:
+                time.sleep(random.uniform(0.2, 0.3))
+                s2 = self._menu_shot(c)
+                if s2 and rasta_tp_score(s2[0], name, box)[0] >= RASTA_TP_MATCH:
+                    return True
+            return False
+
+        for _r in range(6):
+            if self._stop_flag:
+                return "abort"
+            sh = self._menu_shot(c)
+            if not sh:
+                return "ok"
+            big, kx, ky, org = sh
+            va = rasta_tp_score(big, "rasta_tp_ask", (200, 150, 350, 210))[0]
+            if va >= RASTA_TP_MATCH:
+                if ok_c:
+                    click_at(int(ok_c[0] + random.uniform(-4, 4)), int(ok_c[1] + random.uniform(-2, 2)))
+                else:
+                    click_at(int(org[0] + RASTA_TP_OK[0] * kx), int(org[1] + RASTA_TP_OK[1] * ky))
+                did.append(f"'이동하시겠습니까?' [확인] ({va:.2f})")
+                time.sleep(random.uniform(2.6, 3.4))
+                continue
+            vp = rasta_tp_score(big, "npc_panel", (0, 30, 120, 70))[0]
+            if vp >= RASTA_TP_MATCH:
+                if not row_c:
+                    break
+                click_at(int(row_c[0] + random.uniform(-5, 5)), int(row_c[1] + random.uniform(-1, 1)))
+                did.append(f"'NPC 즉시 이동' {j - 1}번 줄 ({vp:.2f})")
+                wait_for("rasta_tp_ask", (200, 150, 350, 210), 3.0)
+                continue
+            town, _w = self._town_now(key, c, big)
+            if town and not redo and npc_c and row_c:
+                redo = True
+                click_at(int(npc_c[0] + random.uniform(-3, 3)), int(npc_c[1] + random.uniform(-3, 3)))
+                did.append(f"아직 마을({_w}) → {j - 2}번 NPC 부터 다시")
+                wait_for("npc_panel", (0, 30, 120, 70), 3.0)
+                continue
+            break
+        # 순간이동 직후엔 장소 이름이 늦게 바뀐다 — 세 번 다 마을일 때만 마을로 본다
+        town, w = False, ""
+        for _k in range(3):
+            sh = self._menu_shot(c)
+            if not sh:
+                break
+            town, w = self._town_now(key, c, sh[0])
+            if not town:
+                break
+            time.sleep(random.uniform(1.1, 1.6))
+        if town:
+            self._rlog(f"[오토] {key} #{si+1:02d} {j+1}번 🏘 **아직 마을이다** ({w}) → 오토를 안 누르고 이 슬롯 중단"
+                       + (f" (마저 누른 것: {' → '.join(did)})" if did else " (텔레포터 창이 안 보였다)"))
+            return "abort"
+        if did:
+            self._rlog(f"[오토] {key} #{si+1:02d} {j+1}번 🌀 오토 전에 텔레포트가 덜 됐었다 → 마저 눌렀다: "
+                       + " → ".join(did) + f" · 이제 마을이 아니다 ({w}) → 오토")
+        return "ok"
+
     def _menu_wait(self, c, want_open, sec):
         t0 = time.time()
         v = -1.0
@@ -10206,6 +10345,11 @@ class IslandApp(tk.Tk):
 
     def _menu_pre(self, key, si, slot, j, c, coords):
         """☰ 이 칸을 누르기 전 — 'ok'(누른다) · 'skip'(안 누르고 지나간다) · 'abort'(그 슬롯 중단)."""
+        try:
+            if self._auto_guard(key, si, slot, j, c, coords) == "abort":   # 🏘🅰 마을에서 오토 안 누름 (2026-12-13)
+                return "abort"
+        except Exception:
+            pass
         if not MENU_GUARD or not c:
             return "ok"
         sh = self._menu_shot(c)
@@ -12029,7 +12173,7 @@ class IslandApp(tk.Tk):
                             _cxy = self._pot_xy(key, si, slot, j, coords[j])
                             _mg = self._menu_pre(key, si, slot, j, _cxy, coords)   # ☰ 웨이브와 한 쌍 (2026-12-12)
                             if _mg == "abort":
-                                self._rlog(u"[중단] %s #%02d %d번(%s) — ≡ 메뉴 확인에서 멈췄다" % (key, si + 1, j + 1, lbl))
+                                self._rlog(u"[중단] %s #%02d %d번(%s) — 누르기 전 확인(≡ 메뉴 · 오토 전 마을)에서 멈췄다" % (key, si + 1, j + 1, lbl))
                                 break
                             if _mg == "ok":
                                 click_at(*_cxy)
