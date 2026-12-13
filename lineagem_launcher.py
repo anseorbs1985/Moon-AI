@@ -6568,7 +6568,36 @@ def inv_tpl(name):
 #   🚫 상점은 구매 가격 옆이 **주화 그림(톱니)** 일 때만 확인을 누른다 — 아니면 취소.
 INVX_ON = True
 INVX_GROUPS = {"craft_seal": "craft", "x_coin": "shop", "x_fest": "craft_fest", "x_medal": "collect",
-               "x_alch": "craft_alch", "x_gold": "collect_gold"}
+               "x_alch": "craft_alch", "x_gold": "collect_gold", "x_badge": "craft_badge"}
+# 🎖 **명예 기사의 증표 → 정해진 순서로 제작 → 남은 것은 구호 증서** (2026-12-13 사용자 #03 녹화 rec15:
+#    *"3번 클라에서 아이템 정리할때 제작을 좀 해야하는데 … 만약 300개 미만이면 패스해주고 이상이면은 제작해주고"* ·
+#    *"이 순서대로 해주고 제작이 되어있는것들은 패스하고 … 각 클라마다 제작이 다 되었으면 구호증서로 전부 제작"* ·
+#    *"이렇게 제작을 다 했으면은 인벤토리에서 다시 카드를 다 까주고 성수는 먹어주고"*)
+#    가방 증표 꾹 → 정보 창 파란 '제작 재료' → '제작 가능 아이템' 첫 줄 → 제작 창(재료 '명예 기사의 증표' 로 걸러짐)
+#    → 목록에서 차례대로: 줄 → 오른쪽 이름 확인 → [+50](한도·재료만큼으로 줄어든다) → [제작] 이 켜졌을 때만 → 결과 [확인]
+#    · 'SOLD OUT'(계정 한정 다 만듦) 줄은 이름이 가려져 안 잡힌다 → 건너뜀 · [제작] 이 꺼져 있으면(재료 모자람) 건너뜀
+#    · 사용자 답(12-13): 구호 증서는 **맨 끝에 남은 것 전부** · 300 기준은 뽑기팩만(구호 증서는 150 — 게임이 [제작] 을 끈다)
+#      · 녹화에서 만든 것만 (상급 뽑기팩·수련의 서·스냅퍼·인장·각성서 등은 안 만든다)
+#    → 제작 창 ✕ → 가방을 다시 열고 이어서 훑는다 (새로 생긴 카드·성수는 원래 등록대로 깐다 · 상자를 깠으면 아래쪽 다시 보기).
+#    아무것도 못 만든 클라는 BDG_REST_SEC 동안 증표를 다시 열지 않는다.
+#    📏 rec15 — 목록 줄 그림(R 채널) 그 줄 0.86~1.00 · SOLD OUT 줄 ≤0.67 · 신비한 변신↔성물 0.92 → **같은 줄 겨루기**(차이 0.04) ·
+#       오른쪽 이름 그 이름 1.00 · 다른 이름 ≤0.92 · 증표 칸 1.00(rec1 의 증표 칸 0.996 — 같은 아이템) ·
+#       '제작 재료' 글자 1.00(페스티벌 주화 정보 창 0.94 — 다음 단계 그림으로 다시 확인) · 제작 창(재료 걸림) 1.00 · 다른 제작 창 0.84
+BDG_ORDER = (("magic", "신비한 마법인형 뽑기팩"), ("morph", "신비한 변신 뽑기팩"), ("relic", "신비한 성물 뽑기팩"),
+             ("holy", "축복의 성수(대)"), ("skill", "스킬 카드 뽑기팩 상자"), ("relief", "구호 증서"))
+BDG_LIST_BOX  = (110, 75, 268, 268)     # 제작 창 왼쪽 목록
+BDG_PANEL_BOX = (330, 85, 500, 110)     # 오른쪽 고른 아이템 이름
+BDG_ROW_MIN   = 0.80
+BDG_ROW_GAP   = 0.04                     # 같은 줄에서 1등 − 2등
+BDG_PAN_MIN   = 0.95
+BDG_WIN_MIN   = 0.92                     # 제작 창(재료 '명예 기사의 증표') 그림
+BDG_POP_FIRST = (200, 133)               # '제작 가능 아이템' 첫 줄 (📏 rec15 0005 드래곤의 다이아몬드)
+BDG_PLUS50    = (418, 289)               # [+50] (📏 사용자 417~421, 287~290)
+BDG_DRAG_DN   = ((190, 240), (193, 125)) # 목록을 위로 끈다 → 아래쪽 줄이 보인다 (📏 사용자 190,241 → 205,123)
+BDG_DRAG_UP   = ((186, 112), (189, 228)) # 목록을 아래로 끈다 → 위쪽 줄 (📏 사용자 179,109 → 187,221)
+BDG_SWEEP     = 6                        # 한 방향으로 몇 번까지 끄나
+BDG_REST_SEC  = 3 * 3600
+_BDG_REST = {}                           # 클라 → 아무것도 못 만든 시각
 # 🪙 **약탈한 황금 → 아이템 컬렉션 맨 위 줄** (2026-12-09 사용자 #07 녹화 rec9: *"황금색 아이템을 아이템등록을 했고,
 #    그냥 클릭해서 제일 위에 넣어주면 되고"*). 사용자 순서 그대로:
 #    황금 칸 → 정보 창 [등록] → 아이템 컬렉션('약탈한 황금' 으로 걸러져 열린다) → **맨 위 줄 '해적섬의 보물 I'** 의 칸
@@ -6954,6 +6983,54 @@ def invx_find(big, name, box=None, thr=None):
         return X0 + x + t.shape[1] // 2, Y0 + y + t.shape[0] // 2, float(v)
     except Exception:
         return None, None, -1.0
+
+
+def bdg_score_at(big, name, box):
+    """🎖 글자 줄 그림을 **빨강 채널**로 찾는다 (골라진 줄의 청록 바탕·안 골라진 줄의 검은 바탕이 같게 보인다)
+    → (점수, 창 안 x, y)."""
+    import cv2
+    import numpy as np
+    try:
+        t0 = inv_tpl(name)
+        if big is None or t0 is None:
+            return -1.0, None, None
+        kx, ky = _inv_k(big)
+        t = _inv_fit(t0, kx, ky)[:, :, 2].astype(np.float32)
+        x0, y0, x1, y1 = box
+        X0, Y0 = int(x0 * kx), int(y0 * ky)
+        a = big[Y0:int(y1 * ky), X0:int(x1 * kx), 2].astype(np.float32)
+        if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+            return -1.0, None, None
+        r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+        _, v, _, (x, y) = cv2.minMaxLoc(r)
+        return float(v), X0 + x + t.shape[1] // 2, Y0 + y + t.shape[0] // 2
+    except Exception:
+        return -1.0, None, None
+
+
+def bdg_row(big, key):
+    """🎖 제작 창 목록에서 그 줄 → (x, y, 점수, 설명) · 못 찾으면 (None, None, 점수, 설명).
+    같은 자리에 다른 이름 그림이 더 잘 맞으면(신비한 변신 ↔ 성물) 그 줄이 아니다."""
+    v, x, y = bdg_score_at(big, "invx_bd_" + key, BDG_LIST_BOX)
+    if x is None or v < BDG_ROW_MIN:
+        return None, None, v, f"점수 {v:.2f}"
+    try:
+        kx, ky = _inv_k(big)
+        yy = y / ky
+        box = (BDG_LIST_BOX[0], max(0, int(yy) - 12), BDG_LIST_BOX[2], int(yy) + 12)
+        other = max([bdg_score_at(big, "invx_bd_" + k, box)[0] for k, _n in BDG_ORDER if k != key] or [-1.0])
+    except Exception:
+        other = -1.0
+    if v - other < BDG_ROW_GAP:
+        return None, None, v, f"점수 {v:.2f} · 같은 줄 다른 이름 {other:.2f}"
+    return x, y, v, f"점수 {v:.2f} · 다른 이름 {other:.2f}"
+
+
+def bdg_panel(big, key):
+    """🎖 오른쪽 고른 아이템 이름이 그것인가 → (True/False, 점수, 다른 이름 최고)."""
+    v = bdg_score_at(big, "invx_bdp_" + key, BDG_PANEL_BOX)[0]
+    other = max([bdg_score_at(big, "invx_bdp_" + k, BDG_PANEL_BOX)[0] for k, _n in BDG_ORDER if k != key] or [-1.0])
+    return (v >= BDG_PAN_MIN and v - other >= BDG_ROW_GAP), v, other
 
 
 INVX_HEAD_PX  = 18      # 상품 이름 그림의 앞 글자 폭 — '취향' (546 기준)
@@ -8008,7 +8085,10 @@ CSCR_LOAD     = (3.0, 5.0)    # 주문서를 쓰고 이동(불러오기)
 #      확대한 창 · 화면을 덮은 창이 있는 클라(가방·거래소·캐릭선택 — '스킬' 단추가 안 보임) ·
 #      절전해제(F11)·영웅템·각성·변신확정·접속 작업 뒤
 #   절전 단추 = 왼쪽 아래 파란 단추 (창 546x307 기준 (15,273) — 사용자가 등록한 절전모드 좌표와 같은 자리)
-SLEEP_AFTER_ON = True
+# 🚫 2026-12-13 끔 — 사용자: *"이거 전부 다 작업하고 너 스스로 절전하는 거 하지마라 … 5분도 안되서 계속 절전을 하는데"*
+#    (📏 22:01 스케줄이 16클라를 깨운 뒤 22:16 까지 런처는 아무도 재우지 않았는데 클라들이 자고 있었다 → 게임 자체 자동 절전)
+#    작업 뒤 복구 확인(FIX_AFTER_RUN)은 그대로 · 재우기만 안 한다. 🚫 사용자 요청 없이 다시 켜지 말 것.
+SLEEP_AFTER_ON = False
 SLEEP_BTN_REL = (15, 273)
 SLEEP_BTN_BASE = (546, 307)
 SLEEP_AFTER_DELAY = (6.0, 10.0)      # 작업이 끝나고 이만큼 뒤에 (AUTO 등이 자리 잡게)
@@ -39559,6 +39639,12 @@ class App(tk.Tk):
                         # 🛠 꾹 눌러 제작·교환 — 한 클라에 한 번 (끝나면 가방을 다시 연다)
                         skip.add(g)
                         stick = None
+                        if INVX_GROUPS[g] == "craft_badge":
+                            _bw = _BDG_REST.get(tag)
+                            if _bw and time.time() - _bw < BDG_REST_SEC:
+                                click_log(f"[아이템정리] {tag} 🎖 명예 기사의 증표 — {int((time.time() - _bw) // 60)}분 전에 "
+                                          f"만들 것이 없었다 → 이번엔 열지 않는다")
+                                continue
                         if INVX_GROUPS[g] == "collect_gold":
                             _lw = _INVX_CG_LOW.get(tag)
                             if _lw and time.time() - _lw[1] < INVX_CG_LOW_SEC:
@@ -40080,6 +40166,8 @@ class App(tk.Tk):
         try:
             if kind == "collect_gold":
                 return self._invx_collect_gold(anc, tag, L, T, cx, cy)
+            if kind == "craft_badge":
+                return self._invx_craft_badge(anc, tag, L, T, cx, cy)
             if kind in INVX_KINDS:
                 return self._invx_craft(anc, tag, L, T, cx, cy, kind)
             if kind in INVX_COLL:
@@ -40226,6 +40314,140 @@ class App(tk.Tk):
             self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_X)    # 제작 창 ✕
         click_log(f"[아이템정리] {tag} 🛠 ✅ {src_nm} → **{out_nm} 제작** (최대)")
         self.status.set(f"🎴 {tag} {out_nm} 제작")
+        return "ok"
+
+    def _bdg_find(self, anc, tag, L, T, kx, ky, key):
+        """🎖 목록에서 그 줄을 찾는다 — 지금 화면 → 아래로 훑기 → 위로 훑기 → (x, y, 설명) 또는 (None, None, 설명)."""
+        import numpy as np
+        b = grab_window(anc)
+        x, y, v, why = bdg_row(b, key)
+        if x is not None:
+            return x, y, why
+        best = v
+        for drag in (BDG_DRAG_DN, BDG_DRAG_UP):
+            for _i in range(BDG_SWEEP):
+                if self._item_stop:
+                    return None, None, "멈춤"
+                x0, y0, x1, y1 = BDG_LIST_BOX
+                try:
+                    before = b[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(np.int16)
+                except Exception:
+                    before = None
+                (sx, sy), (ex, ey) = drag
+                self._invx_drag(tag, L, T, kx, ky, sx + random.randint(-3, 3), sy + random.randint(-3, 3),
+                                ex + random.randint(-3, 3), ey + random.randint(-3, 3))
+                nap(random.uniform(0.35, 0.6))                  # 목록이 멈추기를
+                b = grab_window(anc)
+                if b is None:
+                    return None, None, "화면 없음"
+                x, y, v, why = bdg_row(b, key)
+                if x is not None:
+                    return x, y, why
+                best = max(best, v)
+                try:
+                    after = b[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(np.int16)
+                    if before is not None and float(np.abs(after - before).mean()) < 2.0:
+                        break                                   # 끝까지 왔다 (안 움직인다)
+                except Exception:
+                    pass
+        return None, None, f"목록 끝까지 봐도 없다 (최고 {best:.2f} — SOLD OUT 이거나 없음)"
+
+    def _bdg_make(self, anc, tag, L, T, kx, ky, key, nm):
+        """🎖 한 가지를 [+50] → [제작] → [확인] → 'ok' · 'none'(없음·SOLD OUT) · 'off'([제작] 꺼짐) · 'stop'."""
+        x, y, why = self._bdg_find(anc, tag, L, T, kx, ky, key)
+        if x is None:
+            click_log(f"[아이템정리] {tag} 🎖 {nm} — {why} → 건너뜀")
+            return "none"
+        self._invx_tap_px(tag, L, T, x, y)                      # 그 줄
+        ok, pv, po = False, -1.0, -1.0
+        t0 = time.time()
+        while time.time() - t0 < INVX_SEE and not self._item_stop:
+            nap(random.uniform(*INVX_POLL))
+            b = grab_window(anc)
+            ok, pv, po = bdg_panel(b, key)
+            if ok:
+                break
+        if not ok:
+            click_log(f"[아이템정리] {tag} 🎖 {nm} 줄을 눌렀는데 오른쪽 이름이 안 바뀐다 ({pv:.2f} · 다른 {po:.2f}) → 건너뜀")
+            return "none"
+        self._invx_tap(tag, L, T, kx, ky, BDG_PLUS50)          # [+50] — 한도·재료만큼으로 줄어든다
+        b = grab_window(anc)
+        n = invx_blue(b, INVX_CRAFT_GO_BOX)
+        _t0 = time.time()
+        while n < INVX_BLUE and time.time() - _t0 < INVX_GO_WAIT:    # 서서히 켜진다
+            nap(random.uniform(*INVX_POLL))
+            b2 = grab_window(anc)
+            if b2 is not None:
+                b = b2
+                n = invx_blue(b, INVX_CRAFT_GO_BOX)
+        if n < INVX_BLUE:
+            click_log(f"[아이템정리] {tag} 🎖 {nm} — [제작] 이 꺼져 있다 (파란 점 {n} · 다 만들었거나 증표가 모자람) → 건너뜀")
+            return "off"
+        if not bdg_panel(b, key)[0]:
+            click_log(f"[아이템정리] {tag} 🎖 {nm} — [제작] 누르기 전에 이름이 달라졌다 → 누르지 않고 건너뜀")
+            return "none"
+        self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_GO)       # [제작]
+        x, y, v, b = self._invx_wait(anc, "invx_cw_result", tmax=INVX_CRAFT_MAX)
+        if x is None:
+            r = self._invx_unknown(tag, b, f"{nm} — {INVX_CRAFT_MAX:.0f}초 안에 제작 결과가 안 떴다", v)
+            return "stop" if r == "stop" else "lost"
+        ox, oy, ov = invx_find(b, "invx_cw_ok")
+        if ox is None:
+            nap(random.uniform(0.6, 1.0))
+            b2 = grab_window(anc)
+            sx, sy, sv = invx_find(b2, "invx_cw_skip")
+            if sx is not None and invx_find(b2, "invx_cw_ok")[0] is None:
+                self._invx_tap_px(tag, L, T, sx, sy)            # [Skip]
+            ox, oy, ov, b = self._invx_wait(anc, "invx_cw_ok", tmax=8.0)
+        if ox is not None:
+            self._invx_tap_px(tag, L, T, ox, oy)                # [확인]
+        x, y, v, b = self._invx_wait(anc, "invx_bdw_title", tmax=4.0, thr=BDG_WIN_MIN)
+        if x is None:
+            r = self._invx_unknown(tag, b, f"{nm} 결과 뒤 제작 창으로 안 돌아왔다", v)
+            click_log(f"[아이템정리] {tag} 🎖 ✅ **{nm}** 제작 (+50 → 한도만큼)")
+            return "stop" if r == "stop" else "lost"
+        click_log(f"[아이템정리] {tag} 🎖 ✅ **{nm}** 제작 (+50 → 한도·증표만큼)")
+        self.status.set(f"🎴 {tag} {nm} 제작")
+        return "ok"
+
+    def _invx_craft_badge(self, anc, tag, L, T, cx, cy):
+        """🎖 명예 기사의 증표 → 정해진 순서로 제작 → 남은 것은 구호 증서 → 'ok' · 'skip' · 'stop'."""
+        x, y, v, b = self._invx_open_info(anc, tag, L, T, cx, cy, "invx_link_bdg")
+        if x is None:
+            return self._invx_info_close(anc, tag, L, T, b)
+        kx, ky = self._invx_k(b)
+        self._invx_tap_px(tag, L, T, x, y)                      # 파란 '제작 재료'
+        x, y, v, b = self._invx_wait(anc, "invx_cl_title", tmax=INVX_SEE_SLOW)
+        if x is None:
+            return self._invx_unknown(tag, b, "제작 가능 아이템 창이 안 떴다", v)
+        self._invx_tap(tag, L, T, kx, ky, BDG_POP_FIRST)       # 첫 줄 → 제작 창
+        x, y, v, b = self._invx_wait(anc, "invx_bdw_title", tmax=INVX_SEE_SLOW, thr=BDG_WIN_MIN)
+        if x is None:
+            return self._invx_unknown(tag, b, "제작 창(재료 '명예 기사의 증표')이 안 떴다", v)
+        made = []
+        for key, nm in BDG_ORDER:
+            if self._item_stop:
+                return "stop"
+            r = self._bdg_make(anc, tag, L, T, kx, ky, key, nm)
+            if r == "stop":
+                return "stop"
+            if r == "lost":
+                return "skip" if made else "skip"
+            if r == "ok":
+                made.append(nm)
+            nap(random.uniform(0.4, 0.9))
+        for _t in range(3):                                     # 제작 창 ✕ — 그 창이 보일 때만
+            b = grab_window(anc)
+            if b is None or invx_find(b, "invx_bdw_title", thr=BDG_WIN_MIN)[0] is None:
+                break
+            self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_X)
+            nap(random.uniform(0.4, 0.7))
+        if not made:
+            _BDG_REST[tag] = time.time()
+            click_log(f"[아이템정리] {tag} 🎖 명예 기사의 증표 — 만들 것이 없었다 (다 만들었거나 증표가 모자람) · "
+                      f"{BDG_REST_SEC // 3600}시간 동안 다시 열지 않는다")
+            return "skip"
+        click_log(f"[아이템정리] {tag} 🎖 ✅ 증표 제작 끝 — {' · '.join(made)} → 가방을 다시 열어 카드·성수를 깐다")
         return "ok"
 
     def _invx_coll_nap(self):
@@ -40477,6 +40699,7 @@ class App(tk.Tk):
         kx, ky = self._invx_k(b)
         if b is not None and (invx_find(b, "invx_link_craft", thr=0.6)[0] is not None
                               or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None
+                              or invx_find(b, "invx_link_bdg", thr=0.85)[0] is not None
                               or invx_find(b, "invx_link_coll", thr=0.85)[0] is not None):
             self._invx_tap(tag, L, T, kx, ky, INVX_INFO_X)
         return "skip"
@@ -40685,10 +40908,12 @@ class App(tk.Tk):
                 self._invx_tap_px(tag, L, T, ox, oy); did.append("제작 결과 확인")
             elif (invx_find(b, "invx_sh_title")[0] is not None or invx_find(b, "invx_sd_title")[0] is not None):
                 self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_X); did.append("상점 ✕")
-            elif invx_find(b, "invx_cw_name")[0] is not None or invx_find(b, "invx_cl_title")[0] is not None:
+            elif (invx_find(b, "invx_cw_name")[0] is not None or invx_find(b, "invx_cl_title")[0] is not None
+                  or invx_find(b, "invx_bdw_title", thr=BDG_WIN_MIN)[0] is not None):
                 self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_X); did.append("제작 창 ✕")
             elif (invx_find(b, "invx_link_craft", thr=0.6)[0] is not None
-                  or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None):
+                  or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None
+                  or invx_find(b, "invx_link_bdg", thr=0.85)[0] is not None):
                 self._invx_tap(tag, L, T, kx, ky, INVX_INFO_X); did.append("정보 창 ✕")
             else:
                 if did:
