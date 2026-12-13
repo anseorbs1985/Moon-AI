@@ -2297,13 +2297,19 @@ def slots_in_dungeon(slots, keys=None, only=None, match=None):
             if not sv:
                 continue
             _g = _inf.get("green", -1)
-            if _g is not None and 0 <= _g < INSIDE_CLOCK_MIN:
-                continue                 # 🟩 시계가 없다 = 사냥터가 아니다 (마을·가림)
             r = sorted(sv.items(), key=lambda kv: -kv[1])
             t, v = r[0]
             v2 = r[1][1] if len(r) > 1 else 0.0
             rat = (v / v2) if v2 > 0 else 99.0
-            if t == TOWN_KEY or v < thr or rat < PLACE_RATIO:
+            _town = (t == TOWN_KEY and v >= thr and rat >= PLACE_RATIO)
+            if ((_g is not None and 0 <= _g < INSIDE_CLOCK_MIN)       # 🟩 이름칸에 시계가 없다 (마을·가림·깨어 있음)
+                    or t == TOWN_KEY or v < thr or rat < PLACE_RATIO):
+                # 🟢 깨어 있는 사냥 화면 — 미니맵 아래 흰 Zone + 남은 시간 → 그 슬롯을 마지막으로 돌린 던전 (2026-12-13)
+                if INSIDE_AWAKE and not _town and _inf.get("big") is not None:
+                    _ok, _zv, _zg = inside_awake(_inf["big"])
+                    _rec = slot_dun_get(si, fresh=INSIDE_AWAKE_FRESH) if _ok else None
+                    if _rec and _rec[0] in keys and _rec[0] != TOWN_KEY and (not only or _rec[0] == only):
+                        out[si] = (_rec[0], 0.0, 0.0)
                 continue
             if only and t != only:
                 continue
@@ -2368,6 +2374,7 @@ def place_scores(keys, anchor, info=None):
             return {}
         if info is not None:
             info["green"] = place_clock(got[0])
+            info["big"] = got[0]                 # 🟢 깨어 있는 화면 판정(`inside_awake`)이 같은 캡처를 쓴다
         cut = place_nogreen(place_crop(got[0]))
         out = {}
         for key in keys:
@@ -3095,6 +3102,45 @@ def step_loading(g):
         return float(g.mean()) < 22 or float(g.std()) < 10
     except Exception:
         return False
+
+
+# 🟢 **깨어 있는 사냥 화면도 '실행중'** (2026-12-13 사용자: *"지금 해적섬 사냥중이니까 이것도 사냥중일때에는
+#    절전이 해제된상태일때는 실행중으로 해줘"*). 슬롯판 '실행중' 은 왼쪽 위 장소 이름 칸으로 보는데 그 칸은
+#    **절전 화면에서만** 보이고 깨어 있으면 퀘스트 창 등에 가려 '실행' 으로 돌아갔다.
+#    깨어 있을 때: 미니맵 아래 **흰 'Zone' 글자가 제자리**(창에 안 가림 · Safety 의 파란 글자는 안 맞는다) +
+#    그 왼쪽에 **초록/주황 남은 시간**(03:59) = 시간제 던전 안 → 어느 던전인지는 **그 슬롯을 마지막으로 돌린 던전**
+#    (`slot_dun_get` · `INSIDE_AWAKE_FRESH` 안 · 슬롯판 탭과 같을 때만).
+#    📏 저장 화면 2,920장 중 흰 Zone 보임 211장: 시계 점 100↑ 115장(전부 시간제 던전) · 0 95장
+#       (흑기사 전투기지처럼 시계 없는 곳 · 확인창이 떠 화면이 어두워진 때) · Safety Zone 은 0장(흰 Zone 이 안 맞는다).
+INSIDE_AWAKE       = True
+INSIDE_AWAKE_ZONE  = 0.75
+INSIDE_AWAKE_CLOCK = 30
+INSIDE_AWAKE_FRESH = 6 * 3600
+
+
+def inside_awake(big):
+    """🟢 깨어 있는 화면에서 시간제 던전 안인가 → (True/False, Zone 점수, 시계 점)."""
+    try:
+        import numpy as np
+        v, cx, cy = rasta_tp_score(big, "zone_word", (440, 118, 546, 152))
+        if v < INSIDE_AWAKE_ZONE or cx is None:
+            return False, v, 0
+        sv, sb = zone_safety(big)
+        if sv >= AUTO_SAFE_V and sb >= AUTO_SAFE_BLUE:
+            return False, v, 0
+        H, W = big.shape[:2]
+        kx, ky = W / 546.0, H / 307.0
+        left, top = cx - 11.5, cy - 5.5
+        x0, x1 = 408, left - 38
+        if x1 <= x0 + 5:
+            return False, v, 0
+        cut = big[int((top - 4) * ky):int((top + 14) * ky), int(x0 * kx):int(x1 * kx)]
+        if cut.size == 0:
+            return False, v, 0
+        g = int(np.count_nonzero(green_mask(cut) | orange_mask(cut)) / max(1e-6, kx * ky))
+        return g >= INSIDE_AWAKE_CLOCK, v, g
+    except Exception:
+        return False, -1.0, 0
 
 
 def zone_safety(big):
