@@ -933,6 +933,17 @@ CLEAN_ON      = True
 CLEAN_N       = 5                     # 닫기를 몇 번까지
 CLEAN_SETTLE  = (0.8, 1.3)            # 보기 전에 가라앉기를
 CLEAN_CONFIRM = (0.6, 1.0)            # 빈 화면을 한 번 더 확인하기 전
+# 🧽 마지막 그물 — 아는 창이 아니어도 **오른쪽 위 빨간 ✕ 단추**가 보이면 그 ✕ 를 누른다 (2026-12-14 사용자:
+#    *"한클라 전부다 마무리했으면은 클린하게 아무것도 없이 … 지금 보면 제작 창이 더잇잖아 … 수십번 이야기하는데"*)
+#    📏 그림 fin_x_tr (#09 제작 창 1214_073110) · fin_x_tr2 (상점 창 recc4 10) 중 높은 것 — 녹화 2,559장:
+#       ✕ 있는 창(제작·결과·상점) 0.70~1.00 (뽑기 결과가 밝게 번지는 순간만 0.57~0.62 → 가라앉으면 0.70+) ·
+#       사냥 화면 ≤0.49 (녹화 ~200장 · 지금 16클라 0.40·0.42) · 절전 0.25~0.35 → 기준 0.65
+#    가방 ✕ (이름표가 탭 줄을 가려 가방 그림이 안 맞을 때) fin_x_bag — 가방 0.9~1.00 · 사냥 화면 ≤0.69(미니맵 테두리) → 기준 0.88
+FIN_X_BOX = (505, 0, 546, 40)
+FIN_X_MIN = 0.65
+FIN_X_TPLS = ("fin_x_tr", "fin_x_tr2")
+FIN_XB_BOX = (500, 30, 546, 66)
+FIN_XB_MIN = 0.88
 # 📚 **룬 선택 상자 (이벤트)** — 2026-11-29 사용자 #03 녹화
 #    상자 두 번 → 「원하는 보상을 선택해 주세요.」(네 칸: 성장·힘·민첩·지식의 룬) → 룬 칸 → [+1] → [모두 확인]
 #    나누는 법 (사용자): 8개 → 2·2·2·2 · 7개 → 성장 1 · 힘 2 · 민첩 2 · 지식 2 · 1~2개 → 성장만
@@ -6597,6 +6608,11 @@ BDG_DRAG_DN   = ((190, 240), (193, 125)) # 목록을 위로 끈다 → 아래쪽
 BDG_DRAG_UP   = ((186, 112), (189, 228)) # 목록을 아래로 끈다 → 위쪽 줄 (📏 사용자 179,109 → 187,221)
 BDG_SWEEP     = 6                        # 한 방향으로 몇 번까지 끄나
 BDG_REST_SEC  = 3 * 3600
+# 🛠 제작 창 오른쪽 위 '제작' 글자 — 왼쪽 거름이 '명예 기사의 증표' 든 '전체' 든 같다 (2026-12-14 #09:
+#    구호 증서를 다 만든 뒤 거름이 '전체' 로 바뀌어 invx_bdw_title 이 0.46 → '모르는 화면' 으로 제작 창을 띄운 채 끝냈다)
+#    📏 녹화 2,559장 — 제작 창 1.00 (80장) · 그 밖 ≤0.5x · 지금 16클라(사냥·절전) ≤0.32
+INVX_CW_HEAD_BOX = (430, 2, 500, 34)
+INVX_CW_HEAD_MIN = 0.85
 _BDG_REST = {}                           # 클라 → 아무것도 못 만든 시각
 # 🪙 **약탈한 황금 → 아이템 컬렉션 맨 위 줄** (2026-12-09 사용자 #07 녹화 rec9: *"황금색 아이템을 아이템등록을 했고,
 #    그냥 클릭해서 제일 위에 넣어주면 되고"*). 사용자 순서 그대로:
@@ -39973,14 +39989,37 @@ class App(tk.Tk):
                 return "판매 수량 창", XREG_QTY_NO
             if xreg_score(b, "xreg_title") >= XREG_MATCH:
                 return "거래소", XREG_CLOSE
+            if invx_find(b, "invx_co_ask")[0] is not None:
+                return "컬렉션 확인 창 [취소]", INVX_COLL_NO
+            if invx_find(b, "invx_sh_pop")[0] is not None or invx_find(b, "invx_sh_info")[0] is not None:
+                return "상품 창 [취소]", INVX_SHOP_NO
             if invx_find(b, "invx_co_title")[0] is not None:
                 return "아이템 컬렉션", INVX_COLL_X
+            if invx_find(b, "invx_cw_ok")[0] is not None and invx_find(b, "invx_cw_result")[0] is not None:
+                ox, oy, _v = invx_find(b, "invx_cw_ok")
+                return "제작 결과 [확인]", (ox / kx, oy / ky)
             if inv_win_score(b, "inv_result", INV_RES_BOX) >= INV_WIN_MATCH:
                 return "결과 창", tuple((inv_meta().get("result") or {}).get("close") or (526, 19))
+            if (invx_find(b, "invx_cw_head", box=INVX_CW_HEAD_BOX, thr=INVX_CW_HEAD_MIN)[0] is not None
+                    or invx_find(b, "invx_cl_title")[0] is not None):
+                return "제작 창", INVX_CRAFT_X
+            if invx_find(b, "invx_sh_title")[0] is not None or invx_find(b, "invx_sd_title")[0] is not None:
+                return "상점", INVX_SHOP_X
+            if (invx_find(b, "invx_link_craft", thr=0.6)[0] is not None
+                    or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None
+                    or invx_find(b, "invx_link_bdg", thr=0.85)[0] is not None):
+                return "아이템 정보 창", INVX_INFO_X
             if inv_win_score(b, "inv_open", INV_TAB_BOX) >= INV_WIN_MATCH:
                 return "가방", INV_CLOSE
             if xreg_score(b, "xreg_menu") >= XREG_MATCH:
                 return "≡ 메뉴 판", XREG_MENU
+            fx, fy, _fv = invx_find(b, "fin_x_bag", box=FIN_XB_BOX, thr=FIN_XB_MIN)
+            if fx is not None:
+                return f"가방(이름표가 가림 · ✕ {_fv:.2f})", (fx / kx, fy / ky)
+            for _nm in FIN_X_TPLS:
+                fx, fy, _fv = invx_find(b, _nm, box=FIN_X_BOX, thr=FIN_X_MIN)
+                if fx is not None:
+                    return f"오른쪽 위 ✕ 창({_fv:.2f})", (fx / kx, fy / ky)
             return None, None
 
         closed, clean = [], 0
@@ -40401,7 +40440,7 @@ class App(tk.Tk):
             ox, oy, ov, b = self._invx_wait(anc, "invx_cw_ok", tmax=8.0)
         if ox is not None:
             self._invx_tap_px(tag, L, T, ox, oy)                # [확인]
-        x, y, v, b = self._invx_wait(anc, "invx_bdw_title", tmax=4.0, thr=BDG_WIN_MIN)
+        x, y, v, b = self._invx_wait(anc, "invx_cw_head", tmax=4.0, box=INVX_CW_HEAD_BOX, thr=INVX_CW_HEAD_MIN)
         if x is None:
             r = self._invx_unknown(tag, b, f"{nm} 결과 뒤 제작 창으로 안 돌아왔다", v)
             click_log(f"[아이템정리] {tag} 🎖 ✅ **{nm}** 제작 (+50 → 한도만큼)")
@@ -40432,13 +40471,14 @@ class App(tk.Tk):
             if r == "stop":
                 return "stop"
             if r == "lost":
-                return "skip" if made else "skip"
+                return "skip"
             if r == "ok":
                 made.append(nm)
             nap(random.uniform(0.4, 0.9))
         for _t in range(3):                                     # 제작 창 ✕ — 그 창이 보일 때만
             b = grab_window(anc)
-            if b is None or invx_find(b, "invx_bdw_title", thr=BDG_WIN_MIN)[0] is None:
+            if b is None or (invx_find(b, "invx_bdw_title", thr=BDG_WIN_MIN)[0] is None
+                             and invx_find(b, "invx_cw_head", box=INVX_CW_HEAD_BOX, thr=INVX_CW_HEAD_MIN)[0] is None):
                 break
             self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_X)
             nap(random.uniform(0.4, 0.7))
@@ -40909,7 +40949,8 @@ class App(tk.Tk):
             elif (invx_find(b, "invx_sh_title")[0] is not None or invx_find(b, "invx_sd_title")[0] is not None):
                 self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_X); did.append("상점 ✕")
             elif (invx_find(b, "invx_cw_name")[0] is not None or invx_find(b, "invx_cl_title")[0] is not None
-                  or invx_find(b, "invx_bdw_title", thr=BDG_WIN_MIN)[0] is not None):
+                  or invx_find(b, "invx_bdw_title", thr=BDG_WIN_MIN)[0] is not None
+                  or invx_find(b, "invx_cw_head", box=INVX_CW_HEAD_BOX, thr=INVX_CW_HEAD_MIN)[0] is not None):
                 self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_X); did.append("제작 창 ✕")
             elif (invx_find(b, "invx_link_craft", thr=0.6)[0] is not None
                   or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None
