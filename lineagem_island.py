@@ -877,6 +877,23 @@ RASTA_TP_J     = 27                   # 28번 (0부터)
 #    📏 `npc_panel` 그 화면 3장 1.00 · 다른 화면 2,917장 최고 0.44 · `zone_safety` 0.62↑·파랑 0.12↑ 98장 **전부** 진짜 Safety Zone(기린 마을·아지트·침묵의 동굴·서커스 광장 … 눈으로 확인) ·
 #       Normal Zone 은 흰 글자라 파란 기운 ≈ 0 이다.
 AUTO_GUARD     = True
+# 👣 **칸마다 화면을 보고 하나씩** (2026-12-13 사용자: *"각 슬롯별로 너가 화면이 넘어가면은 그걸 인식해서 하나씩 클릭해주는걸로 …
+#    시간으로 하니까 렉이 생기거나 그러면 계속 씹혀버리는거같은데 천천히 하나씩 눌러주면 어떠냐"*).
+#    좌표 칸을 누를 때마다: ① **화면이 가라앉을 때까지** 기다린다 (0.3~0.4초 간격 두 번 연속 조용 · 로딩(어두움)이면 계속 기다림 · 최대 8초)
+#    ② 누른다 ③ **화면이 바뀔 때까지** 본다 (최대 5초 · 기준 = 누르기 직전 그 클라의 흔들림 × 3, 최소 0.006)
+#    ④ 안 바뀌면 = 씹힘 → **한 번 더** ⑤ 그래도 안 바뀌면 그 슬롯 중단 (화면 두 장 저장 `_step`).
+#    🚫 판단을 안 하는 칸: 1번(절전해제) · ≡ 여는 칸(☰ 메뉴 확인이 따로 본다) · 오토 칸 · 누르기 전 화면이 흔들리는 중(캐릭 이동 등 > 0.08).
+#    📏 (반 크기 흑백 · 30 넘게 바뀐 점의 비율) 확인창·NPC 창이 뜨고 닫힘 0.62~0.81 · 던전에서 캐릭이 움직일 때 0.13~0.26 ·
+#       아이템정리 녹화 칸 누름 앞뒤 절반이 0.000~0.009 — 그래서 '고정 시간' 대신 **그 클라의 흔들림과 견준다**.
+STEP_GUARD     = True
+STEP_KEYS      = ("토요일_악몽의섬",)
+STEP_PIX       = 30
+STEP_CHG_MIN   = 0.006
+STEP_NOISE_X   = 3.0
+STEP_NOISE_MAX = 0.08
+STEP_CALM      = 0.03
+STEP_SETTLE_MAX = 8.0
+STEP_WAIT      = 5.0
 AUTO_REL       = (423, 229)           # 악몽의섬 프리셋 28번 [AUTO] (546x307)
 AUTO_NPC_REL   = (437, 102)           # 25번 NPC 버튼
 AUTO_SAFE_V    = 0.62
@@ -3051,6 +3068,33 @@ def _card_save(big, tag):
 
 _MENU_T = {}
 _TP_T = {}
+
+
+def step_small(big):
+    """👣 화면 변화 비교용 — 반 크기(273x153) 흑백 · 살짝 흐림."""
+    try:
+        import cv2
+        g = cv2.cvtColor(big, cv2.COLOR_BGR2GRAY)
+        return cv2.GaussianBlur(cv2.resize(g, (273, 153), interpolation=cv2.INTER_AREA), (3, 3), 0)
+    except Exception:
+        return None
+
+
+def step_diff(a, b):
+    """👣 두 화면에서 STEP_PIX 넘게 바뀐 점의 비율 (0~1)."""
+    try:
+        import cv2
+        return float((cv2.absdiff(a, b) > STEP_PIX).mean())
+    except Exception:
+        return 1.0
+
+
+def step_loading(g):
+    """👣 로딩·검은 화면 같다 (어둡거나 밋밋하다)."""
+    try:
+        return float(g.mean()) < 22 or float(g.std()) < 10
+    except Exception:
+        return False
 
 
 def zone_safety(big):
@@ -10331,6 +10375,111 @@ class IslandApp(tk.Tk):
                        + " → ".join(did) + f" · 이제 마을이 아니다 ({w}) → 오토")
         return "ok"
 
+    def _step_grab(self, c):
+        sh = self._menu_shot(c)
+        return step_small(sh[0]) if sh else None
+
+    def _step_settle(self, key, si, j, c):
+        """👣 화면이 가라앉을 때까지 → (마지막 화면, 흔들림)."""
+        t0 = time.time()
+        prev = self._step_grab(c)
+        if prev is None:
+            return None, 1.0
+        calm, noise, last = 0, 1.0, 1.0
+        while time.time() - t0 < STEP_SETTLE_MAX and not self._stop_flag:
+            time.sleep(random.uniform(0.3, 0.42))
+            cur = self._step_grab(c)
+            if cur is None:
+                return prev, 1.0
+            d = step_diff(prev, cur)
+            last = d
+            prev = cur
+            if d < STEP_CALM and not step_loading(cur):
+                calm += 1
+                noise = d if calm == 1 else max(noise, d)
+                if calm >= 2:
+                    _w = time.time() - t0
+                    if _w > 3.0:
+                        self._rlog(f"[화면] {key} #{si+1:02d} {j+1}번 누르기 전 화면이 가라앉기를 {_w:.1f}초 기다렸다 (렉·로딩)")
+                    return cur, noise
+            else:
+                calm = 0
+        self._rlog(f"[화면] {key} #{si+1:02d} {j+1}번 {STEP_SETTLE_MAX:.0f}초 기다려도 화면이 계속 바뀐다/로딩 같다 "
+                   f"(마지막 {last:.3f}) → 그래도 누른다")
+        return prev, max(last, STEP_NOISE_MAX + 0.01)
+
+    def _step_changed(self, c, pre, need, sec):
+        t0, best = time.time(), 0.0
+        while time.time() - t0 < sec and not self._stop_flag:
+            time.sleep(random.uniform(0.22, 0.34))
+            cur = self._step_grab(c)
+            if cur is None:
+                return True, best
+            d = step_diff(pre, cur)
+            best = max(best, d)
+            if d >= need:
+                return True, d
+        return False, best
+
+    def _step_click(self, key, si, slot, j, c, coords):
+        """👣 좌표 칸 하나 — 가라앉기 기다림 → 누름 → 바뀌었나. False = 그 슬롯 중단."""
+        if not hasattr(self, "_step_note"):
+            self._step_note = {}
+        self._step_note.pop(si, None)
+        if not c:
+            return True
+        if not STEP_GUARD or key not in STEP_KEYS or j < 1:
+            click_at(*c)
+            return True
+        sh = self._menu_shot(c)
+        judge = bool(sh)
+        if sh:
+            big, kx, ky, org = sh
+            r = ((c[0] - org[0]) / kx, (c[1] - org[1]) / ky)
+            if self._menu_opener(coords, j, kx, ky, org) or (
+                    abs(r[0] - AUTO_REL[0]) <= 15 and abs(r[1] - AUTO_REL[1]) <= 15):
+                judge = False
+        pre, noise = self._step_settle(key, si, j, c)
+        click_at(*c)
+        if not judge or pre is None or noise > STEP_NOISE_MAX:
+            if pre is not None and noise > STEP_NOISE_MAX:
+                self._step_note[si] = f" · 👣 흔들려서 안 봄({noise:.2f})"
+            return True
+        need = max(STEP_CHG_MIN, noise * STEP_NOISE_X)
+        ok, d = self._step_changed(c, pre, need, STEP_WAIT)
+        if ok:
+            self._step_note[si] = f" · 👣 바뀜 {d:.3f}"
+            return True
+        if self._stop_flag:
+            return False
+        self._rlog(f"[화면] {key} #{si+1:02d} {j+1}번 👣 눌렀는데 화면이 안 바뀐다 ({d:.3f} < {need:.3f}) → 씹혔다 · 한 번 더 누른다")
+        try:
+            self._focus_client(si, c)
+            time.sleep(random.uniform(0.25, 0.45))
+        except Exception:
+            pass
+        click_at(int(c[0] + random.uniform(-2, 2)), int(c[1] + random.uniform(-2, 2)))
+        ok, d2 = self._step_changed(c, pre, need, STEP_WAIT)
+        if ok:
+            self._step_note[si] = f" · 👣 씹혀서 두 번 만에 바뀜 {d2:.3f}"
+            return True
+        try:
+            import cv2
+            sh2 = self._menu_shot(c)
+            dd = os.path.join(IMG_DIR, "_step")
+            os.makedirs(dd, exist_ok=True)
+            stamp = time.strftime("%m%d_%H%M%S")
+            if sh2:
+                cv2.imencode(".png", sh2[0])[1].tofile(os.path.join(dd, f"{stamp}_s{si+1:02d}_c{j+1:02d}_after.png"))
+            fs = sorted(os.listdir(dd))
+            for f in fs[:-40]:
+                os.remove(os.path.join(dd, f))
+        except Exception:
+            pass
+        self._rlog(f"[화면] {key} #{si+1:02d} {j+1}번 👣 두 번 눌러도 화면이 안 바뀐다 ({d2:.3f} < {need:.3f}) "
+                   f"→ 이 슬롯 중단 (이어서 누르면 순서가 어긋난다 · 화면 `_step` 에 저장)")
+        return False
+
     def _menu_wait(self, c, want_open, sec):
         t0 = time.time()
         v = -1.0
@@ -11183,7 +11332,8 @@ class IslandApp(tk.Tk):
                 if _mg == "abort":
                     return None
                 if _mg == "ok":
-                    click_at(*c)
+                    if not self._step_click(key, si, slot, j, c, coords):     # 👣 칸마다 화면을 보고 (2026-12-13)
+                        return None
                     if not self._menu_post(key, si, slot, j, c, coords):
                         return None
             did = True
@@ -11199,7 +11349,8 @@ class IslandApp(tk.Tk):
             #    창 제목을 매번 찾지 않으므로 **비용 0**.
             #    🚫 클로드는 이 좌표 기록을 지우지 말 것.
             _xy = (f" ({c[0]},{c[1]})" if c else "") + (" +녹화" if rec else "")
-            self._rlog(f"[클릭] {key} #{si+1:02d} {j+1}번({lbl}) 실행{_xy}")
+            self._rlog(f"[클릭] {key} #{si+1:02d} {j+1}번({lbl}) 실행{_xy}"
+                       + getattr(self, "_step_note", {}).pop(si, ""))
             # 🚪 **첫 좌표(절전해제)를 누른 바로 다음에** 창을 확인한다.
             #    ⚠ 그 전에 보면 절전 화면이 인벤토리를 덮고 있어 **안 보인다.**
             #    ⚠ 순차(`_run`)의 같은 자리와 **한 쌍이다** — 한쪽만 걸면
@@ -12176,7 +12327,9 @@ class IslandApp(tk.Tk):
                                 self._rlog(u"[중단] %s #%02d %d번(%s) — 누르기 전 확인(≡ 메뉴 · 오토 전 마을)에서 멈췄다" % (key, si + 1, j + 1, lbl))
                                 break
                             if _mg == "ok":
-                                click_at(*_cxy)
+                                if not self._step_click(key, si, slot, j, _cxy, coords):   # 👣 웨이브와 한 쌍
+                                    self._rlog(u"[중단] %s #%02d %d번(%s) — 눌러도 화면이 안 바뀌어 멈췄다" % (key, si + 1, j + 1, lbl))
+                                    break
                                 if not self._menu_post(key, si, slot, j, _cxy, coords):
                                     self._rlog(u"[중단] %s #%02d %d번(%s) — ≡ 메뉴가 안 열려 멈췄다" % (key, si + 1, j + 1, lbl))
                                     break
@@ -12214,7 +12367,8 @@ class IslandApp(tk.Tk):
                            (f" [{_rm}]" if _rm in RASTA_FIRST else "")) + (" +녹화" if rec else "")
                     _act = "😴 깨어있어 좌표1 건너뜀" if _skip1 else f"실행{_xy}"
                     self._rlog(f"[클릭] {key} #{si+1:02d} {j+1}번({lbl}) {_act}"
-                               + (f"{_xy}" if (_skip1 and rec) else ""))
+                               + (f"{_xy}" if (_skip1 and rec) else "")
+                               + getattr(self, "_step_note", {}).pop(si, ""))
                     # 🚪 **첫 좌표(절전해제)를 누른 바로 다음에** 창을 확인한다.
                     #    ⚠ 그 전에 보면 **절전 화면이 인벤토리를 덮고 있어 안 보인다**
                     #      (2026-08-29 복구에서 똑같이 겪었다: "순서가 중요하다 —
