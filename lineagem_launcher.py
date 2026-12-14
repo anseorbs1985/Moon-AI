@@ -6585,7 +6585,8 @@ def inv_tpl(name):
 #   🚫 상점은 구매 가격 옆이 **주화 그림(톱니)** 일 때만 확인을 누른다 — 아니면 취소.
 INVX_ON = True
 INVX_GROUPS = {"craft_seal": "craft", "x_coin": "shop", "x_fest": "craft_fest", "x_medal": "collect",
-               "x_alch": "craft_alch", "x_gold": "collect_gold", "x_badge": "craft_badge"}
+               "x_alch": "craft_alch", "x_gold": "collect_gold", "x_badge": "craft_badge",
+               "x_guard": "collect_guard"}
 # 🎖 **명예 기사의 증표 → 정해진 순서로 제작 → 남은 것은 구호 증서** (2026-12-13 사용자 #03 녹화 rec15:
 #    *"3번 클라에서 아이템 정리할때 제작을 좀 해야하는데 … 만약 300개 미만이면 패스해주고 이상이면은 제작해주고"* ·
 #    *"이 순서대로 해주고 제작이 되어있는것들은 패스하고 … 각 클라마다 제작이 다 되었으면 구호증서로 전부 제작"* ·
@@ -6600,7 +6601,11 @@ INVX_GROUPS = {"craft_seal": "craft", "x_coin": "shop", "x_fest": "craft_fest", 
 #    📏 rec15 — 목록 줄 그림(R 채널) 그 줄 0.86~1.00 · SOLD OUT 줄 ≤0.67 · 신비한 변신↔성물 0.92 → **같은 줄 겨루기**(차이 0.04) ·
 #       오른쪽 이름 그 이름 1.00 · 다른 이름 ≤0.92 · 증표 칸 1.00(rec1 의 증표 칸 0.996 — 같은 아이템) ·
 #       '제작 재료' 글자 1.00(페스티벌 주화 정보 창 0.94 — 다음 단계 그림으로 다시 확인) · 제작 창(재료 걸림) 1.00 · 다른 제작 창 0.84
-BDG_ORDER = (("magic", "신비한 마법인형 뽑기팩"), ("morph", "신비한 변신 뽑기팩"), ("relic", "신비한 성물 뽑기팩"),
+# ➕ 2026-12-14 #07 녹화 rec17 (사용자: *"아이템정리할 때 제작해야 할 게 더 있거든"*) — 사용자가 **맨 먼저** 만든 두 가지:
+#    은기사 마을 주변 시간 충전석 (계정 0/5 · 120개씩 · +50 → 5) → 수호자의 배지 (계정 0/1 · 50개)
+#    📏 그 줄·그 이름 1.00 · 다른 줄·이름 최고는 아래 기록(아이템정리.md 12-14 rec17)
+BDG_ORDER = (("charge", "은기사 마을 주변 시간 충전석"), ("guard", "수호자의 배지"),
+             ("magic", "신비한 마법인형 뽑기팩"), ("morph", "신비한 변신 뽑기팩"), ("relic", "신비한 성물 뽑기팩"),
              ("holy", "축복의 성수(대)"), ("skill", "스킬 카드 뽑기팩 상자"), ("relief", "구호 증서"))
 BDG_LIST_BOX  = (110, 75, 268, 268)     # 제작 창 왼쪽 목록
 BDG_PANEL_BOX = (330, 85, 500, 110)     # 오른쪽 고른 아이템 이름
@@ -6742,7 +6747,11 @@ INVX_CG_PAUSE    = (0.10, (0.4, 1.2))     # 가끔 멈칫 (확률, 초)
 #   🧍 단계 사이 **3~5초를 랜덤으로 더** 쉰다 (2026-11-25 사용자: *"시간을 3~5초 정도 더 주고 랜덤시간으로"*)
 #   📏 그림 — 저장 화면 634장에서 그 화면에서만 1.00 (가장 닮은 다른 화면: 이름 0.45 · [등록] 0.73 · 확인 창 0.58)
 #      정보 창의 [등록] 글자(invx_link_coll)는 다른 아이템 정보 창에도 0.93 이라 **다음 단계 그림으로** 확인한다.
-INVX_COLL = {"collect": ("invx_co_medal", "invx_co_name", "탑번개의 훈장")}
+# 🛡 2026-12-14 #07 녹화 rec17 — 증표로 만든 **수호자의 배지** → 꾹 → [등록 (1)] → 컬렉션 '(이벤트) UNBREAKABLE' 줄의 칸
+#    → 오른쪽 [등록] → [확인] → ✕ (사용자 순서 그대로). 줄 이름 가운데 → 칸 (-42, 37) 📏 rec17 0213 (이름 158,89 · 칸 116,126)
+#    네 번째 값이 있으면 그 종류만의 '줄 이름 → 칸' 거리 (없으면 INVX_COLL_SLOT)
+INVX_COLL = {"collect": ("invx_co_medal", "invx_co_name", "탑번개의 훈장"),
+             "collect_guard": ("invx_co_unbreak", "invx_co_gname", "수호자의 배지", (-42, 37))}
 INVX_COLL_EXTRA = (3.0, 5.0)      # 단계 사이 더 쉬는 시간 (랜덤)
 INVX_COLL_SLOT = (-35, 39)        # 컬렉션 줄 이름 가운데 → 그 줄 첫 칸 (546 기준 · #01 실측)
 INVX_COLL_OK = (320, 251)         # 확인 창 [확인]
@@ -7616,6 +7625,9 @@ def inv_find(big, skip=(), only=None, near=None):
         # 📐 그림이 칸 가운데 기준(x-12, y-12)으로 잘리지 않은 종류는 그만큼 되돌린다 (2026-11-26 —
         #    명예 코인 Choice 는 아래 코인 줄만 잘랐다. 안 되돌리면 맨 아래 줄 칸을 '반쯤 잘린 칸' 으로 버린다)
         _offs = inv_meta().get("off") or {}
+        # 🎨 종류별 더 좁은 색 기준 (2026-12-14 rec18 — 주말 월드 던전 시간 충전석 ↔ 붉은빛 충전석:
+        #    모양 0.93~0.97 로 같고 색만 다르다 · 📏 같은 것 ≤2.7 · 붉은 것 ≥8.7 → charge_wk 5.0)
+        _cols = inv_meta().get("col") or {}
         for g, t0 in inv_items():
             if g in skip or (only is not None and g not in only):
                 continue
@@ -7639,7 +7651,7 @@ def inv_find(big, skip=(), only=None, near=None):
                     continue
                 p = a[y:y + t.shape[0], x:x + t.shape[1]].astype(np.float32)
                 col = float(np.abs(p.mean((0, 1)) - tm).max())
-                if col > INV_COLOR_MAX:
+                if col > float(_cols.get(g, INV_COLOR_MAX)):
                     continue
                 out.append((cy, cx, g, float(r[y, x]), col))
     except Exception:
@@ -40618,7 +40630,8 @@ class App(tk.Tk):
 
     def _invx_collect(self, anc, tag, L, T, cx, cy, kind="collect"):
         """🏅 아이템 컬렉션에 등록 → 'ok' · 'skip' · 'stop'."""
-        row_img, name_img, nm = INVX_COLL[kind]
+        row_img, name_img, nm = INVX_COLL[kind][:3]
+        slot = INVX_COLL[kind][3] if len(INVX_COLL[kind]) > 3 else INVX_COLL_SLOT
         x, y, v, b = self._invx_open_info(anc, tag, L, T, cx, cy, "invx_link_coll")
         if x is None:
             return self._invx_info_close(anc, tag, L, T, b)
@@ -40632,7 +40645,7 @@ class App(tk.Tk):
         if rx is None:
             return self._invx_unknown(tag, b, f"컬렉션에 '{nm}' 줄이 없다", rv)
         self._invx_coll_nap()
-        self._invx_tap_px(tag, L, T, rx + INVX_COLL_SLOT[0] * kx, ry + INVX_COLL_SLOT[1] * ky)   # 그 줄의 칸
+        self._invx_tap_px(tag, L, T, rx + slot[0] * kx, ry + slot[1] * ky)   # 그 줄의 칸
         x, y, v, b = self._invx_wait(anc, name_img, tmax=INVX_SEE)
         if x is None:
             return self._invx_unknown(tag, b, f"오른쪽에 '{nm}' 정보가 안 떴다", v)
