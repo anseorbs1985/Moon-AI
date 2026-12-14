@@ -91,11 +91,38 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 1
+APP_VERSION_N = 2
+# 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
+#    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
+#    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
+APP_VERSION_FRESH_SEC = 3600
+APP_VERSION_SEEN = os.path.join(LOCAL_DATA, "version_seen.json")
 
 
 def app_version():
     return f"{APP_VERSION_N / 100:.2f}"
+
+
+def app_version_fresh_left():
+    """이 버전으로 처음 켜진 지 1시간이 안 됐으면 남은 초, 아니면 0. 처음 켜진 것이면 지금을 적는다."""
+    now = time.time()
+    try:
+        with open(APP_VERSION_SEEN, encoding="utf-8") as f:
+            d = json.load(f) or {}
+    except Exception:
+        d = {}
+    if d.get("n") != APP_VERSION_N:
+        d = {"n": APP_VERSION_N, "since": now}
+        try:
+            os.makedirs(LOCAL_DATA, exist_ok=True)
+            with open(APP_VERSION_SEEN, "w", encoding="utf-8") as f:
+                json.dump(d, f)
+        except Exception:
+            pass
+    try:
+        return max(0.0, APP_VERSION_FRESH_SEC - (now - float(d.get("since") or 0)))
+    except Exception:
+        return 0.0
 UPDATE_SIGNAL_SEEN = os.path.join(LOCAL_DATA, "update_signal_seen.txt")
 try:
     import shutil as _sh
@@ -14863,8 +14890,9 @@ class App(tk.Tk):
         except Exception: pass
         _om.pack(side="left", padx=(2, 0))
         # 🔢 버전 — 크기 고르기 바로 옆 (2026-12-15 사용자 · 업데이트 안 한 컴퓨터를 한눈에)
-        tk.Label(_mt, text="v" + app_version(), font=("맑은 고딕", 8, "bold"),
-                 fg="#2980b9").pack(side="left", padx=(4, 0))
+        self._ver_lbl = tk.Label(_mt, text="v" + app_version(), font=("맑은 고딕", 8), fg="#2980b9")
+        self._ver_lbl.pack(side="left", padx=(4, 0))
+        self._ver_paint()
         # 📝 **굵은 빨강** (2026-11-04 사용자 지시) · 최대 20pt.
         #    어두운 화면에서도 보이게 바탕은 건드리지 않고 글씨만 바꾼다.
         self._memo_box = tk.Text(_keep, height=2, width=10, wrap="word", bd=1,
@@ -15636,6 +15664,18 @@ class App(tk.Tk):
             return w
         except Exception:
             return None
+
+    def _ver_paint(self):
+        """🟢 새 버전으로 켜진 지 1시간 안이면 초록 굵은 글씨, 지나면 보통 파랑으로 돌린다."""
+        try:
+            left = app_version_fresh_left()
+            if left > 0:
+                self._ver_lbl.config(fg="#1e8449", font=("맑은 고딕", 10, "bold"))
+                self.after(int(left * 1000) + 1000, self._ver_paint)
+            else:
+                self._ver_lbl.config(fg="#2980b9", font=("맑은 고딕", 8))
+        except Exception:
+            pass
 
     def _fold_memo_size(self):
         """📝 적어둘 칸의 글자 크기를 바꾼다."""
