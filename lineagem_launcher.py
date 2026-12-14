@@ -91,11 +91,13 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 2
+APP_VERSION_N = 3
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
 APP_VERSION_FRESH_SEC = 3600
+VER_FG     = "#5dade2"     # 보통 — 어두운 바탕에서도 보이는 하늘색
+VER_FG_NEW = "#2ecc71"     # 새 버전 1시간 — 밝은 초록 (어두운 바탕에서 또렷)
 APP_VERSION_SEEN = os.path.join(LOCAL_DATA, "version_seen.json")
 
 
@@ -14890,7 +14892,10 @@ class App(tk.Tk):
         except Exception: pass
         _om.pack(side="left", padx=(2, 0))
         # 🔢 버전 — 크기 고르기 바로 옆 (2026-12-15 사용자 · 업데이트 안 한 컴퓨터를 한눈에)
-        self._ver_lbl = tk.Label(_mt, text="v" + app_version(), font=("맑은 고딕", 8), fg="#2980b9")
+        self._ver_lbl = tk.Label(_mt, text="v" + app_version(), font=("맑은 고딕", 8), fg=VER_FG)
+        # 🚨 2026-12-15 — 어두운 화면(_dark_apply)이 어두운 글씨색(초록 #1e8449 · 파랑)을 흰 글씨로 덮어써서
+        #    사용자 화면에 초록이 안 나왔다 (*"초록색 굵은 글씨로 나오질 않는다"*) → 색을 지킨다 + 밝은 색.
+        self._ver_lbl._keep_fg = True
         self._ver_lbl.pack(side="left", padx=(4, 0))
         self._ver_paint()
         # 📝 **굵은 빨강** (2026-11-04 사용자 지시) · 최대 20pt.
@@ -15670,10 +15675,10 @@ class App(tk.Tk):
         try:
             left = app_version_fresh_left()
             if left > 0:
-                self._ver_lbl.config(fg="#1e8449", font=("맑은 고딕", 10, "bold"))
+                self._ver_lbl.config(fg=VER_FG_NEW, font=("맑은 고딕", 10, "bold"))
                 self.after(int(left * 1000) + 1000, self._ver_paint)
             else:
-                self._ver_lbl.config(fg="#2980b9", font=("맑은 고딕", 8))
+                self._ver_lbl.config(fg=VER_FG, font=("맑은 고딕", 8))
         except Exception:
             pass
 
