@@ -113,6 +113,8 @@
 1. `py safe_restart.py --check` — **결과를 읽는다.** 돌고 있는 작업이 있으면 기다린다
    (바탕화면의 런처·섬 실행기 파일을 쓰는 순간 런처가 스스로 재시작한다).
 2. 스크래치 사본에 패치 (CRLF 유지) → 시험 (`ast.parse` 는 이름 오류를 못 잡는다 — 실제로 돌려 본다)
+   🔢 **런처(`lineagem_launcher.py`)를 올릴 때마다 `APP_VERSION_N` 을 1 올린다** — 화면 📝 옆 `v0.01` 이 그 수/100
+   (2026-12-15 사용자: 업데이트 안 한 컴퓨터를 버전 숫자로 가려낸다 · 100 넘으면 1.xx).
 3. 바탕화면과 `Moon-AI` 에 복사 → `py t_boot.py` (켜지자마자 죽지 않나)
 4. `py check_share.py` 종료코드 0 → 바뀐 파일만 `git add` → 커밋 → push (거절되면 `pull --rebase`)
    커밋 끝줄: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`

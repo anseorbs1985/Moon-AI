@@ -87,6 +87,15 @@ LOCAL_DATA    = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI")
 #    메인 🔄 → 저장소의 이 가지(branch)에 신호를 남긴다 · 로컬은 1분마다 신호만 본다(0.7초 · 56바이트).
 #    ⚠ 클로드가 코드를 올리기만 해서는 받지 않는다 — **사용자가 메인 🔄 를 누를 때만** (고치는 도중 퍼짐 방지).
 UPDATE_SIGNAL_REF = "refs/heads/update-signal"
+# 🔢 **버전 번호** (2026-12-15 사용자: *"글씨 크기 조절하는 거 옆에 버전 0.몇으로 숫자 표기해 주고 지금부터 0.01 로 해 주고
+#    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
+#    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
+#    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
+APP_VERSION_N = 1
+
+
+def app_version():
+    return f"{APP_VERSION_N / 100:.2f}"
 UPDATE_SIGNAL_SEEN = os.path.join(LOCAL_DATA, "update_signal_seen.txt")
 try:
     import shutil as _sh
@@ -12734,7 +12743,7 @@ class App(tk.Tk):
         try:
             # 🩺 **코드 지문**(메인과 같아야 정상) + **좌표 지문**(달라야 정상)
             #    을 한 줄에 둘 다 남긴다 — 로컬 진단의 첫 줄이다 (2026-10-16).
-            click_log("[재시작] 켜짐 — 코드 " + code_stamp()
+            click_log("[재시작] 켜짐 — 버전 " + app_version() + " · 코드 " + code_stamp()
                       + " | 좌표 " + cfg_stamp() + f" · PID {os.getpid()}")
         except Exception:
             pass
@@ -14008,7 +14017,7 @@ class App(tk.Tk):
         if not getattr(self, "_upd_sig_checking", False):
             self._upd_sig_checking = True
             threading.Thread(target=self._update_signal_check, daemon=True).start()
-        self.after(int(random.uniform(50, 70) * 1000), self._update_signal_tick)
+        self.after(int(random.uniform(20, 40) * 1000), self._update_signal_tick)
 
     def _update_signal_check(self):
         try:
@@ -14037,8 +14046,8 @@ class App(tk.Tk):
                 why = f"'{self._busy_label()}' 실행 중"
             elif getattr(self, "_task_queue", None):
                 why = "대기열에 작업이 남아 있음"
-            elif self._system_idle_ms() < 120000:
-                why = "사용 중 — 2분 무조작 뒤"
+            # 🔓 2026-12-15 — '마우스·키보드 2분 무조작' 조건은 뺐다 (사용자: *"왜 동시에 안 하고 띄엄띄엄 하는 거야"* —
+            #    원격으로 보고만 있어도 미뤄졌다). 작업이 돌 때만 기다린다.
             if why:
                 if getattr(self, "_upd_sig_wait", None) != sha:
                     self._upd_sig_wait = sha
@@ -14853,6 +14862,9 @@ class App(tk.Tk):
         try: _om["menu"].config(font=("맑은 고딕", 8))
         except Exception: pass
         _om.pack(side="left", padx=(2, 0))
+        # 🔢 버전 — 크기 고르기 바로 옆 (2026-12-15 사용자 · 업데이트 안 한 컴퓨터를 한눈에)
+        tk.Label(_mt, text="v" + app_version(), font=("맑은 고딕", 8, "bold"),
+                 fg="#2980b9").pack(side="left", padx=(4, 0))
         # 📝 **굵은 빨강** (2026-11-04 사용자 지시) · 최대 20pt.
         #    어두운 화면에서도 보이게 바탕은 건드리지 않고 글씨만 바꾼다.
         self._memo_box = tk.Text(_keep, height=2, width=10, wrap="word", bd=1,
