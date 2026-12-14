@@ -82,6 +82,12 @@ os.makedirs(LOGS_DIR, exist_ok=True)
 CONFIG_FILE   = os.path.join(BASE, "coords.json")
 # 다야 측정 데이터는 git/업데이트/파일복사가 절대 못 건드리는 로컬 앱데이터 폴더에 저장
 LOCAL_DATA    = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI")
+# 📢 메인에서 🔄 를 누르면 다른 컴퓨터도 다 같이 업데이트한다 (2026-12-14 사용자:
+#    *"내가 메인 즉 여기에서 업데이트를 누르면 다른 컴퓨터가 다 같이 업데이트가 눌렸으면"* → 1번 방식).
+#    메인 🔄 → 저장소의 이 가지(branch)에 신호를 남긴다 · 로컬은 1분마다 신호만 본다(0.7초 · 56바이트).
+#    ⚠ 클로드가 코드를 올리기만 해서는 받지 않는다 — **사용자가 메인 🔄 를 누를 때만** (고치는 도중 퍼짐 방지).
+UPDATE_SIGNAL_REF = "refs/heads/update-signal"
+UPDATE_SIGNAL_SEEN = os.path.join(LOCAL_DATA, "update_signal_seen.txt")
 try:
     import shutil as _sh
     os.makedirs(os.path.join(LOCAL_DATA, "daya_crops"), exist_ok=True)
@@ -12874,6 +12880,8 @@ class App(tk.Tk):
             self.after(2000, self._center_claude_tick)
         self.after(3000, self._claude_minimize_tick)
         self.after(20000, self._idle_minimize_tick)         # 2분 무조작 시 메인런처 자동 최소화
+        if not load_local().get("is_main"):                 # 📢 메인 🔄 신호 듣기 (로컬만)
+            self.after(int(random.uniform(40, 70) * 1000), self._update_signal_tick)
         self.after(30000, self._claude_idle_minimize_tick)  # 3분 무입력 시 클로드 앱 최소화
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
@@ -13911,18 +13919,132 @@ class App(tk.Tk):
                 f"복구 중 오류: {e}\n\n클로드에게 '좌표 복구해줘'라고 요청하세요.")
 
     def _run_updater(self):
-        """🔄 업데이트 동그라미 — git pull + 파일 복사 + 런처 재시작을 별도 프로그램으로 실행."""
+        """🔄 업데이트 동그라미 — git pull + 파일 복사 + 런처 재시작을 별도 프로그램으로 실행.
+        📢 메인에서 누르면 먼저 다른 컴퓨터에 '업데이트' 신호를 남긴 뒤 자기 업데이트를 한다 (2026-12-14)."""
         if self._is_busy():
             self.status.set(f"⚠ '{self._busy_label()}' 실행 중 — 끝난 뒤 업데이트하세요"); return
-        import subprocess, sys
+        if load_local().get("is_main"):
+            if getattr(self, "_upd_sig_sending", False):
+                return
+            self._upd_sig_sending = True
+            self.status.set("📢 다른 컴퓨터에 업데이트 신호를 보내는 중...")
+            def _w():
+                ok = False
+                try:
+                    ok = self._send_update_signal()
+                except Exception as e:
+                    click_log(f"[📢 업데이트 신호] 오류 {e}")
+                click_log("[📢 업데이트 신호] " + ("보냄 — 다른 컴퓨터는 1분 안에 (작업이 끝난 뒤) 받는다"
+                                                   if ok else "⚠ 못 보냄 — 이 컴퓨터만 업데이트"))
+                # 런처가 곧 재시작되므로 업데이트 프로그램은 이 스레드에서 바로 띄운다
+                started = self._spawn_updater()
+                msg = ("📢 신호 보냄 · " if ok else "⚠ 신호를 못 보냈습니다 · ") + \
+                      ("🔄 업데이트 실행 — 잠시 후 런처가 자동 재시작됩니다" if started
+                       else "lineagem_update.py 를 찾을 수 없습니다")
+                self._upd_sig_sending = False
+                try: self.after(0, lambda: self.status.set(msg))
+                except Exception: pass
+            threading.Thread(target=_w, daemon=True).start()
+            return
+        if self._spawn_updater():
+            self.status.set("🔄 업데이트 실행 — 잠시 후 런처가 자동 재시작됩니다")
+        else:
+            self.status.set("⚠ lineagem_update.py 를 찾을 수 없습니다 (git pull 한 번 필요)")
+
+    def _spawn_updater(self):
+        """업데이트 프로그램(별도 프로세스)을 띄운다. 띄웠으면 True."""
+        import sys
         exe = sys.executable.replace("python.exe", "pythonw.exe")
         for cand in (os.path.join(BASE, "lineagem_update.py"),
                      os.path.join(BASE, "Moon-AI", "lineagem_update.py")):
             if os.path.exists(cand):
                 subprocess.Popen([exe, cand])
-                self.status.set("🔄 업데이트 실행 — 잠시 후 런처가 자동 재시작됩니다")
+                return True
+        return False
+
+    @staticmethod
+    def _upd_repo():
+        for c in (os.path.join(BASE, "Moon-AI"), BASE):
+            if os.path.isdir(os.path.join(c, ".git")):
+                return c
+        return None
+
+    @staticmethod
+    def _upd_git(repo, *args, timeout=60):
+        return subprocess.run(["git", "-c", "credential.interactive=never", *args], cwd=repo,
+                              capture_output=True, text=True, creationflags=0x08000000, timeout=timeout,
+                              env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
+
+    def _send_update_signal(self):
+        """📢 (메인) 저장소의 update-signal 가지에 '지금 업데이트' 신호를 남긴다.
+        main 가지·코드·좌표는 건드리지 않는다 — 시각만 다른 빈 표시 하나를 덮어쓴다."""
+        repo = self._upd_repo()
+        if not repo:
+            return False
+        tree = self._upd_git(repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        if not tree:
+            return False
+        sha = self._upd_git(repo, "commit-tree", tree, "-m",
+                            "update-signal " + time.strftime("%Y-%m-%d %H:%M:%S")).stdout.strip()
+        if not sha:
+            return False
+        r = self._upd_git(repo, "push", "-f", "origin", f"{sha}:{UPDATE_SIGNAL_REF}", timeout=90)
+        return r.returncode == 0
+
+    def _update_signal_tick(self):
+        """📢 (로컬) 1분쯤마다 메인의 업데이트 신호를 본다 — 무거운 일은 스레드에서."""
+        if not getattr(self, "_upd_sig_checking", False):
+            self._upd_sig_checking = True
+            threading.Thread(target=self._update_signal_check, daemon=True).start()
+        self.after(int(random.uniform(50, 70) * 1000), self._update_signal_tick)
+
+    def _update_signal_check(self):
+        try:
+            repo = self._upd_repo()
+            if not repo:
                 return
-        self.status.set("⚠ lineagem_update.py 를 찾을 수 없습니다 (git pull 한 번 필요)")
+            r = self._upd_git(repo, "ls-remote", "origin", UPDATE_SIGNAL_REF, timeout=30)
+            if r.returncode != 0:
+                return                                   # 인터넷 끊김 등 — 다음에 다시
+            sha = (r.stdout.split() or ["none"])[0]
+            try:
+                with open(UPDATE_SIGNAL_SEEN, encoding="utf-8") as f:
+                    seen = f.read().strip()
+            except Exception:
+                seen = None
+            def _mark():
+                os.makedirs(LOCAL_DATA, exist_ok=True)
+                with open(UPDATE_SIGNAL_SEEN, "w", encoding="utf-8") as f:
+                    f.write(sha)
+            if seen is None:
+                _mark(); return                          # 처음 — 지금 있는 신호는 이미 지난 것
+            if sha == seen or sha == "none":
+                return
+            why = None
+            if self._is_busy():
+                why = f"'{self._busy_label()}' 실행 중"
+            elif getattr(self, "_task_queue", None):
+                why = "대기열에 작업이 남아 있음"
+            elif self._system_idle_ms() < 120000:
+                why = "사용 중 — 2분 무조작 뒤"
+            if why:
+                if getattr(self, "_upd_sig_wait", None) != sha:
+                    self._upd_sig_wait = sha
+                    click_log(f"[📢 업데이트 신호] 받음 — {why} · 끝나면 업데이트한다")
+                m = f"📢 메인 업데이트 신호 — {why} 끝나면 받습니다"
+                self.after(0, lambda: self.status.set(m))
+                return
+            _mark()
+            click_log("[📢 업데이트 신호] 받음 — 🔄 업데이트 시작 (메인에서 누름)")
+            ok = self._spawn_updater()
+            m = ("📢 메인 업데이트 신호 — 🔄 업데이트 실행 · 잠시 후 런처가 재시작됩니다" if ok
+                 else "⚠ 메인 업데이트 신호 — lineagem_update.py 를 찾을 수 없습니다")
+            self.after(0, lambda: self.status.set(m))
+        except Exception as e:
+            try: click_log(f"[📢 업데이트 신호] 확인 오류 {e}")
+            except Exception: pass
+        finally:
+            self._upd_sig_checking = False
 
     def _open_ocr(self):
         if self._is_busy(exclude="다야OCR"):
