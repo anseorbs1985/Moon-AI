@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 5
+APP_VERSION_N = 6
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -14032,7 +14032,22 @@ class App(tk.Tk):
 
     @staticmethod
     def _upd_repo():
-        for c in (os.path.join(BASE, "Moon-AI"), BASE):
+        # 🚨 2026-12-15 — 예전엔 '런처 폴더\Moon-AI' · '런처 폴더' 두 곳만 봤다. 업데이트 프로그램(find_repo)은
+        #    사용자 폴더\Moon-AI · 바탕화면\Moon-AI · OneDrive 바탕화면 · 위 폴더들까지 찾는다 →
+        #    저장소가 다른 곳에 있는 컴퓨터는 🔄 를 손으로 누르면 되는데 **메인 신호는 조용히 못 들었다**
+        #    (사용자: *"몇 개는 안 되는 것들이 있어서 개인별로 하긴 하는데"*). 같은 순서로 찾는다.
+        home = os.path.expanduser("~")
+        cands = [os.path.join(BASE, "Moon-AI"), BASE, os.path.join(home, "Moon-AI"),
+                 os.path.join(home, "Desktop", "Moon-AI"), os.path.join(home, "OneDrive", "Desktop", "Moon-AI"),
+                 os.path.join(home, "OneDrive", "바탕 화면", "Moon-AI")]
+        p = BASE
+        for _ in range(4):
+            cands += [p, os.path.join(p, "Moon-AI")]
+            q = os.path.dirname(p)
+            if q == p:
+                break
+            p = q
+        for c in cands:
             if os.path.isdir(os.path.join(c, ".git")):
                 return c
         return None
@@ -14070,10 +14085,20 @@ class App(tk.Tk):
         try:
             repo = self._upd_repo()
             if not repo:
+                if not getattr(self, "_upd_sig_norepo", False):
+                    self._upd_sig_norepo = True
+                    click_log("[📢 업데이트 신호] ⚠ 저장소(Moon-AI 폴더)를 못 찾았다 — 메인 신호를 들을 수 없다 · 🔄 를 손으로 누르세요")
                 return
             r = self._upd_git(repo, "ls-remote", "origin", UPDATE_SIGNAL_REF, timeout=30)
             if r.returncode != 0:
-                return                                   # 인터넷 끊김 등 — 다음에 다시
+                # 인터넷 끊김 등 — 다음에 다시 · 🔎 왜 안 듣는지 알 수 있게 처음 한 번은 적는다 (2026-12-15)
+                if not getattr(self, "_upd_sig_err", False):
+                    self._upd_sig_err = True
+                    click_log(f"[📢 업데이트 신호] ⚠ 신호 확인 실패 (git {r.returncode} · {(r.stderr or '').strip()[:120]}) — 다음에 다시 본다")
+                return
+            if not getattr(self, "_upd_sig_ok", False):
+                self._upd_sig_ok = True
+                click_log(f"[📢 업데이트 신호] 듣는 중 — 저장소 {repo}")
             sha = (r.stdout.split() or ["none"])[0]
             try:
                 with open(UPDATE_SIGNAL_SEEN, encoding="utf-8") as f:
