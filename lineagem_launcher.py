@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 6
+APP_VERSION_N = 7
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -14004,6 +14004,17 @@ class App(tk.Tk):
                     click_log(f"[📢 업데이트 신호] 오류 {e}")
                 click_log("[📢 업데이트 신호] " + ("보냄 — 다른 컴퓨터는 1분 안에 (작업이 끝난 뒤) 받는다"
                                                    if ok else "⚠ 못 보냄 — 이 컴퓨터만 업데이트"))
+                # 🔁 메인이 이미 최신이면 자기 업데이트(런처 재시작)는 하지 않는다 (2026-12-15 — 두 번씩 뜨던 것)
+                try:
+                    latest, lwhy = self._upd_already_latest()
+                except Exception as e:
+                    latest, lwhy = False, f"확인 오류 {e}"
+                if ok and latest:
+                    click_log(f"[📢 업데이트 신호] 이 컴퓨터는 {lwhy} — 재시작하지 않는다")
+                    self._upd_sig_sending = False
+                    try: self.after(0, lambda: self.status.set(f"📢 다른 컴퓨터에 신호 보냄 · 이 컴퓨터는 {lwhy}"))
+                    except Exception: pass
+                    return
                 # 런처가 곧 재시작되므로 업데이트 프로그램은 이 스레드에서 바로 띄운다
                 started = self._spawn_updater()
                 msg = ("📢 신호 보냄 · " if ok else "⚠ 신호를 못 보냈습니다 · ") + \
@@ -14057,6 +14068,36 @@ class App(tk.Tk):
         return subprocess.run(["git", "-c", "credential.interactive=never", *args], cwd=repo,
                               capture_output=True, text=True, creationflags=0x08000000, timeout=timeout,
                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"))
+
+    UPD_CODE_FILES = ("lineagem_launcher.py", "lineagem_ocr.py", "lineagem_island.py", "lineagem_dungeon.py",
+                      "lineagem_watchdog.py", "precise_click.py", "open_launcher.pyw", "lineagem_update.py")
+
+    def _upd_already_latest(self):
+        """🔁 이미 최신인가 → (True/False, 설명). 2026-12-15 사용자: *"업데이트를 몇 번씩 하는 거냐 왜 계속 뜨는 거지
+        두 번씩 뜨는 거 같은 느낌이네"* — 손 🔄 로 받은 컴퓨터가 뒤늦게 온 메인 신호로 **또** 받고,
+        메인은 클로드가 넣어 이미 새 코드인데 🔄 를 누르면 **또** 재시작했다.
+        최신 = 저장소 HEAD 가 GitHub main 과 같고 + 코드 파일이 저장소 것과 바이트까지 같다."""
+        repo = self._upd_repo()
+        if not repo:
+            return False, "저장소 없음"
+        r = self._upd_git(repo, "ls-remote", "origin", "refs/heads/main", timeout=30)
+        if r.returncode != 0:
+            return False, "GitHub 확인 실패"
+        remote = (r.stdout.split() or [""])[0]
+        head = self._upd_git(repo, "rev-parse", "HEAD").stdout.strip()
+        if not remote or remote != head:
+            return False, f"새 커밋 있음 ({head[:7]} → {remote[:7]})"
+        for f in self.UPD_CODE_FILES:
+            s = os.path.join(repo, f)
+            if not os.path.exists(s) or os.path.abspath(s) == os.path.abspath(os.path.join(BASE, f)):
+                continue
+            try:
+                with open(s, "rb") as fa, open(os.path.join(BASE, f), "rb") as fb:
+                    if fa.read() != fb.read():
+                        return False, f"{f} 가 저장소와 다름"
+            except Exception:
+                return False, f"{f} 비교 실패"
+        return True, f"이미 최신 ({head[:7]})"
 
     def _send_update_signal(self):
         """📢 (메인) 저장소의 update-signal 가지에 '지금 업데이트' 신호를 남긴다.
@@ -14128,7 +14169,16 @@ class App(tk.Tk):
                 self.after(0, lambda: self.status.set(m))
                 return
             _mark()
-            click_log("[📢 업데이트 신호] 받음 — 🔄 업데이트 시작 (메인에서 누름)")
+            try:
+                latest, lwhy = self._upd_already_latest()
+            except Exception as e:
+                latest, lwhy = False, f"확인 오류 {e}"
+            if latest:
+                click_log(f"[📢 업데이트 신호] 받음 — {lwhy} (손으로 받았거나 이미 받음) → 다시 받지 않는다")
+                m = f"📢 메인 업데이트 신호 — {lwhy}"
+                self.after(0, lambda: self.status.set(m))
+                return
+            click_log(f"[📢 업데이트 신호] 받음 — 🔄 업데이트 시작 (메인에서 누름 · {lwhy})")
             ok = self._spawn_updater()
             m = ("📢 메인 업데이트 신호 — 🔄 업데이트 실행 · 잠시 후 런처가 재시작됩니다" if ok
                  else "⚠ 메인 업데이트 신호 — lineagem_update.py 를 찾을 수 없습니다")
