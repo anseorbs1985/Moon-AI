@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 3
+APP_VERSION_N = 4
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -7666,15 +7666,29 @@ def inv_find(big, skip=(), only=None, near=None):
         # 🎨 종류별 더 좁은 색 기준 (2026-12-14 rec18 — 주말 월드 던전 시간 충전석 ↔ 붉은빛 충전석:
         #    모양 0.93~0.97 로 같고 색만 다르다 · 📏 같은 것 ≤2.7 · 붉은 것 ≥8.7 → charge_wk 5.0)
         _cols = inv_meta().get("col") or {}
+        # 🩹 종류별 **빼고 볼 자리** (그림 안 [x0, y0, x1, y1] · 2026-12-15 사용자 #11: *"명예 기사의 증표 제작 안 하는데
+        #    저기에 1일 떠서 그런가 봐"* — 남은 기간 빨간 글씨('1일' → '23시간' …)가 증표 가운데를 덮어 그림이 안 맞았다).
+        #    그 자리는 비교에서도, 색 비교에서도 뺀다. 글씨는 계속 바뀌므로 글씨 그림을 따로 뜨지 않는다.
+        _masks = inv_meta().get("mask") or {}
         for g, t0 in inv_items():
             if g in skip or (only is not None and g not in only):
                 continue
             t = _inv_fit(t0, kx, ky)
             if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
                 continue
-            r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+            mk = None
+            if _masks.get(g):
+                mk = np.full(t0.shape[:2], 255, np.uint8)
+                for _r in _masks[g]:
+                    mk[int(_r[1]):int(_r[3]), int(_r[0]):int(_r[2])] = 0
+                if mk.shape != t.shape[:2]:
+                    mk = cv2.resize(mk, (t.shape[1], t.shape[0]), interpolation=cv2.INTER_NEAREST)
+                r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED, mask=mk)
+                r = np.nan_to_num(r, nan=-1.0, posinf=-1.0, neginf=-1.0)
+            else:
+                r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
             ys, xs = np.where(r >= max(INV_MATCH, float(_mins.get(g, 0))))
-            tm = t.astype(np.float32).mean((0, 1))
+            tm = t.astype(np.float32)[mk > 0].mean(0) if mk is not None else t.astype(np.float32).mean((0, 1))
             for y, x in sorted(zip(ys.tolist(), xs.tolist()), key=lambda p: -r[p[0], p[1]]):
                 # 그림 = 칸 가운데 기준 (x-12..x+12, y-12..y+4) → 칸 가운데
                 cx, cy = X0 + x + int(12 * kx), Y0 + y + int(12 * ky)
@@ -7688,7 +7702,8 @@ def inv_find(big, skip=(), only=None, near=None):
                 if cy - 13 * ky < LY0 or cy + 13 * ky > LY1:
                     continue
                 p = a[y:y + t.shape[0], x:x + t.shape[1]].astype(np.float32)
-                col = float(np.abs(p.mean((0, 1)) - tm).max())
+                pm = p[mk > 0].mean(0) if mk is not None else p.mean((0, 1))
+                col = float(np.abs(pm - tm).max())
                 if col > float(_cols.get(g, INV_COLOR_MAX)):
                     continue
                 out.append((cy, cx, g, float(r[y, x]), col))
