@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 4
+APP_VERSION_N = 5
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -6644,7 +6644,10 @@ INVX_GROUPS = {"craft_seal": "craft", "x_coin": "shop", "x_fest": "craft_fest", 
 #    📏 그 줄·그 이름 1.00 · 다른 줄·이름 최고는 아래 기록(아이템정리.md 12-14 rec17)
 BDG_ORDER = (("charge", "은기사 마을 주변 시간 충전석"), ("guard", "수호자의 배지"),
              ("magic", "신비한 마법인형 뽑기팩"), ("morph", "신비한 변신 뽑기팩"), ("relic", "신비한 성물 뽑기팩"),
-             ("holy", "축복의 성수(대)"), ("skill", "스킬 카드 뽑기팩 상자"), ("relief", "구호 증서"))
+             ("holy", "축복의 성수(대)"), ("skill", "스킬 카드 뽑기팩 상자"), ("relief", "구호 증서"),
+             # ➕ 2026-12-15 #07 녹화 rec19 (사용자: *"구호 증서 만들고도 남으면 이것들 만들어 전부 다 만들어"* ·
+             #    *"그냥 코인을 다 써야 해 오늘까지"*) — 상급 뽑기팩 세 가지 (계정 0/4 · 230개씩 · +50 → 한도·증표만큼)
+             ("hmorph", "상급 변신 뽑기팩"), ("hmagic", "상급 마법인형 뽑기팩"), ("hrelic", "상급 성물 뽑기팩"))
 BDG_LIST_BOX  = (110, 75, 268, 268)     # 제작 창 왼쪽 목록
 BDG_PANEL_BOX = (330, 85, 500, 110)     # 오른쪽 고른 아이템 이름
 BDG_ROW_MIN   = 0.80
@@ -39411,9 +39414,20 @@ class App(tk.Tk):
             _err = False
             try:
                 try:
+                    self._inv_bdg_made = False
+                    self._inv_bdg_again = False
                     tot += self._inv_slot(si)
+                    # 🔁 증표로 뽑기팩·상자를 만들었으면 **가방 정리를 처음부터 한 번 더** (2026-12-15 사용자:
+                    #    *"이거 만들고 인벤토리에서 상자랑 카드 안 클릭하더라 … 만들고 다시 인벤토리 가서 전부 다 클릭해야 해
+                    #    정리 다시 해야 한다는 거야"*) — 만든 것·거기서 나온 카드가 이어 훑기에서 빠졌다.
+                    if self._inv_bdg_made and not self._item_stop:
+                        click_log(f"[아이템정리] #{si + 1:02d} 🔁 증표로 만든 것이 있다 — **가방 정리를 처음부터 한 번 더** 한다")
+                        self._inv_bdg_again = True
+                        nap(random.uniform(1.0, 2.0))
+                        tot += self._inv_slot(si)
                 finally:
                     self._inv_anc = None
+                    self._inv_bdg_again = False
             except Exception as e:
                 _err = True
                 import traceback as _tb
@@ -39862,6 +39876,8 @@ class App(tk.Tk):
                         skip.add(g)
                         stick = None
                         if INVX_GROUPS[g] == "craft_badge":
+                            if getattr(self, "_inv_bdg_again", False):
+                                continue        # 🔁 제작 뒤 다시 정리하는 판 — 증표는 방금 썼다
                             _bw = _BDG_REST.get(tag)
                             if _bw and time.time() - _bw < BDG_REST_SEC:
                                 click_log(f"[아이템정리] {tag} 🎖 명예 기사의 증표 — {int((time.time() - _bw) // 60)}분 전에 "
@@ -40694,6 +40710,7 @@ class App(tk.Tk):
                       f"{BDG_REST_SEC // 3600}시간 동안 다시 열지 않는다")
             return "skip"
         click_log(f"[아이템정리] {tag} 🎖 ✅ 증표 제작 끝 — {' · '.join(made)} → 가방을 다시 열어 카드·성수를 깐다")
+        self._inv_bdg_made = True       # 🔁 이 클라가 끝나면 가방 정리를 처음부터 한 번 더 (2026-12-15)
         return "ok"
 
     def _invx_coll_nap(self):
