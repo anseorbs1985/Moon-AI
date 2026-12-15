@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 7
+APP_VERSION_N = 8
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -6861,6 +6861,10 @@ MELT_EX_WAIT  = 3.0
 MELT_TRIES    = 2               # 녹이기 — 실패하면 창을 닫고 처음부터 한 번 더
 INVX_GO_WAIT  = 2.5             # 🛠 [제작] 이 켜질 때까지
 MELT_SEE      = 4.0
+# 🎖 증표 정보 창의 파란 '제작 재료' — 2026-12-15 DESKTOP-VI00C47(no16) 은 늘 0.82 (밑줄 띠가 1줄 두껍게 그려진다) →
+#    꾹 눌러 정보 창은 떴는데 '안 보인다' 로 그만둬 **증표를 하나도 못 만들었다** (사용자: *"다른 로컬들은 완전 손도 안 되는데"*).
+#    📏 화면 4,030장 — 그 글자가 없는 화면 최고 0.69 · 다른 아이템의 같은 '제작 재료' 0.83 → 증표만 0.78
+INVX_LINK_BDG_MIN = 0.78
 INVX_MATCH = 0.85                 # 📏 그 화면 1.00 · 다른 화면 187장 최고 0.64
 INVX_HOLD = (1.05, 1.30)          # 꾹 누르기 (사용자 1.09~1.17초)
 INVX_STEP = (0.18, 0.40)          # 누른 뒤 사람처럼 쉬기 (빠르게 · 랜덤)
@@ -40304,7 +40308,7 @@ class App(tk.Tk):
                 return "상점", INVX_SHOP_X
             if (invx_find(b, "invx_link_craft", thr=0.6)[0] is not None
                     or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None
-                    or invx_find(b, "invx_link_bdg", thr=0.85)[0] is not None):
+                    or invx_find(b, "invx_link_bdg", thr=INVX_LINK_BDG_MIN)[0] is not None):
                 return "아이템 정보 창", INVX_INFO_X
             if inv_win_score(b, "inv_open", INV_TAB_BOX) >= INV_WIN_MATCH:
                 return "가방", INV_CLOSE
@@ -40573,7 +40577,8 @@ class App(tk.Tk):
         """칸을 꾹 눌러 정보 창의 그 글자(link)를 찾는다 — 첫 누름이 창 띄우기로만 먹으면 한 번 더."""
         for _t in range(2):
             self._invx_hold(tag, L, T, cx, cy)
-            r = self._invx_wait(anc, link, tmax=2.0, buf=buf)
+            r = self._invx_wait(anc, link, tmax=2.0, buf=buf,
+                                thr=INVX_LINK_BDG_MIN if link == "invx_link_bdg" else None)
             if r[0] is not None:
                 return r
             _p = ""
@@ -40704,7 +40709,13 @@ class App(tk.Tk):
             if ok:
                 break
         if not ok:
-            click_log(f"[아이템정리] {tag} 🎖 {nm} 줄을 눌렀는데 오른쪽 이름이 안 바뀐다 ({pv:.2f} · 다른 {po:.2f}) → 건너뜀")
+            _p = ""
+            try:
+                if b is not None:
+                    _p = " · 화면 " + self._inv_shot(b, tag, "bdg_pan_" + key)   # 🔎 2026-12-15 로컬 여러 대에서 구호 증서가 이렇게 빠진다
+            except Exception:
+                pass
+            click_log(f"[아이템정리] {tag} 🎖 {nm} 줄을 눌렀는데 오른쪽 이름이 안 바뀐다 ({pv:.2f} · 다른 {po:.2f}) → 건너뜀" + _p)
             return "none"
         self._invx_tap(tag, L, T, kx, ky, BDG_PLUS50)          # [+50] — 한도·재료만큼으로 줄어든다
         b = grab_window(anc)
@@ -41038,7 +41049,7 @@ class App(tk.Tk):
         kx, ky = self._invx_k(b)
         if b is not None and (invx_find(b, "invx_link_craft", thr=0.6)[0] is not None
                               or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None
-                              or invx_find(b, "invx_link_bdg", thr=0.85)[0] is not None
+                              or invx_find(b, "invx_link_bdg", thr=INVX_LINK_BDG_MIN)[0] is not None
                               or invx_find(b, "invx_link_coll", thr=0.85)[0] is not None):
             self._invx_tap(tag, L, T, kx, ky, INVX_INFO_X)
         return "skip"
@@ -41253,7 +41264,7 @@ class App(tk.Tk):
                 self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_X); did.append("제작 창 ✕")
             elif (invx_find(b, "invx_link_craft", thr=0.6)[0] is not None
                   or invx_find(b, "invx_link_shop", thr=0.6)[0] is not None
-                  or invx_find(b, "invx_link_bdg", thr=0.85)[0] is not None):
+                  or invx_find(b, "invx_link_bdg", thr=INVX_LINK_BDG_MIN)[0] is not None):
                 self._invx_tap(tag, L, T, kx, ky, INVX_INFO_X); did.append("정보 창 ✕")
             else:
                 if did:
@@ -44628,6 +44639,12 @@ class App(tk.Tk):
                     u = self._dcs_slot(si)
                     tot += u
                     n += 1 if u else 0
+                    # 🧽 끝에는 사냥 화면만 (2026-12-15 사용자: *"인형탐험이거나 던전충전이거나 끝에는 사냥하는 모습으로
+                    #    나타나야 하는데 끝까지 창이 남아 있어 버리는 문제점이 있고"*) — 아이템정리와 같은 정리
+                    try:
+                        self._finish_clean(si, "던전충전", "_dc_stop")
+                    except Exception as _ce:
+                        click_log(f"[던전충전] ⚠ #{si + 1:02d} 🧽 끝 정리 오류 — {_ce}")
                 except Exception as e:
                     import traceback as _tb
                     _w = _tb.extract_tb(e.__traceback__)[-1]
@@ -48011,6 +48028,22 @@ class App(tk.Tk):
         else:
             self.status.set(f"✔ 인형 탐험 완료! ({len(active)}개 슬롯 / 클릭 {done}회)")
 
+    def _doll_clean(self, active):
+        """🧽 인형탐험을 다 누른 뒤 그 클라들에 남은 창(오른쪽 위 ✕ 창·결과·가방·≡ 메뉴)을 닫는다 → 사냥 화면
+        (2026-12-15 사용자: *"끝에는 사냥하는 모습으로 나타나야 하는데 끝까지 창이 남아 있어 버리는"*)."""
+        if getattr(self, "_doll_stop", False):
+            return
+        nap(random.uniform(1.0, 2.0))                      # 마지막 누름의 창이 다 뜨기를
+        idx = [i for i, _h in active]
+        random.shuffle(idx)
+        for i in idx:
+            if getattr(self, "_doll_stop", False):
+                return
+            try:
+                self._finish_clean(i, "인형탐험", "_doll_stop")
+            except Exception as e:
+                click_log(f"[인형탐험] ⚠ #{i + 1:02d} 🧽 끝 정리 오류 — {e}")
+
     def _run_doll(self):
         self._start_pause()
         try:
@@ -48026,7 +48059,8 @@ class App(tk.Tk):
             if len(active) > 1:
                 # (2026-08-10) 3슬롯씩 번갈아(웨이브) — 마우스는 하나뿐이라
                 # 동시에 눌리는 일은 없고, 클릭끼리 최소 간격을 둬서 겹침도 막는다
-                self._run_doll_wave(active); return
+                self._run_doll_wave(active)
+                self._doll_clean(active); return
             for si, (i, h) in enumerate(active):
                 if getattr(self, "_doll_stop", False): self.status.set("인형탐험 멈춤"); return
                 name = h.get("name", f"#{i+1}")
@@ -48048,6 +48082,7 @@ class App(tk.Tk):
                 if si < len(active) - 1:
                     if not self._doll_wait(random.uniform(DOLL_SLOT_MIN, DOLL_SLOT_MAX)):
                         self.status.set("인형탐험 멈춤"); return
+            self._doll_clean(active)
             self.status.set(f"✔ 인형 탐험 완료! ({len(active)}개 슬롯)")
         except Exception as e:
             self.status.set(f"인형탐험 오류: {e}")
