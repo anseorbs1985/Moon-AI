@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 13
+APP_VERSION_N = 14
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1336,6 +1336,13 @@ INV_HAND_MAX   = 12.0             # 그래도 계속 만지면 이만큼 뒤에�
 DRAG_STEPS         = 6     # 몇 번에 나눠 밀지 — 적을수록 빠른 '플릭'(관성 스크롤이 세짐)
 DRAG_HOLD          = 0.09  # 누르고 나서 드래그로 인식될 때까지 기다리는 시간(초)
 DRAG_STEP_WAIT     = 0.005 # 한 칸 밀 때마다의 간격(초)
+# 🧚 런처마다 다른 '한 칸 밀 때 간격' — 요정쟁탈던전!! 은 **섬 실행기 오만의탑 ⇩ 와 같게** 0.02초
+#    (2026-12-16 사용자: *"8번 9번 … 오만의탑 클릭해서 내리는 클릭 18번 19번으로 가져와야해"*).
+#    빨리 밀면(0.005) 관성으로 목록이 더 많이 내려간다 — 오만의탑과 같은 양만 내리려고 같은 속도로 민다.
+DRAG_STEP_WAIT_BY  = {"fairy2": 0.02}
+# 🧚 슬롯에 끌기 거리를 아직 안 적었으면 이 값으로 채운다 (0부터 센 칸 → px · 양수=아래).
+#    오만의탑 칸18·19 = ⇩1.0 = 30px (섬 실행기 `max(30, 값×30)`). 좌표 창 '내림' 칸에서 고칠 수 있다.
+DRAG_DEFAULT       = {"fairy2": {7: 30, 8: 30}}
 SCHED_INTERVAL     = 2.5
 PASS_SLOTS         = 16
 PASS_CLICKS        = 9
@@ -3909,15 +3916,24 @@ def load_cfg():
             _w = (s_.get("wheel_list") or []) if isinstance(s_, dict) else []
             while len(_g) < FAIRY2_CLICKS: _g.append(None)
             while len(_w) < FAIRY2_CLICKS: _w.append(0)
+            # 🧚 끌기 거리 — 아직 없는 슬롯만 기본값(칸8·9 = 30px)으로 채운다. 사용자가 고친 값은 그대로.
+            _d = (s_.get("drag_list") if isinstance(s_, dict) else None)
+            if not isinstance(_d, list):
+                _d = [DRAG_DEFAULT["fairy2"].get(_k, 0) for _k in range(FAIRY2_CLICKS)]
+            _d = list(_d)
+            while len(_d) < FAIRY2_CLICKS: _d.append(0)
             nfy.append({"name": s_.get("name", "미등록") if isinstance(s_, dict) else "미등록",
                         "coords": c[:FAIRY2_CLICKS],
                         "gap_list": _g[:FAIRY2_CLICKS],
                         "wheel_list": _w[:FAIRY2_CLICKS],
+                        "drag_list": _d[:FAIRY2_CLICKS],
                         "enabled": s_.get("enabled", True) if isinstance(s_, dict) else True})
         while len(nfy) < FAIRY2_SLOTS:
             nfy.append({"name": "미등록", "coords": [None]*FAIRY2_CLICKS,
                         "gap_list": [None]*FAIRY2_CLICKS,
-                        "wheel_list": [0]*FAIRY2_CLICKS, "enabled": True})
+                        "wheel_list": [0]*FAIRY2_CLICKS,
+                        "drag_list": [DRAG_DEFAULT["fairy2"].get(_k, 0) for _k in range(FAIRY2_CLICKS)],
+                        "enabled": True})
         cfg["fairy2_slots"] = nfy[:FAIRY2_SLOTS]
         # circus2_slots (서커스 이벤트실행 16슬롯 × 4좌표)
         c2l, nc2 = cfg.get("circus2_slots", []), []
@@ -29524,9 +29540,10 @@ class App(tk.Tk):
             ey = sy + int(d)                       # 양수 = 아래로
             pyautogui.mouseDown(sx, sy)
             nap(DRAG_HOLD * random.uniform(0.85, 1.25))   # 드래그로 인식될 시간
+            _sw = DRAG_STEP_WAIT_BY.get(fkey, DRAG_STEP_WAIT)   # 🧚 요정쟁탈던전은 오만의탑 속도
             for _st in range(1, DRAG_STEPS + 1):
                 pyautogui.moveTo(sx, sy + int(d * _st / DRAG_STEPS))
-                nap(DRAG_STEP_WAIT * random.uniform(0.7, 1.6))
+                nap(_sw * random.uniform(0.7, 1.6))
             pyautogui.mouseUp(sx, ey)              # 끝에서 바로 놓기 → 관성 스크롤
             _w = f"끌기▼{abs(d)}" if d > 0 else f"끌기▲{abs(d)}"
             self._click_log(fkey, j, coord, slot, _w)
@@ -46827,6 +46844,7 @@ class App(tk.Tk):
                             delete=lambda i: self._del_dgn2("eventshop", i)),
             "fairy2":  dict(title="요정쟁탈던전!!", key="fairy2_slots",
                             clicks=FAIRY2_CLICKS, color="#0e6251", opts=True, img=True,
+                            drag=True,   # 🧚 칸8·9 = 누른 채 끌어내리기 (오만의탑 칸18·19 와 같음)
                             reg=lambda s, c: self._reg_dgn2_click("fairy2", s, c),
                             test=lambda i: self._test_dgn2("fairy2", i),
                             prev=lambda i: self._preview_dgn2("fairy2", i),
