@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 10
+APP_VERSION_N = 11
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1414,6 +1414,8 @@ CIRCUS2_SLOTS  = 16    # 서커스 이벤트실행 슬롯 수
 CIRCUS2_CLICKS = 4     # 서커스 이벤트실행 좌표 수
 CIRCUS3_SLOTS  = 16    # 서커스 이벤트퀘스트 슬롯 수
 CIRCUS3_CLICKS = 3     # 서커스 이벤트퀘스트 좌표 수
+FAIRY_SLOTS    = 16    # 🧚 요정쟁탈전 등록 슬롯 수 (2026-12-16 사용자)
+FAIRY_CLICKS   = 11    # 칸1 = 절전해제 자리(누르지 않는 기준점) + 누를 칸 10개
 JAKWI_SLOTS    = 16    # 👑 작위!! — 설정 파일에는 16칸을 만들어 둔다(다른 코드 호환용)
                        # 화면에는 `slots=1` 로 **1번 슬롯 하나만** 크게 보여준다
                        # (2026-09-02 사용자 지시: "그냥 한개만 만들자 크게")
@@ -3075,13 +3077,13 @@ def subc_place_known(name):
 # 😴 **깨어날 때까지** 깨우는 런처 — Z 한 번이 아니라 `_wake_until`
 #    (Z → '절전모드 해제' 글자 클릭, 최대 `SLEEP_WAKE_TRIES` 번).
 #    클릭이 한두 개뿐이고 **던전이 끝난 뒤** 쓰므로 16클라가 전부 자고 있다.
-SLEEP_HARD    = ("resc", "herox", "circus", "badge")   # 🎪 이벤트등록도 (2026-11-25 사용자: "절전 모드 되어잇으면 절전모드 해제하고")
+SLEEP_HARD    = ("resc", "herox", "circus", "badge", "fairy")   # 🎪 이벤트등록도 (2026-11-25 사용자: "절전 모드 되어잇으면 절전모드 해제하고")
 # 😴 **깨어 있었으면 칸1(절전해제)을 건너뛴다** (사용자: *"안 되어 있으면 그냥 7번"*)
 #    🚫 이 건너뛰기를 없애지 말 것 — 깨어 있는데 칸1 을 누르면 그 자리는
 #       **게임 화면**이라 엉뚱한 것이 눌린다.
 # 🎖 휘장도 (2026-12-01 사용자: *"놓치는 클라들이 너무많아"*) — 깨어 있는 클라에서 칸1(절전 해제 자리 498,105)이
 #    **미니맵**을 눌러 메뉴가 안 열렸다 (한정 탭 0.00 · 3/16). 자면 Z 로 깨우고 칸1 은 안 누른다.
-SLEEP_SKIP1   = ("resc", "herox", "circus", "badge")
+SLEEP_SKIP1   = ("resc", "herox", "circus", "badge", "fairy")   # 🧚 요정쟁탈전도 (2026-12-16)
 # ⎋ **그 칸은 좌표를 누르지 않고 ESC 를 누른다** (0부터 센 번호)
 #    2026-10-27 사용자: *"그 **11번에는 esc를 넣어줘**"*
 #    · 좌표를 안 찍어도 된다 — 그 슬롯의 **첫 등록 좌표**로 창을 앞으로 올린 뒤 누른다.
@@ -3390,6 +3392,8 @@ DEFAULT_CFG = {
                       for _ in range(CIRCUS2_SLOTS)],  # 서커스 이벤트실행 (16슬롯 × 4좌표)
     "circus3_slots": [{"name": "미등록", "coords": [None]*CIRCUS3_CLICKS}
                       for _ in range(CIRCUS3_SLOTS)],  # 서커스 이벤트퀘스트 (16슬롯 × 3좌표)
+    "fairy_slots": [{"name": "미등록", "coords": [None]*FAIRY_CLICKS}
+                    for _ in range(FAIRY_SLOTS)],  # 🧚 요정쟁탈전 등록 (16슬롯 × 11좌표)
     # 아이템 리롤(새로고침 매크로)
     "reroll_refresh_btn": None,   # 새로고침 버튼 좌표 [x,y]
     "reroll_confirm_btn": None,   # 발견 시 자동으로 누를 확인 버튼 좌표 [x,y]
@@ -3873,6 +3877,25 @@ def load_cfg():
                         "gap_list": [None]*CIRCUS3_CLICKS,
                         "wheel_list": [0]*CIRCUS3_CLICKS, "enabled": True})
         cfg["circus3_slots"] = nc3[:CIRCUS3_SLOTS]
+        # fairy_slots (🧚 요정쟁탈전 등록 16슬롯 × 11좌표)
+        fyl, nfy = cfg.get("fairy_slots", []), []
+        for s_ in fyl:
+            c = s_.get("coords", [None]*FAIRY_CLICKS) if isinstance(s_, dict) else [None]*FAIRY_CLICKS
+            while len(c) < FAIRY_CLICKS: c.append(None)
+            _g = (s_.get("gap_list") or []) if isinstance(s_, dict) else []
+            _w = (s_.get("wheel_list") or []) if isinstance(s_, dict) else []
+            while len(_g) < FAIRY_CLICKS: _g.append(None)
+            while len(_w) < FAIRY_CLICKS: _w.append(0)
+            nfy.append({"name": s_.get("name", "미등록") if isinstance(s_, dict) else "미등록",
+                        "coords": c[:FAIRY_CLICKS],
+                        "gap_list": _g[:FAIRY_CLICKS],
+                        "wheel_list": _w[:FAIRY_CLICKS],
+                        "enabled": s_.get("enabled", True) if isinstance(s_, dict) else True})
+        while len(nfy) < FAIRY_SLOTS:
+            nfy.append({"name": "미등록", "coords": [None]*FAIRY_CLICKS,
+                        "gap_list": [None]*FAIRY_CLICKS,
+                        "wheel_list": [0]*FAIRY_CLICKS, "enabled": True})
+        cfg["fairy_slots"] = nfy[:FAIRY_SLOTS]
         # circus2_slots (서커스 이벤트실행 16슬롯 × 4좌표)
         c2l, nc2 = cfg.get("circus2_slots", []), []
         for s_ in c2l:
@@ -4797,7 +4820,7 @@ MONDEX_TEMPO   = (0.90, 1.15)
 MAIL_TEMPO     = (0.90, 1.12)    # 클라마다 제 속도 (들어갈 때 한 번 뽑는다)
 MAIL_HOLD      = 0.10            # 10% 확률로 한 박자 더 쉰다 (사람이 화면 보는 시간)
 MAIL_HOLD_T    = (0.4, 1.0)
-SLEEP_WAKE = ("fix", "jakwi", "dragon", "mondex", "resc", "herox", "circus", "badge")
+SLEEP_WAKE = ("fix", "jakwi", "dragon", "mondex", "resc", "herox", "circus", "badge", "fairy")
 # 🛠 **서버 점검 중이면 깨우지도 누르지도 않는다** (2026-12-02 06:36 사용자: *"너 지금 뭐 누르냐 왜 계속 다른곳을
 #    클릭하는거같은데 원인이 뭐냐 멈춰"*). 수요일 아침 점검 — 절전 화면 위에 「점검 중입니다. 게임을 종료합니다. [종료]」
 #    창이 떠 있는데, 경고확인(5분 유휴 복구)이 절전으로만 보고 16클라에 Z·'절전모드 해제' 글자를 **계속** 눌렀다
@@ -6340,7 +6363,7 @@ def quick_items(app):
     ]
     for fk in ("dragon", "jakwi", "fix", "knight", "magic", "omanst", "mondex",
                "badge", "resc", "dollchk", "relic", "coupon", "market", "eventshop",
-               "fish", "incoupon", "inmail", "circus", "circus2", "circus3"):
+               "fish", "incoupon", "inmail", "circus", "circus2", "circus3", "fairy"):
         try:
             _k, t, ic = D(fk)
         except Exception:
@@ -12840,6 +12863,7 @@ class App(tk.Tk):
         self._circus_stop = False
         self._circus2_stop = False
         self._circus3_stop = False
+        self._fairy_stop   = False     # 🧚 요정쟁탈전 등록
         self._relic_stop   = False
         self._coupon_stop  = False
         self._market_stop  = False
@@ -15252,7 +15276,7 @@ class App(tk.Tk):
                   command=lambda: self._cscr_start(None)).pack(side="left", padx=(2, 0))
         # 🎪 **서커스 이벤트등록 — 이벤트 상자 맨 아래** (2026-11-25 사용자 — 펼친 화면 줄에서 옮겼다)
         _ce = tk.Frame(_evt)
-        _ce.pack(anchor="n", padx=3, pady=(1, 2))
+        _ce.pack(anchor="n", padx=3, pady=(1, 0))
         tk.Button(_ce, text="🎪 이벤트등록", font=("맑은 고딕", 8, "bold"),
                   bg="#5b2c6f", fg="white", activebackground="#4a235a",
                   width=10, height=1, pady=2,
@@ -15261,6 +15285,18 @@ class App(tk.Tk):
                   bg="#27ae60", fg="white", activebackground="#1e8449",
                   width=4, height=1, pady=2,
                   command=lambda: self._start_dgn2("circus")).pack(side="left", padx=(2, 0))
+        # 🧚 **요정쟁탈전 등록 — 이벤트 상자 맨 아래** (2026-12-16 사용자: *"이벤트 등록 제일 밑에
+        #    요정쟁탈전 등록 < 이렇게 해서 만들어줘 등록이랑 실행을"*) — 이름 버튼 = 좌표 창 · ▶실행
+        _fy = tk.Frame(_evt)
+        _fy.pack(anchor="n", padx=3, pady=(1, 2))
+        tk.Button(_fy, text="🧚 요정쟁탈전", font=("맑은 고딕", 8, "bold"),
+                  bg="#1a7f5a", fg="white", activebackground="#145a41",
+                  width=10, height=1, pady=2,
+                  command=self._open_fairy_win).pack(side="left")
+        tk.Button(_fy, text="▶실행", font=("맑은 고딕", 8, "bold"),
+                  bg="#27ae60", fg="white", activebackground="#1e8449",
+                  width=4, height=1, pady=2,
+                  command=lambda: self._start_dgn2("fairy")).pack(side="left", padx=(2, 0))
 
         _dun = tk.LabelFrame(dc_col, text=" 던전 ", font=("맑은 고딕", 9, "bold"),
                              fg="#a04000", bd=2, relief="groove")
@@ -19753,6 +19789,7 @@ class App(tk.Tk):
         ("circus_slots",   "🎪 서커스 이벤트등록"),
         ("circus2_slots",  "🎪 서커스 이벤트실행"),
         ("circus3_slots",  "🎪 서커스 이벤트퀘스트"),
+        ("fairy_slots",    "🧚 요정쟁탈전 등록"),
         ("hunt_slots",     "🏹 사냥"),
         ("mail_slots",     "📬 우편함"),
         ("past_slots",     "🏝 과거섬"),
@@ -23430,7 +23467,8 @@ class App(tk.Tk):
                 "fish":    ("fish_slots",    "낚시녹임",   "🎣"),
                 "circus":  ("circus_slots",  "서커스 이벤트등록", "🎪"),
                 "circus2": ("circus2_slots", "서커스 이벤트실행", "🎪"),
-                "circus3": ("circus3_slots", "서커스 이벤트퀘스트", "🎪")}[fkey]
+                "circus3": ("circus3_slots", "서커스 이벤트퀘스트", "🎪"),
+                "fairy":   ("fairy_slots",   "요정쟁탈전 등록", "🧚")}[fkey]
 
     def _open_inmail_win(self):
         """📬 인사이드 우편함!! — 용던고고와 같은 16슬롯 창.
@@ -26018,6 +26056,12 @@ class App(tk.Tk):
         self._open_section_win("_circus2_win", "🎪 서커스 이벤트실행",
                                lambda p: self._build_dgn2("circus2", p), w=470, h=460, pinnable=True)
 
+    def _open_fairy_win(self):
+        """🧚 요정쟁탈전 등록 — 16슬롯 × 11좌표 (2026-12-16 사용자).
+        칸1 = 절전해제 자리(누르지 않는다 · 어느 클라인지 아는 기준점) · 칸2~11 = 누를 자리."""
+        self._open_section_win("_fairy_win", "🧚 요정쟁탈전 등록",
+                               lambda p: self._build_dgn2("fairy", p), w=470, h=620, pinnable=True)
+
     def _open_circus3_win(self):
         self._open_section_win("_circus3_win", "🎪 서커스 이벤트퀘스트",
                                lambda p: self._build_dgn2("circus3", p), w=470, h=430, pinnable=True)
@@ -26040,6 +26084,9 @@ class App(tk.Tk):
         sub = "클릭5에서 글 붙여넣기" if fkey in self.PASTE_FKEYS else "간격 랜덤"
         tk.Label(parent, text=f"{title}  (슬롯 순서 랜덤 / 클릭1~{sp['clicks']} 순서대로, {sub})",
                  font=("맑은 고딕", 9, "bold"), fg=color).pack(anchor="w", padx=4, pady=(4,2))
+        if fkey == "fairy":
+            tk.Label(parent, text="😴 클릭1 = 절전해제 자리 (누르지 않는다 · 어느 클라인지 아는 기준점) · 클릭2~11 = 누를 자리",
+                     font=("맑은 고딕", 8), fg="#7f8c8d").pack(anchor="w", padx=4)
         if fkey in self.PASTE_FKEYS:
             # 클릭5에서 붙여넣을 글 — 여기 적으면 자동 저장, 모든 슬롯 공통
             tr = tk.Frame(parent); tr.pack(fill="x", padx=6, pady=(0, 3))
@@ -30273,6 +30320,13 @@ class App(tk.Tk):
                                     lanes=BADGE_LANES, gap=BADGE_GAP,
                                     slot_gap=BADGE_SLOT_GAP, early=(BADGE_LANES > 1))
                 return
+            if fkey == "fairy" and slot_idx is None and len(targets) > 1:
+                # 🧚 요정쟁탈전 등록: **한 클라씩 순서 랜덤** (2026-12-16 사용자: 서커스 이벤트등록처럼)
+                #    좌표 사이 2~4초 · 10~20% 할증 · 슬롯 사이 3~5초 — 전부 랜덤.
+                self._run_dgn2_wave(fkey, targets, nclk, icon, stop, lanes=1,
+                                    gap=(2.0, 4.0), slow=(1.10, 1.20), slot_gap=(3.0, 5.0),
+                                    early=False)
+                return
             if fkey == "circus" and slot_idx is None and len(targets) > 1:
                 # 서커스 이벤트등록: **한 슬롯씩** (2026-11-18 사용자 지시 —
                 #   "두 개씩 하니까 계속 씹힌다"). 끝나기 전에 다음 슬롯을 미리
@@ -30472,7 +30526,7 @@ class App(tk.Tk):
                 # 🛒 거래소 열기 — **첫 칸을 누르기 전에 그 클라를 앞으로 올린다**.
                 #    깨어 있던 클라는 `_wake_hard` 가 아무것도 안 하므로, 뒤에 있는
                 #    창의 첫 클릭이 '창 띄우기' 로만 먹히고 메뉴가 안 열린다.
-                if fkey in ("herox", "circus") and _anchor and order:   # 🎪 이벤트등록도 (깨어 있으면 첫 클릭이 창 띄우기로 먹힌다)
+                if fkey in ("herox", "circus", "fairy") and _anchor and order:   # 🎪 이벤트등록도 (깨어 있으면 첫 클릭이 창 띄우기로 먹힌다)
                     try:
                         self._focus_client_at(_anchor)
                     except Exception:
@@ -46716,6 +46770,12 @@ class App(tk.Tk):
                             test=lambda i: self._test_dgn2("eventshop", i),
                             prev=lambda i: self._preview_dgn2("eventshop", i),
                             delete=lambda i: self._del_dgn2("eventshop", i)),
+            "fairy":   dict(title="요정쟁탈전 등록", key="fairy_slots",
+                            clicks=FAIRY_CLICKS, color="#1a7f5a", opts=True,
+                            reg=lambda s, c: self._reg_dgn2_click("fairy", s, c),
+                            test=lambda i: self._test_dgn2("fairy", i),
+                            prev=lambda i: self._preview_dgn2("fairy", i),
+                            delete=lambda i: self._del_dgn2("fairy", i)),
             "circus3": dict(title="서커스 이벤트퀘스트", key="circus3_slots",
                             clicks=CIRCUS3_CLICKS, color="#4a235a", opts=True,
                             reg=lambda s, c: self._reg_dgn2_click("circus3", s, c),
@@ -51327,7 +51387,7 @@ class App(tk.Tk):
         attrs = {"_settings_win","_hunt_win","_mail_win","_past_win2",
                  "_sched_win","_dungeon_win","_daya_win","_pass_win","_seq_win",
                  "_dc_win","_accounts_win","_doll_win","_wdoff_win","_item_win",
-                 "_lastrun_win","_lock_win","_scroll_win","_magic_win","_omanst_win","_mondex_win","_badge_win","_dollchk_win","_relic_win","_tj_win","_coupon_win","_market_win","_dragon_win","_knight_win","_fish_win","_circus_win","_circus2_win","_circus3_win",
+                 "_lastrun_win","_lock_win","_scroll_win","_magic_win","_omanst_win","_mondex_win","_badge_win","_dollchk_win","_relic_win","_tj_win","_coupon_win","_market_win","_dragon_win","_knight_win","_fish_win","_circus_win","_circus2_win","_circus3_win","_fairy_win",
                  "_eventshop_win","_reroll_win","_verify_win"}
         attrs |= getattr(self, "_section_attrs", set())
         wins = [getattr(self, a) for a in attrs
@@ -56922,6 +56982,7 @@ class App(tk.Tk):
         self._circus_stop    = True
         self._circus2_stop   = True
         self._circus3_stop   = True
+        self._fairy_stop     = True          # 🧚 요정쟁탈전 등록
         self._tj_stop        = True
         self._ench_stop      = True          # 🔨 장비강화
         self._reroll_running = False  # 오림의일기장도 정지
@@ -56933,7 +56994,7 @@ class App(tk.Tk):
             for _fk in ("magic", "omanst", "mondex", "badge", "resc", "herox", "subc",
                         "incoupon", "inmail", "jakwi", "fix", "dollchk", "relic",
                         "dragon", "knight", "sched", "coupon", "market", "tj",
-                        "eventshop", "fish", "circus", "circus2", "circus3",
+                        "eventshop", "fish", "circus", "circus2", "circus3", "fairy",
                         "dc", "wdoff", "seq", "item", "doll", "scroll", "past",
                         "mail", "dungeon", "hunt", "pass", "return"):
                 setattr(self, f"_{_fk}_stop", True)
