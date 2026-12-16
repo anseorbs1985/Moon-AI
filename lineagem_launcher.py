@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 12
+APP_VERSION_N = 13
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -5365,7 +5365,16 @@ RECLICK_WAIT_BY = {"dragon": [1.6, 2.0, 2.4, 2.8]}
 #    실측(2026-10-06, 2번 클라): 가운데(+0) 는 확인창이 안 뜨고 캐릭터만 걸어갔고,
 #    **오른쪽(+8) 에서 확인창이 일치도 1.00 으로 떴다.** 그래서 +8 이 맨 앞이다
 #    (가운데부터 누르면 헛클릭 한 번에 캐릭터가 걸어가 버린다).
-IMG_CLICK_OFFS = {("dragon", 4): [(0, 0), (8, 0), (-6, 0), (4, 0)]}
+IMG_CLICK_OFFS = {("dragon", 4): [(0, 0), (8, 0), (-6, 0), (4, 0)],
+                  ("fairy2", 4): [(0, 40)]}   # 🧚 던전 이름 글자 → 카드 가운데 (2026-12-16)
+# 🧚 **좌표가 찍혀 있어도 그림 자리를 누르는 칸** (2026-12-16 사용자: *"좌표로 하다보니까 던전을 다른게
+#    앞에잇으면 그쪽으로 들어가버리는 문제가 잇다 이거 이미지로 해서 이미지를 클릭해서 들어가자"*).
+#    보통은 칸에 좌표가 있으면 그림은 '창이 떴나' 확인만 하고 찍은 좌표를 누른다 — 카드 순서가 바뀌면
+#    엉뚱한 던전에 들어간다. 여기 적은 칸은 **찾은 그림 자리**를 누른다. 못 찾으면 그 슬롯만 끝 (안 누름).
+#    그림 `click_templates/fairy2_05.png` = 특수 던전 카드 '듀펠게논 잔당 토벌' 이름 글자 64x11 (546 창).
+#    📏 #01·#02 그 카드 1.00 · 옆 카드(버려받은 자들의 땅) 0.57 · 다른 카드 ≤0.38 · 저장 화면 ≤0.53 → 기준 0.80
+#    이벤트가 바뀌어 다른 던전에 들어가야 하면 그 이름 글자로 그림만 바꾸면 된다.
+IMG_OVER_COORD = {("fairy2", 4)}
 # 🚨 **첫 자리를 가운데로 되돌렸다** (2026-10-21 — 기록 727건 실측).
 #   2026-10-06 에 `+8` 을 맨 앞에 뒀다. 그때 근거는 사용자가 #02 에서 **한 번** 눌러
 #   된 것이었는데, 그 뒤 2주치 기록을 세어 보니 **반대였다**:
@@ -29579,6 +29588,8 @@ class App(tk.Tk):
                 _own_coord = bool(j < len(_cl) and _cl[j])
             except Exception:
                 _own_coord = False
+            if (fkey, j) in IMG_OVER_COORD:      # 🧚 좌표가 있어도 그림 자리를 누른다
+                _own_coord = False
             # 앞 좌표를 누른 뒤 화면이 뜨는 데 시간이 걸린다 —
             # 못 찾으면 잠깐 기다렸다 다시 본다 (최대 IMG_TRIES 번, 2026-08-27)
             ix = iy = None
@@ -46815,7 +46826,7 @@ class App(tk.Tk):
                             prev=lambda i: self._preview_dgn2("eventshop", i),
                             delete=lambda i: self._del_dgn2("eventshop", i)),
             "fairy2":  dict(title="요정쟁탈던전!!", key="fairy2_slots",
-                            clicks=FAIRY2_CLICKS, color="#0e6251", opts=True,
+                            clicks=FAIRY2_CLICKS, color="#0e6251", opts=True, img=True,
                             reg=lambda s, c: self._reg_dgn2_click("fairy2", s, c),
                             test=lambda i: self._test_dgn2("fairy2", i),
                             prev=lambda i: self._preview_dgn2("fairy2", i),
