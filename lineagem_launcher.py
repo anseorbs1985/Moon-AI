@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 15
+APP_VERSION_N = 16
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -2684,7 +2684,24 @@ DGN2_REL = {
                             5: (484, 93), 6: (281, 255), 7: (524, 16), 8: (524, 16),
                             9: (525, 22), 10: (398, 52), 11: (242, 47), 12: (60, 76),
                             13: (179, 94)}),
+    # 🧚 **요정쟁탈전 등록 · 요정쟁탈던전!!** (2026-12-16 사용자: *"이거 두개만 좌표랑 같이 배포 다 해야해"*)
+    #    메인 16슬롯을 창 기준으로 쟀다 — **16/16 똑같다** (1가지 · 창 546x307).
+    #    로컬은 좌표가 빈 슬롯을 [▶실행] 때 **스스로 채운다** (`_rel_autofill` · 찍어둔 슬롯은 안 건드림) ·
+    #    창의 [📐 좌표맞추기] 로 16슬롯을 한 번에 다시 맞출 수도 있다.
+    "fairy": (546, 307, {0: (496, 107),     # 칸1 😴 절전해제 (기준점 — 안 누른다)
+                         1: (524, 19), 2: (395, 80), 3: (36, 158), 4: (143, 144),
+                         5: (432, 219), 6: (459, 243), 7: (318, 254), 8: (523, 23),
+                         9: (520, 19), 10: (523, 16)}),
+    "fairy2": (546, 307, {0: (499, 107),    # 칸1 😴 절전해제 (기준점 — 안 누른다)
+                          1: (525, 17), 2: (397, 77), 3: (40, 67),
+                          4: (120, 137),    # 칸5 던전 카드 — 실제로는 그림(fairy2_05)을 찾아 누른다
+                          5: (319, 251), 6: (528, 18),
+                          7: (396, 268), 8: (429, 265)}),   # 칸8·9 ⇩ 30px 끌어내리기
 }
+# 📐 좌표맞추기·자동 채우기 때 슬롯 칸 수 (`SLOW_CLICKS_BY` 에 없는 런처)
+REL_CLICKS_BY = {"fairy_slots": FAIRY_CLICKS, "fairy2_slots": FAIRY2_CLICKS}
+# 🧚 [▶실행] 때 **좌표가 하나도 없는 슬롯**을 위 한 벌로 채우는 런처
+REL_AUTOFILL = ("fairy", "fairy2")
 # 🎟 이 번호가 바뀌면 각 컴퓨터가 **한 번** 인사이드 쿠폰 좌표를 위 한 벌로 다시 맞춘다 (컴퓨터마다 한 번 · 기록은 LOCALAPPDATA)
 INCOUPON_REL_ID = "20261202a"
 RESC_SLOT_GAP = (1.5, 3.0)   # 슬롯 사이 (마지막 슬롯 뒤엔 생략)
@@ -28365,6 +28382,8 @@ class App(tk.Tk):
         if fkey == "subc":
             return self._subc_start(sel_list)
         key, title, _ = self._dgn2_info(fkey)
+        if fkey in REL_AUTOFILL:
+            self._rel_autofill(fkey)     # 🧚 좌표가 빈 슬롯은 창 기준 한 벌로 채운다 (로컬용)
         # 👑 작위는 [🔁 연속] 이 따로 돈다. 그게 도는 중에 여기로 또 시작하면
         #    아래 `_jakwi_stop = False` 가 **멈춤을 취소해버려** 계속 돌았다 (2026-09-19).
         if fkey == "jakwi" and getattr(self, "_jakwi_running", False):
@@ -47644,7 +47663,7 @@ class App(tk.Tk):
             # ⚠ `_dgn2_info(fkey)` 는 **인자를 받아** (키, 이름, 아이콘) 을 돌려준다.
             #    인자 없이 부르면 TypeError 다 (2026-11-10 에 한 번 밟았다).
             _key, _nm, _ = self._dgn2_info(fkey)
-            _nclk = SLOW_CLICKS_BY.get(_key) or max(_rel) + 1
+            _nclk = SLOW_CLICKS_BY.get(_key) or REL_CLICKS_BY.get(_key) or max(_rel) + 1
             rects = self._client_rects_by_slot()
             if not rects or len(rects) < 16:
                 mb.showwarning("%s 좌표 맞추기" % _nm,
@@ -55203,6 +55222,48 @@ class App(tk.Tk):
         except Exception:
             pass
         self._start_dgn2("herox", sel_list=[n - 1 for n in have])
+
+    def _rel_autofill(self, fkey):
+        """🧚 **좌표가 하나도 없는 슬롯**을 `DGN2_REL[fkey]` 로 채운다 (2026-12-16 사용자:
+        *"이거 두개만 좌표랑 같이 배포 다 해야해"*). 좌표 파일을 보내지 않고 창 기준 한 벌(코드)을
+        그 컴퓨터의 클라 창 자리·크기에 맞춰 넣는다 (`_herox_autofill` 과 같은 방식).
+        🚫 찍어둔 좌표가 하나라도 있는 슬롯은 건드리지 않는다. 🚫 클라 16개를 못 찾으면 아무것도 안 한다."""
+        try:
+            spec = DGN2_REL.get(fkey)
+            if not spec:
+                return []
+            rw, rh, rel = spec
+            key, nm, _ = self._dgn2_info(fkey)
+            nclk = REL_CLICKS_BY.get(key) or (max(rel) + 1)
+            sl = self.cfg.get(key) or []
+            need = [i + 1 for i, s in enumerate(sl[:16])
+                    if isinstance(s, dict) and not any(s.get("coords") or [])]
+            if not need:
+                return []
+            rects = self._client_rects_by_slot()
+            if not rects or len(rects) < 16:
+                click_log(f"[{fkey}좌표] 📐 좌표가 빈 슬롯 {' '.join('#%02d' % n for n in need)} 을 채우려 했지만 "
+                          f"리니지M 클라 16개를 못 찾았다 — 그대로 둔다")
+                return []
+            for n in need:
+                L, T, R, B = rects[n - 1][0], rects[n - 1][1], rects[n - 1][2], rects[n - 1][3]
+                kx, ky = (R - L) / float(rw), (B - T) / float(rh)
+                cs = list(sl[n - 1].get("coords") or [])
+                while len(cs) < nclk:
+                    cs.append(None)
+                for j, (rx, ry) in rel.items():
+                    if j < len(cs):
+                        cs[j] = [int(L + rx * kx), int(T + ry * ky)]
+                sl[n - 1]["coords"] = cs[:nclk]
+            self.cfg[key] = sl
+            save_cfg(self.cfg)
+            click_log(f"[{fkey}좌표] 📐 좌표가 비어 있던 슬롯 {' '.join('#%02d' % n for n in need)} 을 "
+                      f"창 기준 한 벌로 채웠다 ({nm} · 찍어둔 슬롯은 그대로)")
+            return need
+        except Exception as e:
+            try: click_log(f"[{fkey}좌표] ⚠ 좌표 채우기 오류 — {type(e).__name__}: {e}")
+            except Exception: pass
+            return []
 
     def _herox_autofill(self, slots):
         """🛒 점이 켜진 슬롯 중 **좌표가 하나도 없는 것**을 `DGN2_REL["herox"]` 로 채운다.
