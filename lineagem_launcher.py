@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 16
+APP_VERSION_N = 17
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -5458,6 +5458,18 @@ IMG_CLICK_OFFS = {("dragon", 4): [(0, 0), (8, 0), (-6, 0), (4, 0)],
 #    📏 #01·#02 그 카드 1.00 · 옆 카드(버려받은 자들의 땅) 0.57 · 다른 카드 ≤0.38 · 저장 화면 ≤0.53 → 기준 0.80
 #    이벤트가 바뀌어 다른 던전에 들어가야 하면 그 이름 글자로 그림만 바꾸면 된다.
 IMG_OVER_COORD = {("fairy2", 4)}
+# 🃏 **창 전체를 엄격하게 · 공용 그림 한 장만** 보는 칸 (2026-12-16 사용자: "듀펠이 첫번째 아니면 두번째에도
+#    뜰 때가 있는데 첫번째만 인식한다"). 📐 범위·성공 구역·이 컴퓨터가 배운 그림을 쓰지 않고, 느슨한 판정
+#    (배수·흑백·윤곽선)도 안 쓴다 — 옆 카드 이름(0.57)이 느슨한 판정으로 붙잡히는 길을 막는다.
+#    카드가 몇 번째에 있든 **기준 0.80 을 넘는 진짜 이름 글자**만 누른다. 못 찾으면 그 슬롯만 끝 (안 누름).
+IMG_WHOLE_STRICT = {("fairy2", 4)}
+# 🃏 로컬이 듀펠 카드를 **몇 번째에서** 찾았는지 화면째 diag/ 로 올린다 — 한 번 실행에 이만큼만 (메인은 안 올림)
+FY_DIAG_MAX = 3
+# 🌑 **시간이 다 된 던전 카드는 어둡게 바뀌고 뒤로 밀린다** (2026-12-16 사용자: "시간이 없어서 뒤로 갔거든").
+#    못 들어가는 카드라 누르지 않는다. 이름 글자 밝기(90번째 백분위)가 그림의 이만큼 밑이면 '어두운 카드'.
+#    📏 밝은 카드 5장 186~209 · 그림 206 (비율 0.90~1.01) · 45% 로 어둡게 하면 92 (0.45)
+FY_DIM_RATIO = 0.70
+_FY_DIAG_LOCK = threading.Lock()
 # 🚨 **첫 자리를 가운데로 되돌렸다** (2026-10-21 — 기록 727건 실측).
 #   2026-10-06 에 `+8` 을 맨 앞에 뒀다. 그때 근거는 사용자가 #02 에서 **한 번** 눌러
 #   된 것이었는데, 그 뒤 2주치 기록을 세어 보니 **반대였다**:
@@ -12226,6 +12238,24 @@ def search_box(fkey, j, coord):
     return (x - 250, y - 250, x + 250, y + 250)
 
 
+def fy_card_dim(fkey, j, ix, iy):
+    """🌑 찾은 카드 이름 글자가 어두운가 (시간이 다 된 카드) → (어두움?, 비율)."""
+    try:
+        import cv2, numpy as np
+        from PIL import ImageGrab
+        tpl = cv2.imdecode(np.fromfile(img_path(fkey, j), dtype=np.uint8), cv2.IMREAD_COLOR)
+        th, tw = tpl.shape[:2]
+        x0, y0 = int(ix) - tw // 2, int(iy) - th // 2
+        sh = ImageGrab.grab(bbox=(x0, y0, x0 + tw, y0 + th), all_screens=True).convert("RGB")
+        pt = cv2.cvtColor(np.array(sh), cv2.COLOR_RGB2GRAY)
+        bt = float(np.percentile(cv2.cvtColor(tpl, cv2.COLOR_BGR2GRAY), 90))
+        bp = float(np.percentile(pt, 90))
+        r = bp / max(1.0, bt)
+        return r < FY_DIM_RATIO, r
+    except Exception:
+        return False, 1.0
+
+
 def find_image(fkey, j, coord):
     """지정한 범위 안에서 그림을 찾는다.
     등록된 그림이 여러 장이면 **하나라도 잡히면 잡힌 것**으로 본다
@@ -12234,6 +12264,15 @@ def find_image(fkey, j, coord):
     paths = img_list(fkey, j)
     if not paths:
         return None, None, 0.0
+    if (fkey, j) in IMG_WHOLE_STRICT:
+        # 🃏 창 전체 · 공용 그림 · 엄격 판정 (IMG_WHOLE_STRICT 설명 참고)
+        try:
+            _rcw = client_rect_at(coord[0], coord[1])
+        except Exception:
+            _rcw = None
+        _p0 = img_path(fkey, j)
+        if _rcw and os.path.exists(_p0):
+            return _find_one(fkey, j, coord, _p0, tuple(_rcw), True)
     # 훑을 곳: 지정한 범위 → (못 찾으면) 그 클라 창 전체
     # 범위를 좁게 잡아두면 그림이 그 밖에 떠 있을 때 영영 못 찾는다 —
     # 실제로 로컬에서 175×127 로 잡아둬 계속 놓쳤다 (2026-08-28).
@@ -28384,6 +28423,7 @@ class App(tk.Tk):
         key, title, _ = self._dgn2_info(fkey)
         if fkey in REL_AUTOFILL:
             self._rel_autofill(fkey)     # 🧚 좌표가 빈 슬롯은 창 기준 한 벌로 채운다 (로컬용)
+        self._fy_diag_n = 0              # 🃏 듀펠 카드 진단 — 이번 실행에서 올린 장수
         # 👑 작위는 [🔁 연속] 이 따로 돈다. 그게 도는 중에 여기로 또 시작하면
         #    아래 `_jakwi_stop = False` 가 **멈춤을 취소해버려** 계속 돌았다 (2026-09-19).
         if fkey == "jakwi" and getattr(self, "_jakwi_running", False):
@@ -29792,6 +29832,16 @@ class App(tk.Tk):
                                     f"기다리는 중… ({_t+1}/{_tries}, 지금 {sc:.2f})")
                     nap(random.uniform(0.25, 0.45) if _chk_only
                                else random.uniform(1.0, 1.5))
+            if (fkey, j) in IMG_WHOLE_STRICT:
+                if ix is not None:
+                    _dim, _drt = fy_card_dim(fkey, j, ix, iy)
+                    if _dim:
+                        self._fy_card_diag(fkey, j, coord, nm, ix, iy, sc,
+                                           f"🌑 어두운 카드 (밝기 {_drt:.2f}) = 시간 없음 → 안 누르고 이 슬롯 끝")
+                        self.status.set(f"🌑 [{nm}] 던전 시간 없음 — 이 슬롯 끝")
+                        self._note(fkey, nm, f"좌표{j+1} 던전 시간 없음 (어두운 카드)")
+                        return "이미지없음"
+                self._fy_card_diag(fkey, j, coord, nm, ix, iy, sc)
             if ix is not None and is_check_only(fkey, j):
                 # 👁 확인만 — 그림이 보였으니 **누르지 않고** 다음 좌표로 넘어간다
                 click_log(f"{fkey} [{nm}] 좌표{j+1} 👁 확인만 — 그림 보임 "
@@ -55222,6 +55272,51 @@ class App(tk.Tk):
         except Exception:
             pass
         self._start_dgn2("herox", sel_list=[n - 1 for n in have])
+
+    def _fy_card_diag(self, fkey, j, coord, nm, ix, iy, sc, extra=""):
+        """🃏 듀펠 카드를 **몇 번째에서** 찾았나 — 기록에 남기고, 로컬이면 처음 몇 슬롯은
+        그 클라 화면째 diag/ 로 올린다 (2026-12-16 · 로컬에서 '첫번째만 인식' 신고 확인용).
+        546 창 기준 카드: 첫 카드 이름 가운데 x≈125, 카드 간격 ≈75px."""
+        try:
+            rc = client_rect_at(coord[0], coord[1])
+            if not rc:
+                return
+            ww, wh = rc[2] - rc[0], rc[3] - rc[1]
+            if ix is None:
+                where = f"못 찾음 (최고 {sc:.2f}) → 안 누름"
+            else:
+                rx, ry = ix - rc[0], iy - rc[1]
+                k = max(1, ww) / 546.0
+                no = int(round((rx - 125 * k) / (75 * k))) + 1
+                where = f"찾음 창내 ({rx},{ry}) = {no}번째 카드 · 일치도 {sc:.2f}"
+                if extra:
+                    where += " · " + extra
+            click_log(f"{fkey} [{nm}] 🃏 듀펠 카드 {where} · 창 {ww}x{wh}")
+            if load_local().get("is_main"):
+                return
+            n = int(getattr(self, "_fy_diag_n", 0) or 0)
+            if n >= FY_DIAG_MAX:
+                return
+            self._fy_diag_n = n + 1
+            shots = []
+            img = grab_window(coord)
+            if img is not None:
+                import cv2
+                os.makedirs(IMG_DIR, exist_ok=True)
+                p = os.path.join(IMG_DIR, f"_카드_{fkey}_{n + 1}.png")
+                cv2.imencode(".png", img)[1].tofile(p)
+                shots.append((p, "screen"))
+            import socket, datetime as _dt
+            L = [f"=== 요정쟁탈던전 듀펠 카드 ({n + 1}/{FY_DIAG_MAX}) ===",
+                 "컴퓨터: " + socket.gethostname(),
+                 "시각: " + _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                 f"버전: {APP_VERSION_N}", f"슬롯: {nm}", f"창: {tuple(rc)}", where]
+            def _up(_t=f"fairy2card{n + 1}", _L=L, _s=shots):
+                with _FY_DIAG_LOCK:
+                    share_diag(_t, _L, _s)
+            threading.Thread(target=_up, daemon=True).start()
+        except Exception:
+            pass
 
     def _rel_autofill(self, fkey):
         """🧚 **좌표가 하나도 없는 슬롯**을 `DGN2_REL[fkey]` 로 채운다 (2026-12-16 사용자:
