@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 18
+APP_VERSION_N = 19
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -4327,6 +4327,18 @@ SCHED_BATCH_ON = True             # 끄려면 coords.json 의 `sched_batch_on: f
 #    깨운 뒤 시작까지 여유가 있어 **첫 클릭이 씹히지 않는다.**
 #    4개 깨우는 데 실측 23초 → 35초면 넉넉하다. 🚫 10초 밑으로 줄이지 말 것.
 SCHED_PREWAKE  = 35.0             # 초. 0 이면 미리 깨우지 않는다
+# 😴 **녹화 줄 누르기 직전에 한 번 더** (2026-12-16 사용자: "스케줄을 누르면 중간에 절전이 되는 순간이 있어서
+#    씹혀버려서 스케줄이 안 켜진다" → 1번·2번 같이). 미리 깨우기(35초 전)·클릭1 전 확인 뒤에도, 묶음을 겹쳐 도는
+#    사이 게임 자동 절전이 걸릴 수 있다 → **옆 바에 마우스를 올리기 바로 전**(줄 클릭 2~4초 전)에 다시 본다.
+#    목록이 펼쳐진 뒤에 깨우면 목록이 닫힐 수 있어 그 앞에 둔다. 기록 태그 `[스케줄직전]`.
+SCHED_REWAKE_HOVER = True
+# 🎬 **녹화 중 절전이 보이면 그 클라만 다시** (2026-12-16 · 2번). 줄을 누른 뒤 SCHED_WATCH_SEC 동안
+#    SCHED_WATCH_GAP 초마다 그 클라를 찍어(누르지 않음) 절전 화면이면 '씹힘'. 스케줄이 다 끝나면 녹화가 끝나길
+#    기다렸다가 씹힌 클라만 깨우고 → 떠 있는 창을 닫고(_dcs_clear · 종료창 확인) → 처음부터 다시 (SCHED_RETRY_MAX 번).
+#    녹화 길이 161초 (`키설정교체/3/3, 서비스타임.json`) — 녹화를 바꾸면 SCHED_WATCH_SEC 도 고친다.
+SCHED_WATCH_SEC = 165.0
+SCHED_WATCH_GAP = (8.0, 12.0)
+SCHED_RETRY_MAX = 2
 
 
 def sched_batch_min(k):
@@ -27439,7 +27451,125 @@ class App(tk.Tk):
         ok = self._row_click_do(fkey, coord, name, si, click_fn)
         if ok and si is not None:
             self._rec_mark(fkey, si)
+            if fkey == "sched":
+                self._sched_watch_add(si, name)    # 🎬 녹화 중 절전 지켜보기 (2026-12-16)
         return ok
+
+    def _sched_watch_add(self, si, name=""):
+        """🎬 스케줄 녹화를 켠 클라를 지켜볼 목록에 넣는다 — 보기만 한다 (클릭 없음)."""
+        try:
+            d = getattr(self, "_sched_watch", None)
+            if d is None:
+                d = self._sched_watch = {}
+            now = time.time()
+            d[int(si)] = {"t": now, "name": name, "slept": False, "done": False,
+                          "next": now + random.uniform(*SCHED_WATCH_GAP)}
+            if not getattr(self, "_sched_watch_on", False):
+                self._sched_watch_on = True
+                threading.Thread(target=self._sched_watch_loop, daemon=True).start()
+        except Exception:
+            pass
+
+    def _sched_watch_loop(self):
+        """🎬 녹화가 도는 동안 그 클라가 **절전 화면이 되나** 본다 (PrintWindow · 누르지 않음)."""
+        try:
+            while True:
+                d = getattr(self, "_sched_watch", None) or {}
+                now = time.time()
+                active = False
+                for si, e in list(d.items()):
+                    if e.get("done"):
+                        continue
+                    if now - e["t"] > SCHED_WATCH_SEC:
+                        e["done"] = True
+                        continue
+                    active = True
+                    if e.get("slept") or now < e.get("next", 0):
+                        continue
+                    e["next"] = now + random.uniform(*SCHED_WATCH_GAP)
+                    anc = self._sched_anchor(si)
+                    if not anc:
+                        continue
+                    _x, _y, _v = find_sleep_img("fix", anc)
+                    if _x is not None:
+                        e["slept"] = True
+                        click_log(f"[스케줄] #{si+1:02d} {e.get('name', '')} 🎬 녹화 "
+                                  f"{now - e['t']:.0f}초째 **절전 화면** ({_v:.2f}) → 녹화가 "
+                                  f"씹혔다 · 스케줄이 끝나면 이 클라만 다시 한다")
+                if not active:
+                    break
+                time.sleep(1.0)
+        except Exception as ex:
+            try:
+                click_log(f"[스케줄] 🎬 지켜보기 오류: {ex}")
+            except Exception:
+                pass
+        finally:
+            self._sched_watch_on = False
+
+    def _sched_watch_wait(self):
+        """🎬 지켜보는 녹화가 다 끝날 때까지 기다린다 → 멈춤이면 False."""
+        while not self._sched_stop:
+            d = getattr(self, "_sched_watch", None) or {}
+            now = time.time()
+            lefts = [SCHED_WATCH_SEC - (now - e["t"]) for e in d.values()
+                     if not e.get("done") and now - e["t"] <= SCHED_WATCH_SEC]
+            if not lefts:
+                return True
+            self.status.set(f"📅 스케줄 — 녹화가 씹혔나 지켜보는 중 (남은 {max(lefts):.0f}초)")
+            nap(1.0)
+        return False
+
+    def _sched_retry_pass(self):
+        """🔁 녹화 중 절전이 보인 클라만 **다시** — 깨우기 → 떠 있는 창 닫기 → 처음부터 (2026-12-16 · 2번)."""
+        try:
+            fails = []
+            for rnd in range(1, SCHED_RETRY_MAX + 1):
+                if not self._sched_watch_wait():
+                    return
+                d = getattr(self, "_sched_watch", None) or {}
+                bad = sorted(si for si, e in d.items() if e.get("slept"))
+                if not bad:
+                    if rnd > 1:
+                        click_log(f"[스케줄] 🔁 다시 한 클라 모두 이번엔 절전 없이 돌았다 ✔")
+                    return
+                click_log(f"[스케줄] 🔁 녹화가 씹힌 클라 {len(bad)}개 다시 ({rnd}/{SCHED_RETRY_MAX}): "
+                          + ", ".join(f"#{si+1:02d}" for si in bad))
+                self._sched_watch = {}
+                slots = self.cfg.get("sched_slots", []) or []
+                for si in bad:
+                    if self._sched_stop:
+                        return
+                    if si >= len(slots):
+                        continue
+                    slot = slots[si]
+                    name = slot.get("name", f"#{si+1}")
+                    coords = slot.get("coords", [None] * SCHED_CLICKS)
+                    self.status.set(f"🔁 [{name}] #{si+1:02d} 녹화가 씹혀 다시 ({rnd}/{SCHED_RETRY_MAX})")
+                    self._sched_wake(si, (coords or [None])[0], name, tag="스케줄다시")
+                    anc = self._sched_anchor(si)
+                    if anc:
+                        try:      # 떠 있는 창만 닫는다 — HUD 가 보이면 ESC 를 안 누른다 · 종료창은 취소
+                            self._dcs_clear(anc, f"#{si+1:02d}", first=True, who="스케줄")
+                        except Exception:
+                            pass
+                    nap(random.uniform(0.8, 1.5))
+                    self._run_sched_seq([(si, slot)])
+                    nap(random.uniform(1.5, 3.0))
+                fails = bad
+            # 마지막 바퀴 결과
+            if self._sched_watch_wait():
+                d = getattr(self, "_sched_watch", None) or {}
+                bad = sorted(si for si, e in d.items() if e.get("slept"))
+                if bad:
+                    click_log(f"[스케줄] ⚠ {SCHED_RETRY_MAX}번 다시 해도 녹화 중 절전: "
+                              + ", ".join(f"#{si+1:02d}" for si in bad) + " — 손으로 확인해 주세요")
+                    self.status.set("⚠ 스케줄 — 다시 해도 씹힌 클라: "
+                                    + ", ".join(f"#{si+1:02d}" for si in bad))
+                elif fails:
+                    click_log(f"[스케줄] 🔁 다시 한 클라 모두 이번엔 절전 없이 돌았다 ✔")
+        except Exception as ex:
+            click_log(f"[스케줄] 🔁 다시 하기 오류: {ex}")
 
     def _rec_mark(self, fkey, si):
         sec = REC_GUARD_SEC.get(fkey, 0)
@@ -51052,6 +51182,7 @@ class App(tk.Tk):
 
     def _run_sched(self, slot_idx=None):
         self._start_pause()
+        self._sched_watch = {}     # 🎬 이번 실행에서 지켜볼 녹화
         try:
             self._sync_sched_click1()   # 실행 직전 과거섬 클릭1 반영(항상 최신값으로 실행)
             self.status.set("2초 후 매일매일 스케줄 실행...")
@@ -51144,10 +51275,13 @@ class App(tk.Tk):
                 if len(_bats) > 1:
                     click_log(f"[스케줄] 🕐 끝 — {len(_bats)}묶음 · "
                               f"전체 {time.time()-_t0:.0f}초")
+                self._sched_retry_pass()     # 🔁 녹화 중 절전이 보인 클라만 다시
                 self.status.set("✔ 매일매일 스케줄 완료!")
                 # 😴 깨우기 결과를 **한 줄로** 남긴다 — 조용히 넘어가면
                 #    "왜 안 깨웠지" 를 로컬에서 짚을 수 없다 (반복된 교훈).
                 self._sched_wake_log()
+                self._sched_wake_log("스케줄직전")
+                self._sched_wake_log("스케줄다시")
                 self._sb_log()
                 return
             # 🧭 기준 슬롯(#05)이 확장돼 있어야 모든 좌표가 맞는다 (실행에 한 번)
@@ -51165,6 +51299,8 @@ class App(tk.Tk):
                     nap(random.uniform(0.1, 0.6) + random.uniform(EXTRA_GAP_MIN, EXTRA_GAP_MAX))
                 if self._sched_stop: break
                 if coords[1]:
+                    if SCHED_REWAKE_HOVER:     # 😴 줄 누르기 직전 한 번 더
+                        self._sched_wake(si, coords[0], name, tag="스케줄직전")
                     self.status.set(f"📅 [{name}] 마우스 이동...")
                     self._wait_user_free("_sched_stop")
                     self._hover_move("sched", coords[1], name, si=si)
@@ -51177,6 +51313,11 @@ class App(tk.Tk):
                 self._user_focus_back(_snap)      # 이 슬롯 끝 — 사용자 창으로 복귀
                 if self._sched_stop: break
                 nap(random.uniform(1.38, 1.80))   # 슬롯 사이 (2.3~3.0초에서 40% 줄임)
+            if not self._sched_stop:
+                self._sched_retry_pass()     # 🔁 녹화 중 절전이 보인 클라만 다시
+            self._sched_wake_log()
+            self._sched_wake_log("스케줄직전")
+            self._sched_wake_log("스케줄다시")
             self.status.set("✔ 매일매일 스케줄 완료!")
         except Exception as e:
             self.status.set(f"오류: {e}")
@@ -51592,6 +51733,8 @@ class App(tk.Tk):
             if self._sched_stop:
                 break
             if len(coords) > 1 and coords[1]:
+                if SCHED_REWAKE_HOVER:     # 😴 줄 누르기 직전 한 번 더
+                    self._sched_wake(si, coords[0], name, tag="스케줄직전")
                 self.status.set(f"📅 [{name}] #{si+1:02d} 마우스 이동...")
                 self._wait_user_free("_sched_stop")
                 self._hover_move("sched", coords[1], name, si=si)
@@ -51663,6 +51806,8 @@ class App(tk.Tk):
                 # 사이에 다른 슬롯이 끼면 올려둔 자리가 풀려 클릭2가 씹힌다.
                 _snap = self._user_focus_snap()   # 묶음 끝나면 사용자 창으로 복귀
                 if coords[1]:
+                    if SCHED_REWAKE_HOVER:     # 😴 줄 누르기 직전 한 번 더
+                        self._sched_wake(si, coords[0], name, tag="스케줄직전")
                     self.status.set(f"📅 [{name}] 마우스 이동...")
                     self._wait_user_free("_sched_stop")
                     self._hover_move("sched", coords[1], name, si=si)
