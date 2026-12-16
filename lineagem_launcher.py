@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 14
+APP_VERSION_N = 15
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -2961,6 +2961,56 @@ AUTO_GLOW_MIN  = 60
 AUTO_GLOW_HITS = 2
 AUTO_GLOW_N    = 6
 AUTO_GLOW_GAP  = (0.28, 0.40)
+
+
+# 🧚 **요정쟁탈던전!! — 들어간 뒤 AUTO 가 꺼져 있으면 켠다** (2026-12-16 사용자: *"사냥중에 여길 들어와서
+#    오토가 자동으로 눌려져 잇긴한데 마을에서 이쪽으로 들어오면 오토가 안눌러져잇는데 … 확인하고 너가 오토를 눌러줄수잇"*)
+#    ① 필드 화면인가 = **AUTO 글자가 보이고 밝다** (`fy_auto.png` 20x11 · 범위 `FY_AUTO_BOX` · 546 창)
+#       📏 던전 안 켜짐 #01 1.00/밝기 231 · #08 0.94/162 · 꺼진 필드 3장 0.91~0.96/123~160
+#          특수 던전 목록 창 0.83 이지만 **밝기 18~19** (창 밑으로 비쳐 보임) · 절전 15장 ≤0.31
+#       → 점수 ≥ FY_AUTO_MATCH **그리고** 밝기 ≥ FY_AUTO_BRIGHT 일 때만 '보인다'.
+#    ② 보이면 `_auto_on`(2초 6장 깜빡임) → 꺼짐이면 누르고 다시 본다 (최대 2번) · 켜짐이면 안 누른다.
+#    🚫 안 보이면(창이 덮었거나 아직 로딩) **누르지 않는다** — AUTO 는 토글이라 모르고 누르면 끈다.
+#    ⚠ 마을인지 던전인지는 가리지 못한다 (깨어 있는 화면에 장소 이름이 없다). 카드를 못 찾으면 이 단계까지 안 온다.
+FY_AUTO_BOX    = (395, 205, 451, 262)
+FY_AUTO_MATCH  = 0.80
+FY_AUTO_BRIGHT = 70
+FY_AUTO_FIRST  = (3.0, 5.0)     # 마지막 칸 뒤 맵이 뜨기를 먼저 기다린다
+FY_AUTO_WAIT   = 40.0           # 그래도 안 보이면 이만큼까지 다시 본다
+_FY_AUTO_T = [None, None]
+
+
+def fy_auto_seen(big):
+    """AUTO 단추가 보이나 → (True/False/None, 점수, 밝기). None = 그림이 없거나 못 잼."""
+    try:
+        import cv2, numpy as np
+        if big is None:
+            return None, 0.0, 0
+        p = os.path.join(IMG_DIR, "fy_auto.png")
+        if not os.path.exists(p):
+            return None, 0.0, 0
+        mt = os.path.getmtime(p)
+        if _FY_AUTO_T[0] is None or _FY_AUTO_T[1] != mt:
+            tp = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+            if tp is None:
+                return None, 0.0, 0
+            _FY_AUTO_T[0] = cv2.cvtColor(tp, cv2.COLOR_BGR2GRAY)
+            _FY_AUTO_T[1] = mt
+        tg = _FY_AUTO_T[0]
+        b = big
+        if b.shape[1] != 546:
+            b = cv2.resize(b, (546, max(1, int(round(b.shape[0] * 546.0 / b.shape[1])))))
+        x0, y0, x1, y1 = FY_AUTO_BOX
+        r = cv2.cvtColor(b[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        if r.shape[0] < tg.shape[0] or r.shape[1] < tg.shape[1]:
+            return None, 0.0, 0
+        res = cv2.matchTemplate(r, tg, cv2.TM_CCOEFF_NORMED)
+        _, mx, _, ml = cv2.minMaxLoc(res)
+        w = r[ml[1]:ml[1] + tg.shape[0], ml[0]:ml[0] + tg.shape[1]]
+        br = int(np.percentile(w, 90))
+        return (mx >= FY_AUTO_MATCH and br >= FY_AUTO_BRIGHT), float(mx), br
+    except Exception:
+        return None, 0.0, 0
 
 
 def auto_glow(big):
@@ -26083,6 +26133,78 @@ class App(tk.Tk):
                 return 1.0
         return None
 
+    def _fairy_auto(self, anc, nm, stop):
+        """🧚 요정쟁탈던전!! 마지막 칸 뒤 — 필드에 들어왔으면 AUTO 가 꺼져 있을 때만 켠다.
+        🚫 AUTO 단추가 안 보이면(창이 덮었거나 로딩 중) 누르지 않는다 (`fy_auto_seen` 참고)."""
+        tag = f"fairy2 [{nm}]"
+        try:
+            nap(random.uniform(*FY_AUTO_FIRST))
+            t0 = time.time()
+            seen, s_, br = None, 0.0, 0
+            big = None
+            while not getattr(self, stop, False):
+                big = grab_window(anc)
+                seen, s_, br = fy_auto_seen(big)
+                if seen or seen is None or time.time() - t0 > FY_AUTO_WAIT:
+                    break
+                nap(random.uniform(1.0, 1.6))
+            if getattr(self, stop, False):
+                return
+            if seen is None:
+                click_log(f"{tag} 🟢 AUTO 확인 — 그림(fy_auto.png)이 없거나 화면을 못 찍었다 → 안 누른다")
+                return
+            if not seen:
+                click_log(f"{tag} 🟢 AUTO 단추가 {time.time() - t0:.0f}초 동안 안 보였다 (점수 {s_:.2f} · 밝기 {br}) "
+                          f"→ 창이 덮였거나 아직 안 들어갔다 · **누르지 않는다**")
+                try:
+                    import cv2, numpy as np
+                    _d = os.path.join(IMG_DIR, "_inv"); os.makedirs(_d, exist_ok=True)
+                    if big is not None:
+                        cv2.imencode(".png", big)[1].tofile(os.path.join(
+                            _d, time.strftime("%m%d_%H%M%S") + f"_fy_noauto.png"))
+                except Exception:
+                    pass
+                self._note("fairy2", nm, "AUTO 단추 안 보임 — 안 누름")
+                return
+            nap(random.uniform(0.8, 1.6))
+            on, cn = self._auto_on(anc)
+            if on is None:
+                click_log(f"{tag} 🟢 AUTO — 화면을 못 찍어 켜졌는지 모른다 → 안 누른다")
+                return
+            if on:
+                click_log(f"{tag} 🟢 이미 AUTO 중이다 (빛 {cn}) → 누르지 않는다")
+                return
+            rc = client_rect_at(*anc)
+            if not rc:
+                click_log(f"{tag} 🟢 AUTO 꺼짐 — 클라 창을 못 찾아 못 누른다")
+                return
+            L_, T_, R_, B_ = rc
+            ax = L_ + int(AUTO_GLOW_C[0] * (R_ - L_) / 546.0)
+            ay = T_ + int(AUTO_GLOW_C[1] * (B_ - T_) / 307.0)
+            cn2 = cn
+            for _t in range(2):
+                if getattr(self, stop, False):
+                    return
+                try:
+                    self._focus_client_at(anc)
+                except Exception:
+                    pass
+                nap(random.uniform(0.35, 0.7))
+                click_at(ax + random.randint(-2, 2), ay + random.randint(-2, 2))
+                nap(random.uniform(1.2, 1.8))
+                on2, cn2 = self._auto_on(anc)
+                if on2:
+                    click_log(f"{tag} 🟢 AUTO 가 꺼져 있어 눌렀다 ({ax},{ay}) → **켜졌다** ✔ (빛 {cn} → {cn2})")
+                    self.status.set(f"🧚 [{nm}] AUTO 켰다")
+                    return
+                if on2 is None:
+                    click_log(f"{tag} 🟢 AUTO 를 눌렀는데 화면을 못 찍어 켜졌는지 모른다 — 더 안 누른다")
+                    return
+            click_log(f"{tag} ⚠ AUTO 를 2번 눌러도 꺼져 보인다 (빛 {cn2}) — 손으로 확인해주세요")
+            self._note("fairy2", nm, "AUTO 2번 눌러도 꺼짐")
+        except Exception as e:
+            click_log(f"{tag} 🟢 AUTO 확인 오류: {e!r}")
+
     def _auto_on(self, anc):
         """🟢 AUTO 가 켜져 있나 → (True/False/None, 장마다 빛) · 2초 동안 6장을 본다 (깜빡이므로).
         None = 화면을 못 찍었다 (모를 때는 예전처럼 누른다)."""
@@ -30127,6 +30249,13 @@ class App(tk.Tk):
             for si in [x for x in active if state[x]["j"] >= nclk]:
                 # 👑 작위 — 좌표(메뉴→작위)를 다 눌렀으면 **거기서 단계를 올린다.**
                 #    좌표로 찍지 않고 화면을 읽어서 누른다 (2026-09-21 사용자 요청).
+                # 🧚 요정쟁탈던전!! — 끝까지 눌렀으면 AUTO 확인 (카드를 못 찾아 끊긴 슬롯은 안 한다)
+                if (fkey == "fairy2" and not state[si].get("autod")
+                        and not state[si].get("cut") and not getattr(self, stop, False)):
+                    state[si]["autod"] = True
+                    _an = slot_anchor(state[si]["slot"])
+                    if _an:
+                        self._fairy_auto(_an, self._slot_label(fkey, state[si]["slot"]), stop)
                 if fkey == "jakwi" and not state[si].get("ranked"):
                     state[si]["ranked"] = True
                     _sl = state[si]["slot"]
@@ -30614,6 +30743,7 @@ class App(tk.Tk):
                                if fkey in self.PASTE_FKEYS else None)
                 if fkey == "coupon":
                     self._coupon_log(f"슬롯 [{name}] 시작 — 등록클릭 {[x+1 for x in order]}, 붙여넣기는 클릭{(paste_after or 0)+1} 직후")
+                _act = None          # 🧚 이 슬롯이 그림을 못 찾아 끊겼나 보려고 (요정쟁탈던전 AUTO)
                 for n, j in enumerate(order):
                     if getattr(self, stop, False):
                         if fkey == "coupon": self._coupon_log(f"멈춤 플래그로 중단 (클릭{j+1} 직전)")
@@ -30706,6 +30836,9 @@ class App(tk.Tk):
                 #    전부 받는다.** 이 슬롯이 끝나야 다음 슬롯으로 간다 (사용자 지시).
                 if fkey == "mondex" and _anchor and not getattr(self, stop, False):
                     self._mondex_after(_anchor, name)
+                if (fkey == "fairy2" and _anchor and _act != "이미지없음"
+                        and not getattr(self, stop, False)):
+                    self._fairy_auto(_anchor, self._slot_label(fkey, slot), stop)
                 if fkey == "jakwi" and _anchor and not getattr(self, stop, False):
                     self._jakwi_rank_run(
                         _anchor, name, stop=stop,
