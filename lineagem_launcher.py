@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 9
+APP_VERSION_N = 10
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1567,83 +1567,6 @@ AWAKEN_LIT     = 60.0  # (참고용) 버튼 자리 밝기 — 회색 34 · 빨�
 # ⚠ 찾을 구역을 **창 기준 비율**로 제한한다. 안 그러면 '각성' 글자가 결과 화면의
 #    엉뚱한 자리에서 0.88 로 잡혀 '버튼이 있다' 고 오인한다 (2026-09-28 실측).
 #    창을 얼마나 키웠든 비율이라 그대로 맞는다.
-# 🔨 **휘장 강화 1번** (2026-12-15 사용자: *"아이템 강화하는거 녹화좀 해줘 1번 클라 띄울게 그거 강화를 해야해 오늘까지
-#    전부복구 밑에다가 만들어주고 옆에 x를 만들어줘 전부 실행하면 x 눌러서 열기 안에 넣어둘거야"* ·
-#    *"한번만 강화하는거야"* · *"실패하든 성공하든 한번만 하는거야 휘장을 한번만"* · *"하나씩 순차적으로 질러주면 된다 랜덤으로"*)
-#    📼 녹화 rec20 (#01 · 546x307): 절전 해제 → 왼쪽 위 얼굴(18,15) → 「장비 정보」 → 왼쪽 줄 2번째 칸(39,113) **꾹** →
-#       「+5 사냥꾼의 휘장」 정보 → [강화](136,71) → 「단일 강화」 + 오른쪽 주문서 칸 → **빛나는 장비 강화 주문서** →
-#       [강화 시작](271,237) → 「결과 확인 · 화면을 터치하세요.」 터치 → 「강화에 성공하였습니다.」 · 「화면을 터치하세요.」 터치 → 강화 창.
-#    📏 그림(546 기준 · click_templates/ench1_*.png) — 그 화면 1.00 · 다른 화면 3,352장 최고:
-#       장비정보 0.55 · [강화] 0.57 · 휘장 글자 0.52 · 주문서 이름 0.54 · 터치 0.38 · 성공 0.33
-#       (단일 강화 탭은 다른 강화 창에서도 1.00 — 그래서 휘장 글자·주문서 이름을 같이 본다).
-#    🛡 [강화 시작] 은 ① 정보 창 제목에 '휘장' ② 「단일 강화」 ③ 오른쪽에 '빛나는 장비 강화 주문서' 이름이 떴고
-#       ④ 버튼이 빨갛게 켜졌을 때만 · **딱 한 번**. 하나라도 안 보이면 누르지 않고 그 클라는 넘어간다.
-#    📒 [강화 시작] 을 누른 클라는 성공·실패 상관없이 오늘 날짜로 %LOCALAPPDATA%\MoonAI\ench1_done.json 에 적는다
-#       → 버튼을 다시 눌러도 **그 클라는 다시 안 한다** (#01 은 사용자가 녹화하며 직접 했다).
-ENCH1_FACE     = (18, 15)         # 왼쪽 위 얼굴 → 장비 정보
-ENCH1_SLOT     = (39, 113)        # 장비 정보 왼쪽 줄 2번째 칸 (휘장) — 꾹
-ENCH1_GO       = (271, 237)       # [강화 시작]
-ENCH1_GO_BOX   = (180, 230, 360, 246)
-ENCH1_RED      = 22               # [강화 시작] (빨강−초록) 평균 — 꺼짐 6~9 · 켜짐 35~42
-ENCH1_HOLD     = (0.9, 1.3)       # 꾹 누르기 (녹화 1.14초)
-ENCH1_SLOT_GAP = (2.5, 5.5)       # 클라 사이 쉬기
-ENCH1_TOUCH_MAX = 15.0            # 결과 화면을 넘기는 한도 (초)
-ENCH1_MATCH = {"ench1_eqtab": 0.85, "ench1_btn": 0.85, "ench1_hj": 0.80, "ench1_tab": 0.85,
-               "ench1_scroll": 0.85, "ench1_name": 0.80, "ench1_touch": 0.75, "ench1_ok": 0.80}
-ENCH1_BOX = {"ench1_eqtab": (5, 30, 90, 65), "ench1_btn": (100, 55, 170, 90), "ench1_hj": (15, 36, 165, 58),
-             "ench1_tab": (180, 35, 270, 62), "ench1_scroll": (380, 60, 546, 180),
-             "ench1_name": (380, 45, 546, 75), "ench1_touch": (150, 180, 400, 275), "ench1_ok": (180, 35, 380, 65)}
-ENCH1_PRE_DONE = {"2026-12-15": [0]}   # #01 — 사용자가 직접 했다
-
-
-def ench1_done_path():
-    return os.path.join(os.environ.get("LOCALAPPDATA") or BASE, "MoonAI", "ench1_done.json")
-
-
-def ench1_done_today():
-    """오늘 이미 [강화 시작] 을 누른 클라(0부터) 집합."""
-    day = time.strftime("%Y-%m-%d")
-    r = set(ENCH1_PRE_DONE.get(day, []))
-    try:
-        d = json.load(io.open(ench1_done_path(), encoding="utf-8"))
-        r |= set(int(x) for x in (d.get(day) or []))
-    except Exception:
-        pass
-    return r
-
-
-def ench1_done_add(si):
-    day = time.strftime("%Y-%m-%d")
-    p = ench1_done_path()
-    try:
-        d = json.load(io.open(p, encoding="utf-8"))
-        if not isinstance(d, dict):
-            d = {}
-    except Exception:
-        d = {}
-    d = {day: sorted(set(int(x) for x in (d.get(day) or [])) | {int(si)})}   # 오늘 것만 남긴다
-    try:
-        os.makedirs(os.path.dirname(p), exist_ok=True)
-        with io.open(p, "w", encoding="utf-8") as f:
-            json.dump(d, f, ensure_ascii=False)
-    except Exception as e:
-        click_log(f"[휘장강화] ⚠ 한 클라 기록 저장 실패 — {e}")
-
-
-def ench1_find(b, name):
-    return invx_find(b, name, ENCH1_BOX[name], ENCH1_MATCH[name])
-
-
-def ench1_red(b):
-    try:
-        kx, ky = _inv_k(b)
-        x0, y0, x1, y1 = ENCH1_GO_BOX
-        a = b[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(int)
-        return float((a[..., 2] - a[..., 1]).mean())
-    except Exception:
-        return -1.0
-
-
 # 🔨 **장비강화!!** (2026-12-03 사용자: *"각성강화처럼 장비강화도 좀 햇으면 좋겠는데"* ·
 #    *"저렇게 강화시작 버튼이 활성화되면은 각성강화시작 처럼 창의 띄워주면되거든"* ·
 #    *"지금처럼 저렇게 성공하면 멈추면 되거든"* · *"계속 똑같은곳을 클릭하면되 빠르게"*)
@@ -14619,16 +14542,6 @@ class App(tk.Tk):
                   bg="#6c3483", fg="white", activebackground="#512e5f",
                   width=2, height=2,
                   command=lambda: self._run_awaken(by_user=True, src="메인런처 ▶")).pack(side="left", padx=(2, 0))
-        # 🔨 휘장 강화 1번 — 세로바에서 ✕ 를 누르면 여기로 온다 · ↩ 로 다시 세로바로 (2026-12-15)
-        self._ench1_parkf = tk.Frame(cl_col)
-        tk.Button(self._ench1_parkf, text="🔨 휘장" + chr(10) + "강화1번", font=("맑은 고딕", 8, "bold"),
-                  bg="#a04000", fg="white", activebackground="#6e2c00",
-                  width=6, height=2, command=self._start_ench1).pack(side="left")
-        tk.Button(self._ench1_parkf, text="↩", font=("맑은 고딕", 8, "bold"),
-                  bg="#566573", fg="white", activebackground="#2c3e50",
-                  width=2, height=2, command=lambda: self._ench1_park(False)).pack(side="left", padx=(2, 0))
-        if self.cfg.get("ench1_parked"):
-            self._ench1_parkf.pack(pady=(2, 0))
         tk.Button(btn_row, text="🔑 계정\n관리",
             font=("맑은 고딕", 9, "bold"), bg="#16a085", fg="white",
             activebackground="#0e6655", width=7, height=2,
@@ -15041,20 +14954,6 @@ class App(tk.Tk):
             bg="#8e44ad", fg="white", activebackground="#6c3483",
             command=self._fix_run_all)
         self._fix_allbtn.pack(fill="x", pady=(1, 1))
-        # 🔨 **휘장 강화 1번 — 전부복구 바로 밑 · 옆에 ✕** (2026-12-15 사용자: *"전부복구 밑에다가 만들어주고 옆에 x를
-        #    만들어줘 전부 실행하면 x 눌러서 열기 안에 넣어둘거야"*) — ✕ 를 누르면 [◀ 열기] 안(각성강화 밑)으로 간다.
-        #    이 컴퓨터만 기억한다 (coords.json 의 ench1_parked).
-        self._ench1_bar = tk.Frame(self._warn_box)
-        self._ench1_runbtn = tk.Button(self._ench1_bar, text="🔨 휘장 강화 1번",
-                                       font=("맑은 고딕", 8, "bold"), pady=3,
-                                       bg="#a04000", fg="white", activebackground="#6e2c00",
-                                       command=self._start_ench1)
-        self._ench1_runbtn.pack(side="left", fill="x", expand=True)
-        tk.Button(self._ench1_bar, text="✕", font=("맑은 고딕", 8, "bold"), pady=3, width=2,
-                  bg="#566573", fg="white", activebackground="#2c3e50",
-                  command=lambda: self._ench1_park(True)).pack(side="left", padx=(1, 0))
-        if not self.cfg.get("ench1_parked"):
-            self._ench1_bar.pack(fill="x", pady=(0, 1))
         self._warn_rows = tk.Frame(self._warn_box)
         self._warn_rows.pack(fill="x")
         self.after(900, self._warn_refresh)
@@ -44759,277 +44658,6 @@ class App(tk.Tk):
             self._set_btn("btn_dc_run", state="normal", bg="#6c3483", text="▶  실행")
             self._set_btn("btn_dc_stop", state="disabled")
 
-    # ── 🔨 휘장 강화 1번 (2026-12-15) ──
-    def _ench1_park(self, park):
-        """✕ → [◀ 열기] 안으로 · ↩ → 다시 세로바(전부복구 밑)로."""
-        try:
-            self.cfg["ench1_parked"] = bool(park)
-            save_cfg(self.cfg)
-        except Exception as e:
-            click_log(f"[휘장강화] ⚠ 자리 저장 실패 — {e}")
-        try:
-            if park:
-                self._ench1_bar.pack_forget()
-                self._ench1_parkf.pack(pady=(2, 0))
-            else:
-                self._ench1_parkf.pack_forget()
-                self._ench1_bar.pack(fill="x", pady=(0, 1), before=self._warn_rows)
-        except Exception:
-            pass
-        for _ms in (120, 500):
-            self.after(_ms, self._fit_main_height)
-
-    def _start_ench1(self):
-        if not self._try_busy_or_queue("휘장강화", self._start_ench1):
-            return
-        self._ench1_stop = False
-        try:
-            self._ench1_runbtn.config(text="⏳ 휘장 강화 중...")
-        except Exception:
-            pass
-        self._send_behind_only()
-        self.after(60, lambda: threading.Thread(target=self._run_task,
-                                                args=("휘장강화", self._ench1_work), daemon=True).start())
-
-    def _ench1_work(self):
-        self._start_pause("휘장강화")
-        self._ench1_stop = False
-        n_ok = n_go = 0
-        try:
-            done = ench1_done_today()
-            targets = [s for s in range(SCHED_SLOTS) if s not in done]
-            random.shuffle(targets)          # 🎲 랜덤 순서로 하나씩 (사용자 지시)
-            click_log(f"[휘장강화] 🔨 시작 — 클라 {[t + 1 for t in targets]}"
-                      + (f" · 오늘 이미 한 클라 {sorted(d + 1 for d in done)} 는 건너뛴다" if done else ""))
-            if not targets:
-                self.after(0, lambda: self.status.set("🔨 휘장 강화 — 오늘 16클라 모두 했습니다"))
-                return
-            for i, si in enumerate(targets):
-                if self._ench1_stop:
-                    break
-                self._ench1_pressed = False
-                r = None
-                try:
-                    r = self._ench1_slot(si)
-                except Exception as e:
-                    import traceback as _tb
-                    _w = _tb.extract_tb(e.__traceback__)[-1]
-                    click_log(f"[휘장강화] ⚠ #{si + 1:02d} 오류 — {type(e).__name__}: {e} "
-                              f"({os.path.basename(_w.filename)}:{_w.lineno} {_w.name})")
-                if self._ench1_pressed:            # 성공·실패 상관없이 한 번 눌렀으면 끝
-                    ench1_done_add(si)
-                    n_go += 1
-                    if r == "ok":
-                        n_ok += 1
-                try:
-                    self._ench1_close(si)
-                except Exception as _ce:
-                    click_log(f"[휘장강화] ⚠ #{si + 1:02d} 🧽 끝 정리 오류 — {_ce}")
-                if i < len(targets) - 1 and not self._ench1_stop:
-                    nap(random.uniform(*ENCH1_SLOT_GAP))
-            left = SCHED_SLOTS - len(ench1_done_today())
-            click_log(f"[휘장강화] 🔨 끝 — [강화 시작] {n_go}클라 (성공 글자 {n_ok}) · 아직 안 한 클라 {left}개"
-                      + (" (■ 멈춤)" if self._ench1_stop else ""))
-            self.after(0, lambda: self.status.set(f"✔ 휘장 강화 끝 — {n_go}클라 강화 · 남은 클라 {left}개"))
-        finally:
-            try:
-                self.after(0, lambda: self._ench1_runbtn.config(text="🔨 휘장 강화 1번"))
-            except Exception:
-                pass
-
-    def _ench1_close(self, si):
-        """끝 — 강화 창·장비 정보를 ESC 로 닫고 사냥 화면만 남긴다."""
-        if self._ench1_stop:
-            return
-        try:
-            hw = (self._client_hwnds_by_slot() or [])[si][4]
-            L, T, R, B = win32gui.GetWindowRect(hw)
-        except Exception:
-            return
-        anc = (L + (R - L) // 2, T + (B - T) // 2)
-        b = grab_window(anc)
-        if b is not None and dcs_hud_seen(b) is False:
-            self._dcs_clear(anc, f"#{si + 1:02d}", first=True, who="휘장강화")
-        self._finish_clean(si, "휘장강화", "_ench1_stop")
-
-    def _ench1_slot(self, si):
-        """한 클라 → 'ok'(성공 글자) · 'done'(눌렀다 · 결과 모름) · None(안 눌렀다)."""
-        tag = f"#{si + 1:02d}"
-        stop = "_ench1_stop"
-        try:
-            hw = (self._client_hwnds_by_slot() or [])[si][4]
-        except Exception:
-            hw = None
-        if not hw:
-            click_log(f"[휘장강화] 🚫 {tag} 클라 창을 못 찾았다")
-            return None
-        if self._win_odd_skip(si, "휘장강화"):
-            return None
-        L, T, R, B = win32gui.GetWindowRect(hw)
-        W, H = R - L, B - T
-        kx, ky = W / float(INV_BASE_W), H / float(INV_BASE_H)
-        anc = (L + W // 2, T + H // 2)
-        name = win32gui.GetWindowText(hw) or tag
-        self.after(0, lambda: self.status.set(f"🔨 {tag} {name} 휘장 강화 중..."))
-
-        def hand():
-            if not self._inv_hand_wait(tag, stop):
-                raise RuntimeError("멈춤")
-
-        def tap_px(x, y):
-            hand()
-            X, Y = L + int(x), T + int(y)
-            screen_calm(X, Y)
-            click_at(X, Y)
-            invx_human_nap(INVX_STEP)
-
-        def tap(rel, j=2):
-            tap_px((rel[0] + random.randint(-j, j)) * kx, (rel[1] + random.randint(-j, j)) * ky)
-
-        def hold(rel):
-            hand()
-            x = L + int((rel[0] + random.randint(-2, 2)) * kx)
-            y = T + int((rel[1] + random.randint(-2, 2)) * ky)
-            pyautogui.moveTo(x, y)
-            nap(random.uniform(0.05, 0.12))
-            pyautogui.mouseDown(x, y)
-            try:
-                nap(random.uniform(*ENCH1_HOLD))
-            finally:
-                pyautogui.mouseUp(x, y)
-
-        def see(nm, tmax, buf=True):
-            t0 = time.time()
-            best, last = -1.0, None
-            while time.time() - t0 < tmax:
-                if getattr(self, stop):
-                    raise RuntimeError("멈춤")
-                b = grab_window(anc)
-                if b is not None:
-                    last = b
-                    x, y, v = ench1_find(b, nm)
-                    if x is not None:
-                        if buf:
-                            calm_nap((0.3, 0.6))
-                            b2 = grab_window(anc)
-                            if b2 is not None:
-                                x2, y2, v2 = ench1_find(b2, nm)
-                                if x2 is not None:
-                                    return x2, y2, v2, b2
-                        return x, y, v, b
-                    best = max(best, v)
-                nap(random.uniform(0.15, 0.3))
-            return None, None, best, last
-
-        def give_up(why, b, key):
-            p = self._inv_shot(b, tag, "ench1_" + key) if b is not None else ""
-            click_log(f"[휘장강화] 🚫 {tag} {why} — 누르지 않고 이 클라는 넘어간다" + (f" · 화면 {p}" if p else ""))
-            return None
-
-        hand()
-        self._wake_hard("dc", anc, name, si + 1, icon="🔨")
-        try:
-            self._focus_client_at(anc)
-        except Exception:
-            pass
-        nap(random.uniform(0.3, 0.5))
-        b = grab_window(anc)
-        if b is None:
-            click_log(f"[휘장강화] 🚫 {tag} 화면을 못 찍었다")
-            return None
-        if dcs_hud_seen(b) is False:              # 떠 있는 창이 있으면 ESC 로 닫는다
-            self._dcs_clear(anc, tag, first=True, who="휘장강화")
-        # ① 얼굴 → 장비 정보
-        r = (None, None, -1.0, b)
-        for _k in range(2):
-            tap(ENCH1_FACE)
-            r = see("ench1_eqtab", 3.5)
-            if r[0] is not None:
-                break
-        if r[0] is None:
-            return give_up(f"얼굴을 눌렀는데 「장비 정보」 가 안 뜬다 ({r[2]:.2f})", r[3], "noeq")
-        # ② 휘장 칸 꾹 → [강화]
-        for _k in range(2):
-            hold(ENCH1_SLOT)
-            r = see("ench1_btn", 3.0)
-            if r[0] is not None:
-                break
-        if r[0] is None:
-            return give_up(f"휘장 칸을 꾹 눌렀는데 [강화] 가 안 보인다 ({r[2]:.2f})", r[3], "nobtn")
-        hx, hy, hv = ench1_find(r[3], "ench1_hj")
-        if hx is None:
-            return give_up(f"정보 창 제목에 '휘장' 이 없다 ({hv:.2f})", r[3], "nohj")
-        tap_px(r[0] + random.randint(-2, 2), r[1] + random.randint(-1, 1))      # [강화]
-        # ③ 강화 창 → 빛나는 장비 강화 주문서
-        r = see("ench1_tab", 5.0)
-        if r[0] is None:
-            return give_up(f"[강화] 를 눌렀는데 「단일 강화」 창이 안 뜬다 ({r[2]:.2f})", r[3], "notab")
-        s = see("ench1_scroll", 3.0)
-        if s[0] is None:
-            return give_up(f"오른쪽 주문서 칸에 '빛나는 장비 강화 주문서' 가 없다 ({s[2]:.2f})", s[3], "noscroll")
-        tap_px(s[0] + random.randint(-2, 2), s[1] + random.randint(-2, 2))
-        n = see("ench1_name", 2.5, buf=False)      # 이름 띠는 잠깐 떴다 사라진다
-        if n[0] is None:
-            return give_up(f"주문서를 눌렀는데 '빛나는 장비 강화 주문서' 이름이 안 뜬다 ({n[2]:.2f})", n[3], "noname")
-        # ④ [강화 시작] 이 켜졌나
-        b = n[3]
-        red = ench1_red(b)
-        t0 = time.time()
-        while red < ENCH1_RED and time.time() - t0 < 3.0:
-            nap(random.uniform(0.15, 0.3))
-            b2 = grab_window(anc)
-            if b2 is not None:
-                b = b2
-                red = ench1_red(b)
-        if red < ENCH1_RED:
-            return give_up(f"[강화 시작] 이 꺼져 있다 (빨강 {red:.0f})", b, "off")
-        b2 = grab_window(anc)
-        if b2 is None or ench1_find(b2, "ench1_tab")[0] is None:
-            return give_up("누르기 직전 강화 창이 아니다", b2, "gone")
-        calm_nap((0.3, 0.7))
-        hand()
-        if getattr(self, stop):
-            return None
-        tap(ENCH1_GO, 3)                            # 🔨 딱 한 번
-        self._ench1_pressed = True
-        click_log(f"[휘장강화] 🔨 {tag} [강화 시작] 눌렀다 (빛나는 장비 강화 주문서 · 빨강 {red:.0f})")
-        # ⑤ 결과 화면 넘기기
-        ok = False
-        taps = 0
-        last_tap = 0.0
-        seen_touch = False
-        bl = None
-        t0 = time.time()
-        while time.time() - t0 < ENCH1_TOUCH_MAX:
-            if getattr(self, stop):
-                break
-            b = grab_window(anc)
-            if b is None:
-                nap(0.3)
-                continue
-            bl = b
-            if ench1_find(b, "ench1_ok")[0] is not None:
-                if not ok:
-                    self._inv_shot(b, tag, "ench1_result")
-                ok = True
-            tx, ty, tv = ench1_find(b, "ench1_touch")
-            if tx is not None:
-                seen_touch = True
-                if time.time() - last_tap > random.uniform(1.0, 1.6) and taps < 5:
-                    nap(random.uniform(0.3, 0.7))
-                    tap_px(tx + random.randint(-15, 15), ty + random.randint(-4, 4))
-                    taps += 1
-                    last_tap = time.time()
-                    continue
-            elif seen_touch and ench1_find(b, "ench1_tab")[0] is not None:
-                break                                # 강화 창으로 돌아왔다
-            nap(random.uniform(0.2, 0.35))
-        if not ok and bl is not None:
-            self._inv_shot(bl, tag, "ench1_after")
-        click_log(f"[휘장강화] {tag} " + ("✔ 강화에 성공했다" if ok else "결과 — 성공 글자는 못 봤다 (실패였을 수 있다)")
-                  + f" · 화면 터치 {taps}번")
-        return "ok" if ok else "done"
-
     def _dcs_clear(self, anc, tag, first=False, who="던전충전"):
         """🚪 가방이 안 열려 있을 때 — 떠 있는 다른 창을 **ESC 로 닫는다** → ESC 를 눌렀나.
 
@@ -57296,7 +56924,6 @@ class App(tk.Tk):
         self._circus3_stop   = True
         self._tj_stop        = True
         self._ench_stop      = True          # 🔨 장비강화
-        self._ench1_stop     = True          # 🔨 휘장 강화 1번
         self._reroll_running = False  # 오림의일기장도 정지
         # ⛔ 위 목록은 **손으로 나열한 것**이라 런처를 새로 만들 때마다 빠진다.
         #    실제로 작위(jakwi)가 빠져 있어서 [■ 전체멈춤] 을 눌러도 계속 돌았다
