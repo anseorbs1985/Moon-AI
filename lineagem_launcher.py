@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 17
+APP_VERSION_N = 18
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -10135,6 +10135,108 @@ def pc_memo_tag():
         return ""
 
 
+# 📋 **버전 보고** (2026-12-16 사용자: *"업데이트 안 된 것들이 있는 것 같은데 버전이 0.17 이라 확인이 불가능하다"*
+#    → *"응 만들어줘"*). 로컬이 켜질 때 `diag/<컴퓨터>_ver.txt` 에 버전·코드 지문·업데이트 결과를 남긴다.
+#    메인은 버전 글씨(v0.xx)를 누르면 저장소에서 그 파일들을 읽어 **컴퓨터별 버전 목록**을 본다.
+#    · 버전이 바뀌었을 때 + 같은 버전이어도 VER_REPORT_SEC 마다 한 번 (살아 있다는 표시). 재시작마다 올리지 않는다.
+#    · 메인은 올리지 않는다 (읽는 쪽). 올리는 것은 diag/ 파일 하나뿐 (share_diag 그대로).
+#    ⚠ 0.18 부터 생긴 기능이라 **목록에 없는 컴퓨터 = 0.18 을 아직 못 받은 컴퓨터** 다.
+VER_REPORT_SEC = 6 * 3600
+VER_REPORT_FILE = os.path.join(LOCAL_DATA, "ver_reported.json")
+VER_REPORT_DELAY = (60, 120)     # 켜지고 이만큼(초, 랜덤) 뒤에 올린다 — 켜질 때 부하와 겹치지 않게
+
+
+def _update_log_tail(n=3):
+    """%LOCALAPPDATA%\\MoonAI\\update_log.txt 마지막 몇 줄 (업데이트가 성공했나)."""
+    try:
+        p = os.path.join(LOCAL_DATA, "update_log.txt")
+        with open(p, encoding="utf-8", errors="replace") as f:
+            rows = [x.rstrip() for x in f if x.strip()]
+        ok = [x for x in rows if "✔" in x or "✘" in x or "실패" in x]
+        return (ok or rows)[-n:]
+    except Exception:
+        return []
+
+
+def report_version(force=False):
+    """📋 이 컴퓨터의 버전을 저장소 diag/ 에 남긴다 (로컬만). 올렸으면 True."""
+    try:
+        if load_local().get("is_main") and not force:
+            return False
+        now = time.time()
+        try:
+            with open(VER_REPORT_FILE, encoding="utf-8") as f:
+                d = json.load(f) or {}
+        except Exception:
+            d = {}
+        if (not force and d.get("n") == APP_VERSION_N
+                and now - float(d.get("t") or 0) < VER_REPORT_SEC):
+            return False
+        import socket, datetime as _dt
+        L = ["=== 버전 보고 ===",
+             "컴퓨터: " + socket.gethostname(),
+             f"버전: {app_version()} ({APP_VERSION_N})",
+             "보고 시각: " + _dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+             "코드: " + code_stamp()]
+        for x in _update_log_tail():
+            L.append("업데이트 기록: " + x)
+        ok = share_diag("ver", L)
+        if ok:
+            try:
+                os.makedirs(LOCAL_DATA, exist_ok=True)
+                with open(VER_REPORT_FILE, "w", encoding="utf-8") as f:
+                    json.dump({"n": APP_VERSION_N, "t": now}, f)
+            except Exception:
+                pass
+        return bool(ok)
+    except Exception:
+        return False
+
+
+def read_ver_reports():
+    """📋 저장소(origin/main)의 diag/*_ver.txt 를 읽어 목록으로 — 작업 폴더는 건드리지 않는다 (fetch + show)."""
+    repo = find_repo_dir()
+    if not repo:
+        return None, "저장소(Moon-AI) 폴더를 못 찾음"
+    import subprocess as _sp
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never",
+               GIT_ASKPASS="echo", SSH_ASKPASS="echo")
+    def g(*args, t=60):
+        return _sp.run(["git", "-c", "credential.interactive=never"] + list(args), cwd=repo,
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=t, env=env, creationflags=0x08000000)
+    msg = ""
+    try:
+        if g("fetch", "-q", "origin", "main", t=90).returncode != 0:
+            msg = "⚠ 저장소에서 새로 받지 못해 마지막으로 받은 것을 보여줍니다"
+    except Exception:
+        msg = "⚠ 저장소에서 새로 받지 못해 마지막으로 받은 것을 보여줍니다"
+    r = g("ls-tree", "--name-only", "origin/main", "diag/")
+    names = [x.strip() for x in (r.stdout or "").splitlines() if x.strip().endswith("_ver.txt")]
+    rows = []
+    for nm in names:
+        t = g("show", "origin/main:" + nm).stdout or ""
+        d = {"file": nm, "upd": []}
+        for ln in t.splitlines():
+            if ln.startswith("컴퓨터: "):
+                d["pc"] = ln[5:].strip()
+            elif ln.startswith("메모(번호): "):
+                d["memo"] = ln[8:].strip()
+            elif ln.startswith("버전: "):
+                d["ver"] = ln[4:].strip()
+                try:
+                    d["n"] = int(ln.rsplit("(", 1)[1].split(")")[0])
+                except Exception:
+                    d["n"] = 0
+            elif ln.startswith("보고 시각: "):
+                d["t"] = ln[7:].strip()
+            elif ln.startswith("업데이트 기록: "):
+                d["upd"].append(ln[9:].strip())
+        rows.append(d)
+    rows.sort(key=lambda d: (d.get("memo") or "~", d.get("pc") or ""))
+    return rows, msg
+
+
 def share_diag(fkey, lines, shots=()):
     """**진단 내용만** 저장소 `diag/` 에 올린다 — 메인에서 실시간으로 로컬 상태를 본다.
 
@@ -12975,6 +13077,9 @@ class App(tk.Tk):
                       + " | 좌표 " + cfg_stamp() + f" · PID {os.getpid()}")
         except Exception:
             pass
+        # 📋 버전 보고 — 켜지고 1~2분 뒤 (화면 스레드는 스레드만 띄운다)
+        self.after(int(random.uniform(*VER_REPORT_DELAY) * 1000),
+                   lambda: threading.Thread(target=report_version, daemon=True).start())
         self._accounts = load_accounts()
         while len(self._accounts) < 20:
             self._accounts.append({"type": "구글", "f1": "", "f2": "", "f3": "", "f4": "", "f5": ""})
@@ -15173,6 +15278,9 @@ class App(tk.Tk):
         #    사용자 화면에 초록이 안 나왔다 (*"초록색 굵은 글씨로 나오질 않는다"*) → 색을 지킨다 + 밝은 색.
         self._ver_lbl._keep_fg = True
         self._ver_lbl.pack(side="left", padx=(4, 0))
+        # 📋 누르면 컴퓨터별 버전 목록 (2026-12-16)
+        self._ver_lbl.config(cursor="hand2")
+        self._ver_lbl.bind("<Button-1>", lambda e: self._ver_list_open())
         self._ver_paint()
         # 📝 **굵은 빨강** (2026-11-04 사용자 지시) · 최대 20pt.
         #    어두운 화면에서도 보이게 바탕은 건드리지 않고 글씨만 바꾼다.
@@ -15969,6 +16077,65 @@ class App(tk.Tk):
             return w
         except Exception:
             return None
+
+    def _ver_list_open(self):
+        """📋 컴퓨터별 버전 목록 — 저장소의 diag/*_ver.txt (로컬이 켜질 때 남긴 것)."""
+        win = getattr(self, "_ver_win", None)
+        try:
+            if win and win.winfo_exists():
+                win.destroy()
+        except Exception:
+            pass
+        win = tk.Toplevel(self); self._ver_win = win
+        self._win_at_once(win)   # 🪟 한 번에 · 세로바 옆
+        win.title("📋 컴퓨터별 버전")
+        win.geometry("720x520"); win.attributes("-topmost", True)
+        top = tk.Frame(win); top.pack(fill="x", padx=6, pady=(6, 2))
+        head = tk.Label(top, text="불러오는 중… (저장소에서 받는 중)", font=("맑은 고딕", 10, "bold"),
+                        anchor="w", justify="left")
+        head.pack(side="left", fill="x", expand=True)
+        tk.Button(top, text="🔄 다시 보기", font=("맑은 고딕", 9),
+                  command=lambda: (win.destroy(), self._ver_list_open())).pack(side="right")
+        box = tk.Text(win, font=("맑은 고딕", 9), wrap="none", bd=1)
+        sb = tk.Scrollbar(win, command=box.yview); box.config(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y"); box.pack(fill="both", expand=True, padx=(6, 0), pady=(0, 6))
+        box.tag_config("old", foreground="#e74c3c", font=("맑은 고딕", 9, "bold"))
+        box.tag_config("ok", foreground="#27ae60", font=("맑은 고딕", 9, "bold"))
+        box.tag_config("dim", foreground="#7f8c8d")
+
+        def _show(rows, msg):
+            try:
+                if not win.winfo_exists():
+                    return
+                box.config(state="normal"); box.delete("1.0", "end")
+                if rows is None:
+                    head.config(text="⚠ " + msg); return
+                n_old = sum(1 for d in rows if int(d.get("n") or 0) < APP_VERSION_N)
+                head.config(text=f"이 컴퓨터 v{app_version()} · 보고한 컴퓨터 {len(rows)}대 · "
+                                 f"옛 버전 {n_old}대" + (("\n" + msg) if msg else ""))
+                box.insert("end", "목록에 없는 컴퓨터 = v0.18 을 아직 못 받은 컴퓨터입니다 "
+                                  "(보고 기능이 0.18 부터 생김).\n"
+                                  "로컬은 켜지고 1~2분 뒤에 올립니다 — 방금 업데이트했으면 잠시 뒤 [🔄 다시 보기].\n\n",
+                           "dim")
+                for d in rows:
+                    n = int(d.get("n") or 0)
+                    tag = "old" if n < APP_VERSION_N else "ok"
+                    box.insert("end", f"{'❌' if tag == 'old' else '✅'} v{d.get('ver', '?').split(' ')[0]:<6}", tag)
+                    box.insert("end", f"  {d.get('memo') or '(메모 없음)'}  ·  {d.get('pc') or d['file']}"
+                                      f"  ·  보고 {d.get('t') or '?'}\n")
+                    for u in (d.get("upd") or [])[-2:]:
+                        box.insert("end", "        업데이트 기록: " + u + "\n", "dim")
+                box.config(state="disabled")
+            except Exception:
+                pass
+
+        def _go():
+            try:
+                rows, msg = read_ver_reports()
+            except Exception as e:
+                rows, msg = None, f"읽기 실패: {e}"
+            self.after(0, lambda: _show(rows, msg))
+        threading.Thread(target=_go, daemon=True).start()
 
     def _ver_paint(self):
         """🟢 새 버전으로 켜진 지 1시간 안이면 초록 굵은 글씨, 지나면 보통 파랑으로 돌린다."""
