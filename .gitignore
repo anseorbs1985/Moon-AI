@@ -1,0 +1,28 @@
+*.json
+lineagem_logs/
+daya_crops/
+__pycache__/
+*.pyc
+ocr_debug.png
+
+# 이미지 클릭 설정(범위·일치기준)은 그림과 함께 배포한다
+!click_templates/*.json
+
+# 공유 설정 파일들은 올린다 (share_*.json 은 배포 지시서)
+!share_coords.json
+!share_coords_data.json
+!share_coords_fix.json
+!share_island.json
+!share_island_data.json
+!share_island_once.json
+!share_times.json
+!share_recs.json
+!share_delete.json
+!share_skip.json
+!check_ref.png
+!restore_order.json
+
+# 🎹 녹화/키보드 설정은 배포한다 (_백업·_받기전 은 머신별이라 제외)
+!키설정교체/**/*.json
+키설정교체/_백업/
+키설정교체/_받기전/
