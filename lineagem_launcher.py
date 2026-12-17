@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 19
+APP_VERSION_N = 20
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -5475,6 +5475,12 @@ IMG_OVER_COORD = {("fairy2", 4)}
 #    (배수·흑백·윤곽선)도 안 쓴다 — 옆 카드 이름(0.57)이 느슨한 판정으로 붙잡히는 길을 막는다.
 #    카드가 몇 번째에 있든 **기준 0.80 을 넘는 진짜 이름 글자**만 누른다. 못 찾으면 그 슬롯만 끝 (안 누름).
 IMG_WHOLE_STRICT = {("fairy2", 4)}
+# 🃏 **같은 카드도 자리마다 글자가 1픽셀 안쪽으로 다르게 그려진다** (2026-12-17 로컬 진단 · 사용자: "2번째 있으면
+#    인식 자체를 못해서 못 들어감" · "10번 클라가 두번째 있으니 다시 저장해").
+#    📏 옛 그림(1번째 자리에서 뜸): 1번째 1.00 · **2번째 0.795** (기준 0.80 에 걸림)
+#       새 그림 `fairy2_05_b.png`(2번째 자리 · 메인 #10): 2번째 1.00 · 1번째 0.79
+#       다른 던전 이름 최고 0.61 → 둘 중 **높은 쪽**을 쓰고 기준 0.75 (`fairy2_05_thr.json`).
+IMG_EXTRA_TPL = {("fairy2", 4): ["fairy2_05_b.png"]}
 # 🃏 로컬이 듀펠 카드를 **몇 번째에서** 찾았는지 화면째 diag/ 로 올린다 — 한 번 실행에 이만큼만 (메인은 안 올림)
 FY_DIAG_MAX = 3
 # 🌑 **시간이 다 된 던전 카드는 어둡게 바뀌고 뒤로 밀린다** (2026-12-16 사용자: "시간이 없어서 뒤로 갔거든").
@@ -12386,7 +12392,16 @@ def find_image(fkey, j, coord):
             _rcw = None
         _p0 = img_path(fkey, j)
         if _rcw and os.path.exists(_p0):
-            return _find_one(fkey, j, coord, _p0, tuple(_rcw), True)
+            _ps = [_p0] + [os.path.join(IMG_DIR, _n) for _n in IMG_EXTRA_TPL.get((fkey, j), [])
+                           if os.path.exists(os.path.join(IMG_DIR, _n))]
+            _best = (None, None, 0.0)
+            for _p in _ps:      # 🃏 자리마다 다른 그림 — 가장 높은 것
+                _r = _find_one(fkey, j, coord, _p, tuple(_rcw), True)
+                if _r[0] is not None and (_best[0] is None or _r[2] > _best[2]):
+                    _best = _r
+                elif _best[0] is None and _r[2] > _best[2]:
+                    _best = (None, None, _r[2])
+            return _best
     # 훑을 곳: 지정한 범위 → (못 찾으면) 그 클라 창 전체
     # 범위를 좁게 잡아두면 그림이 그 밖에 떠 있을 때 영영 못 찾는다 —
     # 실제로 로컬에서 175×127 로 잡아둬 계속 놓쳤다 (2026-08-28).
