@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 22
+APP_VERSION_N = 23
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -403,10 +403,20 @@ class _TrackedPopen(subprocess.Popen):
         try:
             al = args if isinstance(args, (list, tuple)) else [args]
             if any(_KID_RX.search(str(x) or "") for x in al):
+                _kids_prune()
                 _KIDS.append(self)
                 del _KIDS[:-40]
         except Exception:
             pass
+
+
+def _kids_prune():
+    """끝난 실행기는 목록에서 뺀다 (2026-12-19) — 쥐고 있으면 **프로세스 손잡이가 안 닫혀**
+    죽은 pid 도 OpenProcess 가 열려 '아직 돈다' 로 보였다 (복구·마을감시가 4시간 쉰 사고)."""
+    try:
+        _KIDS[:] = [p for p in _KIDS if p.poll() is None]
+    except Exception:
+        pass
 
 
 subprocess.Popen = _TrackedPopen
@@ -420,8 +430,13 @@ def kill_kids_now():
             if pp.poll() is None:
                 pp.kill()
                 n += 1
+                try:
+                    pp.wait(timeout=2)      # 끝까지 거둔다 — 손잡이를 쥔 채 남기지 않게
+                except Exception:
+                    pass
         except Exception:
             pass
+    _kids_prune()
     try:
         lp = os.path.join(os.environ.get("LOCALAPPDATA", ""), "MoonAI", "island_running.lock")
         with open(lp, encoding="utf-8") as f:
@@ -56515,18 +56530,11 @@ class App(tk.Tk):
             if not os.path.exists(_isl.potion0_img_path()):
                 return self._p0_why("물약 0개 그림이 없음")
             # 섬 실행기가 이미 돌고 있으면 건드리지 않는다
+            # 🚨 (2026-12-19) 예전엔 OpenProcess 가 열리는지만 봐서, ■ 로 꺼진 실행기를 '돈다' 로 보고
+            #    16:45~21:29 마을감시가 통째로 쉬었다 → `_island_running()`(종료코드로 판정)을 쓴다.
             try:
-                _rf = os.path.join(os.environ.get("LOCALAPPDATA", BASE),
-                                   "MoonAI", "island_run.json")
-                if os.path.exists(_rf):
-                    import ctypes
-                    _pid = int((json.load(io.open(_rf, encoding="utf-8-sig"))
-                                or {}).get("pid") or 0)
-                    if _pid:
-                        _h = ctypes.windll.kernel32.OpenProcess(0x1000, False, _pid)
-                        if _h:
-                            ctypes.windll.kernel32.CloseHandle(_h)
-                            return
+                if self._island_running():
+                    return
             except Exception:
                 pass
             # 🚫 `_client_rects_by_slot()` 을 쓰지 않는다 — 그건 **정확히 16개**일 때만
