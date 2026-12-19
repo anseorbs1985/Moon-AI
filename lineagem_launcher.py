@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 20
+APP_VERSION_N = 21
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -4619,6 +4619,13 @@ FIX_IDLE_TICK_MS = 20000    # 20초마다 '마지막 입력 이후 몇 초' 만 
 #    🚫 **💎 다야 슬롯은 여전히 건너뛴다** — 그 슬롯만 남으면 아무것도 하지 않는다
 #       (2026-09-30: "계속해서 절전모드를 해제해서 복구를 시도하냐. 답답하다.")
 FIX_IDLE_AGAIN   = 180      # 한 바퀴 끝난 뒤 다시 돌기까지(초)
+# 🟥 **■ 멈춤 뒤 이만큼은 유휴복구를 시작하지 않는다** (2026-12-19 사용자: "복구하는 거는 멈춤 버튼으로 멈출 수도
+#    없다"). 실측 12-19 16:45:50 ■ → 69초 뒤 16:46:59 유휴복구가 다시 대기열을 잡았다 — 사람 눈엔 '안 멈춘다'.
+FIX_IDLE_STOP_QUIET = 10 * 60
+# ⏳ **복구가 다른 일을 이만큼 넘게 기다리면 대기열을 비운다** (2026-12-19). 12-19 16:46~21:24 복구가 '섬/던전
+#    실행기'(실은 죽은 것)를 4시간 넘게 기다리며 대기열을 쥐고 있어 **다른 버튼이 전부 '복구 도는 중'으로 막혔다.**
+#    비우면 유휴복구가 나중에(문이 비면) 다시 잡는다.
+FIX_QUEUE_WAIT_MAX = 10 * 60
 # 🚦 **한 줄 서기** (2026-12-07 사용자: *"두개가 겹치면 안되지 한번에 하나씩 해야지 · 내가 복구가 뜨면은 자동으로
 #    복구를 해달라고 하니까 이거때문에 그런거같은데 … 뭔가 좀 겹치고 꼬이는거같은 느낌"* → 제안 ①~④ *"응 그렇게 해줘"*)
 #    ① 클라를 누르는 일은 **문 하나**(`_press_busy`)를 지난다 — 복구는 그 문이 빌 때만 들어가고, 복구 사슬이
@@ -31992,12 +31999,26 @@ class App(tk.Tk):
         #    ■ 를 켠 백그라운드 일(물약·마을 다시 실행 · 경고확인 깨우기 · ESC 닫기 …)과 겹칠 수 있었다.
         _pb = self._press_busy("복구")
         if _pb:
+            if not getattr(self, "_fix_wait_since", 0):
+                self._fix_wait_since = time.time()
+            _ws = time.time() - self._fix_wait_since
+            if _ws > FIX_QUEUE_WAIT_MAX:
+                # ⏳ 너무 오래 기다렸다 — 대기열을 쥐고 있으면 다른 버튼이 전부 막힌다 → 비운다
+                click_log(f"fix ⏳ 다음 복구 {list(q)} — '{_pb}' 을(를) {_ws / 60:.0f}분 넘게 기다렸다 → "
+                          f"**대기열을 비운다** (다른 버튼이 막히지 않게 · 유휴복구가 나중에 다시 잡는다)")
+                self.status.set(f"⏳ 복구 — '{_pb}' 을(를) 너무 오래 기다려 대기열을 비웠습니다")
+                self._fix_queue = []
+                self._fix_only = None
+                self._fix_round = 0
+                self._fix_wait_since = 0
+                return
             if time.time() - getattr(self, "_fix_wait_log", 0) > 30:
                 self._fix_wait_log = time.time()
                 click_log(f"fix ⏳ 다음 복구 {list(q)} — 지금 '{_pb}' 이(가) 누르는 중이라 끝나면 바로 한다")
             self.status.set(self._line_status(_pb))
             self.after(700, self._fix_run_next)
             return
+        self._fix_wait_since = 0
         si = q.pop(0)
         if si not in set(self._warn_load()):     # 그 사이 사라졌으면 건너뛴다
             self.after(200, self._fix_run_next)
@@ -32182,6 +32203,16 @@ class App(tk.Tk):
             return                                  # 복구가 이미 돈다
         # ✋ ③ **손을 뗀 뒤 몇 초** (2026-12-07 사용자: '5초 안팎' · 예전 5분).
         #    `human_idle_seconds` 는 **우리 클릭을 안 센다** — 런처가 누르는 동안에도 사람 기준으로 본다.
+        try:      # 🟥 ■ 멈춤 뒤 FIX_IDLE_STOP_QUIET 동안은 스스로 시작하지 않는다
+            _sq = time.time() - float(_STOP_AT[0] or 0)
+            if _sq < FIX_IDLE_STOP_QUIET:
+                if getattr(self, "_fix_idle_quiet_log", 0) < float(_STOP_AT[0] or 0):
+                    self._fix_idle_quiet_log = time.time()
+                    click_log(f"[유휴복구] 🟥 ■ 멈춤 뒤 {FIX_IDLE_STOP_QUIET // 60}분은 스스로 시작하지 않는다 "
+                              f"(남은 {(FIX_IDLE_STOP_QUIET - _sq) / 60:.0f}분)")
+                return
+        except Exception:
+            pass
         _need = float(getattr(self, "_fix_hand_need", 0.0) or 0.0)
         if _need <= 0:
             _need = self._fix_hand_need = random.uniform(*FIX_HAND_OFF)
@@ -51460,10 +51491,19 @@ class App(tk.Tk):
             pid = int((json.load(io.open(p, encoding="utf-8-sig")) or {}).get("pid") or 0)
             if not pid:
                 return False
-            h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)
-            if h:
-                ctypes.windll.kernel32.CloseHandle(h)
+            # 🚨 **열리는지만 보면 안 된다** (2026-12-19 실측). ■ 로 강제로 끈 실행기는 `island_run.json` 을
+            #    못 지우고 죽는데, 런처가 그 프로세스 손잡이(Popen)를 쥐고 있어 **죽은 뒤에도 OpenProcess 가
+            #    성공한다** (pid 17956 · 종료코드 1 인데 '열림'). 그래서 4시간 넘게 '섬/던전 실행기가 누르는 중'
+            #    으로 보고 복구가 기다렸고, 그동안 다른 버튼이 전부 막혔다.
+            #    → **종료코드가 STILL_ACTIVE(259)** 인지 본다 (`_pid_alive`). 죽었으면 남은 표시 파일을 지운다.
+            #    🚫 OpenProcess 성공만으로 '살아 있다' 고 되돌리지 말 것.
+            if self._pid_alive(pid):
                 return True
+            try:
+                os.remove(p)
+                click_log(f"[섬실행기] 🧹 죽은 실행기(pid {pid})의 '돌고 있음' 표시가 남아 있어 지웠다")
+            except Exception:
+                pass
             return False
         except Exception:
             return False
@@ -57723,6 +57763,13 @@ class App(tk.Tk):
                 _cut.append(f"전부복구 대기 {len(self._fix_queue)}개")
             self._fix_queue = []
             self._fix_only = None
+            # 🟥 복구 잠금·준비 표시도 푼다 (2026-12-19) — 남아 있으면 `_fix_chain_on()` 이 참이라
+            #    ■ 뒤에도 다른 버튼이 '복구 도는 중' 으로 막혔다.
+            if getattr(self, "_fix_hold", None) is not None:
+                _cut.append(f"복구 잠금 #{int(self._fix_hold):02d}")
+            self._fix_hold = None
+            self._fix_all_prep = False
+            self._fix_wait_since = 0
         except Exception:
             pass
         try:
