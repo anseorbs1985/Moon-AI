@@ -1581,6 +1581,53 @@ OMANST_FLOOR_LIST = (0, 3, 4, 5, 6, 7, 8)   # 0 = 안함(등록된 좌표를 그
 OMANST_FLOOR_TOL = 11.0
 
 
+# 🏢🔎 **고르기 전에 '지금 골라진 층' 이 슬롯에 정한 층인지 본다** (2026-12-21 사용자: *"지배석 고르는데 어떤케릭이 각 층에
+#    맞지않은것들을 고르는 문제가 있고"* · *"오만의탑 < 여기에 몇층 전부 지정해놧자나 그층에 맞게 고르면된다"*).
+#    예전엔 칸23 에서 층 줄을 **좌표로만** 누르고 확인 없이 칸24(정화 고르기)로 갔다 — 층 클릭이 씹히면 원래 떠 있던 층의 정화를 골랐다.
+#    📏 골라진 줄은 **오른쪽 테두리(창안 x 251~255)가 밝다** — 메인 `_omanst` 24장(5층 22 · 6층 2) 전부 맞음:
+#       골라진 줄 103~145 · 나머지 줄 최고 44 (배수 2.34~3.27). 층 목록 10줄은 스크롤 없이 늘 같은 자리(3층 y229 · 한 층 22.54).
+#    → 1등 ≥ `OMANST_HL_MIN` · 1등÷2등 ≥ `OMANST_HL_RATIO` 일 때만 '그 층' 으로 읽는다.
+#    · 정한 층이면 그대로 고른다 · 다른 층이면 칸23(층 줄)을 **한 번 더** 누르고 다시 본다 · 그래도 다르면 **고르지 않는다**(그 슬롯은 수락 안 됨).
+#    · 못 읽으면(창이 덜 떴다 등) 0.4~0.6초 간격으로 3번까지 보고, 그래도 모르면 예전처럼 고른다 (로컬에서 기능이 통째로 죽지 않게).
+OMANST_FLOOR_CHECK = True
+OMANST_HL_X     = (251, 256)
+OMANST_HL_HALF  = 7
+OMANST_HL_MIN   = 75.0
+OMANST_HL_RATIO = 1.6
+#    📏 화면 확인 — '퀘스트 선택' 글자(`omanst_qhead` 72x18 · 범위 (250,45)-(360,90)): 오만 24장 0.88↑ · 다른 화면 470장 최고 0.55.
+#       (테두리 밝기만으로는 필드·가방 화면 85/463장이 '층' 으로 읽혔다 — 이 글자가 보일 때만 층을 읽는다)
+OMANST_QHEAD     = "omanst_qhead"
+OMANST_QHEAD_BOX = (250, 45, 360, 90)
+OMANST_QHEAD_MATCH = 0.75
+
+
+def omanst_floor_seen(big):
+    """🏢🔎 층 목록에서 **지금 골라진 층** → (층 또는 None, 1등 밝기, 2등 밝기)."""
+    try:
+        import cv2, numpy as np
+        if big is None:
+            return None, 0.0, 0.0
+        _qh = _box_score(big, OMANST_QHEAD, OMANST_QHEAD_BOX)
+        if _qh is None or _qh < OMANST_QHEAD_MATCH:
+            return None, 0.0, 0.0                  # 지배석 '퀘스트 선택' 화면이 아니다 (또는 그림 없음)
+        b = big
+        if b.shape[1] != int(OMANST_FLOOR_W) or b.shape[0] != int(OMANST_FLOOR_H):
+            b = cv2.resize(b, (int(OMANST_FLOOR_W), int(OMANST_FLOOR_H)))
+        g = cv2.cvtColor(b, cv2.COLOR_BGR2GRAY).astype("float32")
+        x0, x1 = OMANST_HL_X
+        v = []
+        for f in range(1, 11):
+            y = int(round(OMANST_FLOOR_Y3 - (f - 3) * OMANST_FLOOR_DY))
+            v.append(float(g[max(0, y - OMANST_HL_HALF):y + OMANST_HL_HALF + 1, x0:x1].mean()))
+        o = sorted(range(10), key=lambda i: -v[i])
+        a, b2 = v[o[0]], v[o[1]]
+        if a >= OMANST_HL_MIN and a / max(1.0, b2) >= OMANST_HL_RATIO:
+            return o[0] + 1, a, b2
+        return None, a, b2
+    except Exception:
+        return None, 0.0, 0.0
+
+
 def omanst_floor_of(slot):
     """그 슬롯이 갈 층 (0 = 안함). 값, 어디서 읽었는지는 `omanst_floor_why`."""
     return omanst_floor_src(slot)[0]
@@ -10985,6 +11032,9 @@ class IslandApp(tk.Tk):
             #    "왜 5층만 고르냐" 를 눈으로 짚는 유일한 통로다.
             #    `%LOCALAPPDATA%\MoonAI\click_templates\_omanst\`
             self._omanst_shot(si, anc, slot)
+            if not self._omanst_floor_verify(key, si, slot, anc):
+                self._rlog(u"[오만의탑] 🚫 #%02d 정한 층이 아니라 **정화를 고르지 않는다** (엉뚱한 층을 받느니 안 받는다)" % (si + 1))
+                return True
             ok = bool(omanst_pick(self, anc, slot, log=self._rlog))
             if not ok:
                 # 🚫 **그 자리에서는 좌표를 절대 누르지 않는다.**
@@ -10997,6 +11047,47 @@ class IslandApp(tk.Tk):
         except Exception as e:
             try:
                 self._rlog(f"[오만의탑] 고르기 오류 — {e} · 좌표는 누르지 않는다")
+            except Exception:
+                pass
+            return True
+
+    def _omanst_floor_verify(self, key, si, slot, anc):
+        """🏢🔎 골라진 층이 슬롯에 정한 층인가 → True(맞음·모름=예전처럼 고른다) / False(다시 눌러도 다른 층)."""
+        try:
+            fl, _fw = omanst_floor_src(slot)
+            if not OMANST_FLOOR_CHECK or not fl:
+                return True
+            redo = False
+            for t in range(6):
+                if self._stop_flag:
+                    return False
+                got = grab_window(anc)
+                seen, a, b2 = omanst_floor_seen(got[0] if got else None)
+                if seen is None:
+                    if t < 2 or (redo and t < 5):
+                        time.sleep(random.uniform(0.4, 0.6))
+                        continue
+                    self._rlog(u"[오만의탑] 🔎 #%02d 골라진 층을 못 읽었다 (밝기 %.0f/%.0f) → 예전처럼 고른다 (%d층 · %s)"
+                               % (si + 1, a, b2, fl, _fw))
+                    return True
+                if seen == fl:
+                    self._rlog(u"[오만의탑] 🔎 #%02d **%d층** 골라진 것 확인 (밝기 %.0f/%.0f)%s"
+                               % (si + 1, fl, a, b2, u" · 다시 눌러서 맞췄다" if redo else u""))
+                    return True
+                if redo:
+                    self._rlog(u"[오만의탑] 🔎 #%02d 층 줄을 다시 눌렀는데도 **%d층** 이 골라져 있다 (정한 층 %d층 · %s)"
+                               % (si + 1, seen, fl, _fw))
+                    return False
+                self._rlog(u"[오만의탑] 🔎 #%02d 골라진 층이 **%d층** 이다 — 정한 층은 %d층 (%s) → 층 줄을 한 번 더 누른다"
+                           % (si + 1, seen, fl, _fw))
+                if not self._omanst_floor_click(key, si, slot, OMANST_FLOOR_IDX):
+                    return False
+                redo = True
+                time.sleep(random.uniform(0.9, 1.4))
+            return False
+        except Exception as e:
+            try:
+                self._rlog(u"[오만의탑] 🔎 층 확인 오류 — %s · 예전처럼 고른다" % e)
             except Exception:
                 pass
             return True

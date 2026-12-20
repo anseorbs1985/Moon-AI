@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 25
+APP_VERSION_N = 26
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -4293,6 +4293,15 @@ IMG_TRIES_BY = {}
 #    진짜 해결은 아래 `SLEEP_WAKE` — 자는 클라를 깨우고 시작하는 것이다.
 #    ⚠ 클로드는 사용자가 다시 요청하기 전까지 여기에 항목을 넣지 말 것.
 RETRY_FROM = {}
+# 🧚🔁 **요정쟁탈던전!! 칸5(듀펠 카드)를 못 찾으면 — 떠 있는 창을 닫고 칸2(≡)부터 한 번만 다시** (2026-12-21 사용자가 다시 요청:
+#    *"요정쟁탈던전 < 이거 클릭하면 끝까지 클릭안하고 안들어가는 케릭들이 있어"* → 제안 *"목록이 안 뜨면 창을 닫고 처음부터 한 번 더"* 에
+#    *"나머지는 위방법으로 고쳐줘"*). 📏 로컬 38OI3IM #02 (12-20 17:48) — 아이템 알림이 떠 있고 ≡ 메뉴가 안 열려 카드 목록이 없었다(0.49).
+#    · 던전 창(`dgwin_tabs`)은 떠 있다 → 칸4(특수 던전 탭)만 다시 · 아니면 `_dcs_clear`(ESC, 종료창이 뜨면 취소) 뒤 칸2~4 다시.
+#    · 딱 한 번 · 다시 해서 찾은 카드도 **어두우면(시간 없음) 안 누른다** · 끝내 못 찾으면 예전처럼 그 슬롯만 끝.
+RETRY_FROM[("fairy2", 4)] = (1, 1)
+RETRY_CLEAN = ("fairy2",)          # 되돌아가기 전에 떠 있는 창을 닫는 런처
+RETRY_TAB_J = {"fairy2": 3}        # 던전 창이 이미 떠 있으면 이 칸(0부터)만 다시 — 특수 던전 탭
+RETRY_GAP_BY = {"fairy2": (1.0, 1.6)}   # 되돌아가 누르는 칸 사이 (≡ 메뉴·창이 열리는 틈)
 RETRY_FROM_WAIT = (2.2, 3.4)   # 되돌아가 누른 뒤 이동이 끝나기를 기다리는 시간(초)
 IMG_TRIES = 3             # 못 찾으면 1~1.5초 간격으로 몇 번까지 다시 볼지.
                           # 6번은 너무 느렸다 (2026-08-28 사용자 지시로 3번)
@@ -4347,6 +4356,18 @@ SCHED_PREWAKE  = 35.0             # 초. 0 이면 미리 깨우지 않는다
 #    사이 게임 자동 절전이 걸릴 수 있다 → **옆 바에 마우스를 올리기 바로 전**(줄 클릭 2~4초 전)에 다시 본다.
 #    목록이 펼쳐진 뒤에 깨우면 목록이 닫힐 수 있어 그 앞에 둔다. 기록 태그 `[스케줄직전]`.
 SCHED_REWAKE_HOVER = True
+# 🏝🖱 **과거섬도 — 옆 바에 올리기 바로 전에 깨우고, 올린 뒤 녹화 목록이 떴나 본다** (2026-12-21 사용자: *"과거섬도 안도는 케릭들이
+#    잇어 옆에 자체를 클릭을 못하는 것들이잇어"* → 제안에 *"나머지는 위방법으로 고쳐줘"*).
+#    예전 과거섬은 칸2(옆 바 ▶)에 올린 뒤 **목록이 펼쳐졌는지 안 보고** 칸3 으로 갔다 — 줄 그림을 못 찾으면 등록 좌표(`ROW_FALLBACK`)를
+#    빈자리에 누르고 '클릭2 ✔' 로 끝나, 실제로는 녹화가 안 돌았다. 스케줄에 있는 직전 깨우기도 없었다.
+#    · 올리기 전: `_sched_wake(tag="과거섬직전")` (자고 있을 때만 깨운다)
+#    · 올린 뒤: 그 클라의 녹화 목록 창(`fav_hwnd_for`)이 없으면 마우스를 옆으로 뺐다가 **다시 올린다** (최대 `PAST_FAV_RETRY` 번)
+#    · 그래도 안 뜨면 기록(`[past] 🖱 목록 안 뜸`)을 남기고 예전처럼 칸3 을 누른다 (🚫 `ROW_FALLBACK` 사용자 지시 — 안 누르고 건너뛰지 않는다)
+#    · 문제 줄이 있으면 끝에 `diag/` 로 올린다 (`_past_diag`).
+PAST_REWAKE_HOVER = True
+PAST_FAV_CHECK    = True
+PAST_FAV_RETRY    = 2
+PAST_FAV_WAIT     = (1.6, 2.6)     # 다시 올린 뒤 목록이 뜨기를 기다리는 시간
 # 🎬 **녹화 중 절전이 보이면 그 클라만 다시** (2026-12-16 · 2번). 줄을 누른 뒤 SCHED_WATCH_SEC 동안
 #    SCHED_WATCH_GAP 초마다 그 클라를 찍어(누르지 않음) 절전 화면이면 '씹힘'. 스케줄이 다 끝나면 녹화가 끝나길
 #    기다렸다가 씹힌 클라만 깨우고 → 떠 있는 창을 닫고(_dcs_clear · 종료창 확인) → 처음부터 다시 (SCHED_RETRY_MAX 번).
@@ -8661,6 +8682,32 @@ def dcs_plan(found, few=()):
 DCS_HUD_MATCH = 0.60          # 📏 보통 화면 0.79~1.00 · 창에 덮임/절전 0.28~0.39
 DCS_HUD_BOX = (420, 0, 546, 42)   # 546 창 기준 — 오른쪽 위 단추 줄
 _DCS_HUD = [None, 0.0]
+
+
+DGWIN_MATCH = 0.80             # 📏 던전 창 왼쪽 탭(dgwin_tabs) — 월드던전 14장·특수던전 20장 0.99↑ · 그 밖 410장 최고 0.34
+DGWIN_BOX = (0, 70, 110, 190)  # 546 창 기준
+
+
+def dgwin_seen(big):
+    """🗂 던전 창(특수/월드 던전 목록)이 떠 있나 → True/False · 그림이 없거나 못 재면 None (2026-12-21)."""
+    try:
+        import cv2, numpy as np
+        p = os.path.join(IMG_DIR, "dgwin_tabs.png")
+        if not os.path.exists(p) or big is None:
+            return None
+        t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_GRAYSCALE)
+        if t is None:
+            return None
+        b = big
+        if b.shape[1] != 546:
+            b = cv2.resize(b, (546, max(1, int(round(b.shape[0] * 546.0 / b.shape[1])))))
+        x0, y0, x1, y1 = DGWIN_BOX
+        r = cv2.cvtColor(b[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        if r.shape[0] < t.shape[0] or r.shape[1] < t.shape[1]:
+            return None
+        return float(cv2.matchTemplate(r, t, cv2.TM_CCOEFF_NORMED).max()) >= DGWIN_MATCH
+    except Exception:
+        return None
 
 
 def dcs_hud_seen(big):
@@ -29735,6 +29782,20 @@ class App(tk.Tk):
         stop = f"_{fkey}_stop"
         cl = (slot or {}).get("coords") or []
         best = sc0
+        if fkey in RETRY_CLEAN:
+            # 🧚🔁 되돌아가기 전에 화면 정리 (2026-12-21) — 던전 창이 떠 있으면 탭만 · 아니면 떠 있는 창을 닫고 칸2 부터
+            try:
+                _anc = slot_anchor(slot) or coord
+                _dg = dgwin_seen(grab_window(_anc))
+                if _dg is True and fkey in RETRY_TAB_J:
+                    back = RETRY_TAB_J[fkey]
+                    click_log(f"{fkey} [{nm}] 🔄 던전 창은 떠 있는데 카드를 못 찾았다 → 좌표{back+1}(탭)만 다시")
+                else:
+                    self._dcs_clear(_anc, f"[{nm}]", first=True, who=fkey)
+                    nap(random.uniform(0.4, 0.8))
+            except Exception as _e:
+                click_log(f"{fkey} [{nm}] 🔄 다시 하기 전 정리 오류 {_e!r} — 그대로 다시 한다")
+        _rgap = RETRY_GAP_BY.get(fkey, (0.5, 0.9))
         for _r in range(times):
             if getattr(self, stop, False):
                 return None, None, best
@@ -29749,7 +29810,7 @@ class App(tk.Tk):
                 self._click_log(fkey, b, c, slot, f"다시({_r+1}/{times})")
                 click_at(*c)
                 _did.append(b + 1)
-                nap(random.uniform(0.5, 0.9))
+                nap(random.uniform(*_rgap))
             if not _did:
                 click_log(f"{fkey} [{nm}] 🔄 좌표{back+1}~{j} 에 등록된 좌표가 없어 "
                           f"되돌아갈 수 없음 — 이 슬롯 중단")
@@ -30226,6 +30287,15 @@ class App(tk.Tk):
                 #    이동을 다시 시키는 쪽이 맞다. 그래도 못 찾으면 아래로 내려가
                 #    **예전처럼 이 슬롯만 중단**한다.
                 ix, iy, sc = self._retry_from_prev(fkey, j, coord, slot, nm, sc)
+                if ix is not None and (fkey, j) in IMG_WHOLE_STRICT:
+                    # 🌑 다시 해서 찾은 카드도 어두우면(시간 없음) 안 누른다 (2026-12-21)
+                    _dim2, _drt2 = fy_card_dim(fkey, j, ix, iy)
+                    self._fy_card_diag(fkey, j, coord, nm, ix, iy, sc,
+                                       (f"🌑 다시 해서 찾았지만 어두운 카드 (밝기 {_drt2:.2f}) → 안 누르고 이 슬롯 끝"
+                                        if _dim2 else "🔄 칸2부터 다시 해서 찾음"))
+                    if _dim2:
+                        self._note(fkey, nm, f"좌표{j+1} 던전 시간 없음 (어두운 카드 · 다시 한 뒤)")
+                        return "이미지없음"
             if ix is None:
                 save_miss_shot(fkey, j, coord)      # 뭘 봤는지 사진으로 남긴다
                 _bx = search_box(fkey, j, coord)
@@ -51101,11 +51171,17 @@ class App(tk.Tk):
                     nap(random.uniform(3.0, 6.0) + random.uniform(EXTRA_GAP_MIN, EXTRA_GAP_MAX))
                 if self._past_stop: break
                 if coords[1]:
+                    if PAST_REWAKE_HOVER:      # 😴 옆 바에 올리기 바로 전 (2026-12-21)
+                        self._sched_wake(si, coords[0], name, tag="과거섬직전", on=True)
                     self.status.set(f"🏝 [{name}] 마우스 이동...")
-                    self._hover_move("past", coords[1], name, si=si,
-                                     move_fn=lambda x, y: pyautogui.moveTo(x, y))
+                    _hv = self._hover_move("past", coords[1], name, si=si,
+                                           move_fn=lambda x, y: pyautogui.moveTo(x, y))
                     _step.append("마우스올림")
                     nap(random.uniform(3.0, 5.0) + random.uniform(EXTRA_GAP_MIN, EXTRA_GAP_MAX))
+                    if self._past_stop: break
+                    _fv = self._past_fav_check(si, name, coords, _hv)
+                    if _fv is not None:
+                        _step.append(_fv)
                 if self._past_stop: break
                 if len(coords) > 2 and coords[2]:
                     self.status.set(f"🏝 [{name}] 클릭2...")
@@ -51126,6 +51202,7 @@ class App(tk.Tk):
             else:
                 click_log(f"[past] ✅ 끝 — {_done}/{len(targets)}개 "
                           f"({time.time()-_t0:.0f}초)")
+            threading.Thread(target=self._past_diag, args=(_t0,), daemon=True).start()   # 🩺 문제 줄이 있으면 diag/past
             self.status.set("✔ 과거의말하는섬 완료!")
         except Exception as e:
             # 🚨 예전엔 상태줄에만 적었다. 실행하면 창을 최소화하므로 **아무도 못 본다**
@@ -51138,6 +51215,71 @@ class App(tk.Tk):
             self.after(0, self._restore_back)
             self._set_btn("btn_past_run", state="normal", bg="#c0392b", text="▶  실행")
             self._set_btn("btn_past_stop", state="disabled")
+
+    def _past_fav_check(self, si, name, coords, hv=None):
+        """🏝🖱 옆 바에 올린 뒤 **녹화 목록이 떴나** — 안 떴으면 마우스를 뺐다가 다시 올린다 → 기록용 글자 (안 봤으면 None)."""
+        try:
+            if not PAST_FAV_CHECK or not (len(coords) > 2 and coords[2]):
+                return None
+            hw = self._hover_slot_hwnd(si)
+            if not hw:
+                return None
+            if fav_hwnd_for(hw):
+                return None                       # 떴다 — 예전 그대로
+            pt = hv if (hv and len(hv) >= 2) else coords[1]
+            for k in range(PAST_FAV_RETRY):
+                if self._past_stop:
+                    return None
+                click_log(f"[past] 🖱 #{si+1:02d} [{name}] 옆 바에 올렸는데 녹화 목록이 안 떴다 "
+                          f"→ 마우스를 뺐다가 다시 올린다 ({k+1}/{PAST_FAV_RETRY})")
+                try:
+                    pyautogui.moveTo(int(pt[0]) - random.randint(60, 110), int(pt[1]) + random.randint(-15, 15),
+                                     duration=random.uniform(0.12, 0.25))
+                    nap(random.uniform(0.4, 0.8))
+                except Exception:
+                    pass
+                if k == PAST_FAV_RETRY - 1:
+                    self._sched_wake(si, coords[0], name, tag="과거섬직전", on=True)
+                pt2 = self._hover_move("past", coords[1], name, si=si,
+                                       move_fn=lambda x, y: pyautogui.moveTo(x, y, duration=random.uniform(0.15, 0.3)))
+                if pt2:
+                    pt = pt2
+                nap(random.uniform(*PAST_FAV_WAIT))
+                if fav_hwnd_for(hw):
+                    click_log(f"[past] 🖱 #{si+1:02d} [{name}] 다시 올려서 녹화 목록이 떴다 ✔")
+                    return f"목록 다시 올려 뜸({k+1})"
+            click_log(f"[past] 🖱 #{si+1:02d} [{name}] 목록 안 뜸 — {PAST_FAV_RETRY + 1}번 올려도 녹화 목록이 안 떴다 "
+                      f"→ 예전처럼 칸3 을 누른다 (녹화가 안 돌았을 수 있다)")
+            return "🚨목록 안 뜸"
+        except Exception as e:
+            try:
+                click_log(f"[past] 🖱 #{si+1:02d} 목록 확인 오류 {e!r}")
+            except Exception:
+                pass
+            return None
+
+    def _past_diag(self, t0):
+        """🩺 이번 과거섬 실행에 문제 줄(목록 안 뜸·줄 못 찾음·올릴 그림 못 찾음·오류)이 있으면 `diag/past` 로 올린다 — 누르는 것 없음."""
+        try:
+            import socket
+            lp = os.path.join(LOCAL_DATA, "click_log.txt")
+            if not os.path.exists(lp):
+                return
+            with open(lp, encoding="utf-8", errors="replace") as f:
+                rows = [x.rstrip() for x in f][-4000:]
+            st = time.strftime("%m-%d %H:%M:%S", time.localtime(t0 - 5))
+            mine = [x for x in rows if x[:14] >= st and ("[past]" in x or "과거섬직전" in x)]
+            bad = [x for x in mine if any(k in x for k in ("목록 안 뜸", "못 찾", "안 떴다", "오류", "못 눌렀다"))]
+            if not bad:
+                return
+            L = ["컴퓨터: " + socket.gethostname(), "올린 때: " + time.strftime("%Y-%m-%d %H:%M:%S"), "",
+                 "[이번 과거섬 실행 — 문제 줄 %d개]" % len(bad)] + bad + ["", "[이번 실행 전체]"] + mine[-300:]
+            share_diag("past", L)
+        except Exception as e:
+            try:
+                click_log("[진단공유] 과거섬 진단 실패 %r" % (e,))
+            except Exception:
+                pass
 
     def _reg_past_click(self, slot_idx, click_idx):
         self._reg_past_slot_idx  = slot_idx
