@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 24
+APP_VERSION_N = 25
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -50136,7 +50136,8 @@ class App(tk.Tk):
                 last = {}
             with open(lp, encoding="utf-8", errors="replace") as f:
                 rows = [x.rstrip() for x in f]
-            keyw = ("[라스타]", "라스타바드", "[전환]", "🅰", "통제실", "결투장")
+            keyw = ("[라스타]", "라스타바드", "[전환]", "🅰", "통제실", "결투장",
+                    "[다시]", "🚪", "🏴", "[오만의탑]")      # 🩺 2026-12-21 — 카드·덮은 창·오만의탑 층도
             hits = [x for x in rows if any(k in x for k in keyw)]
             if not hits or hits[-1] == last.get("tail"):
                 return                                    # 새 라바 줄이 없다
@@ -50175,7 +50176,7 @@ class App(tk.Tk):
             except Exception:
                 _rs = []
             L += [x for x in rows if any(kw in x for kw in keyw2)
-                  or ("토요일_악몽의섬" in x and any(r in x for r in _rs))][-500:]
+                  or ("토요일_악몽의섬" in x and any(r in x for r in _rs))][-700:]
             shots = []
             try:
                 d = os.path.join(LOCAL_DATA, "click_templates", "_rasta")
@@ -50186,6 +50187,14 @@ class App(tk.Tk):
                     shots.append((q, os.path.basename(q)[:-4]))
             except Exception:
                 pass
+            # 🩺 카드 판단 화면(_card: 다 쓴 카드·흐림·다시·덮은 창) · 오만의탑 층 화면(_omanst) 최근 3장씩 (2026-12-21)
+            for _sub in ("_card", "_omanst"):
+                try:
+                    _d2 = os.path.join(LOCAL_DATA, "click_templates", _sub)
+                    for q in sorted(_gl.glob(os.path.join(_d2, "*.png")), key=os.path.getmtime)[-3:]:
+                        shots.append((q, _sub.strip("_") + "_" + os.path.basename(q)[:-4]))
+                except Exception:
+                    pass
             if share_diag("rasta", L, shots):
                 try:
                     with open(sp, "w", encoding="utf-8") as f:

@@ -2824,6 +2824,186 @@ def esc_img_path(n):
     return os.path.join(IMG_DIR, "esc_%02d.png" % (n + 1))
 
 
+# 🃏🌫 **다 쓴 카드는 흐려지는 게 아니라 목록 뒤로 밀려 첫 화면에서 사라진다** (2026-12-21 사용자:
+#    *"악몽의섬 누르면 라바면 라바 가야하고 전부 다 끝나면 해적섬도 가야하는데 그냥 라바는 생략하고 그때부터 멈춰있어"*).
+#    📏 로컬 12-19·12-20 기록: 다 쓴 악몽의섬 '흐림' 0.65·0.69 · 다 쓴 라스타바드 0.63·0.66 — 그런데 그 화면(메인 `_card` 14장)에는
+#       그 카드가 **아예 없다** (해적섬부터 시작 · 섬던전.md: *"이용 시간이 끝난 카드는 뒤로 밀린다"*). 점수는 다른 카드에 헛걸린 값이다.
+#       → 기준(0.70)을 낮추는 대신: **목록은 떠 있는데(다른 카드가 기준 이상) 그 카드만 첫 화면에 없고, 0.6~0.9초 뒤 다시 찍어도 같으면
+#       = 다 쓴 카드**로 본다. 목록이 안 떠 있으면 예전처럼 '모름'.
+#    ⚠ 라바 슬롯은 라스타바드 카드에 ⭐ 를 눌러 첫 화면에 두어야 한다 (⭐ 없이 2쪽에 있으면 다 쓴 것으로 본다 · 11-14 기록과 같은 조건).
+CARD_GONE_ON  = True
+CARD_GONE_GAP = (0.6, 0.9)
+# 🚪🖥 **악몽의섬 — 화면을 덮은 창이 있으면 ESC 로 닫고 시작한다** (2026-12-21 사용자: *"악몽의섬할때 화면에 뭔가 켜져 잇거나
+#    다른거 클릭되어있으면은 너가 취소하고 처음부터 눌러줘야하는데 … 상점이나 그러면 악몽의섬을 들어갈수가없어서 못들어가는 경우가 태반"*).
+#    예전 창 닫기(`esc_01·02`)는 가방 탭줄·상점 한 줄 두 장뿐이라 창고·다른 창은 그대로 두고 진행했다.
+#    덮었나 = ① 오른쪽 위 단추 줄(`dcs_hud` · 런처와 같은 그림) < 0.60 **또는** ② 던전 창 왼쪽 탭(`dgwin_tabs`) ≥ 0.80
+#             **또는** ③ ≡ 메뉴 판(`xreg_menu`) ≥ 0.85 → ESC (최대 3번 · 0.35~0.6초 뒤 다시 찍어 같을 때만).
+#    📏 `dcs_hud` — 필드 131장 0.81↑ · 월드던전 창 0.41~0.81 · 상점 0.43 · 창고 0.34 · 가방 0.28~0.34 · 보석 창 0.26.
+#       `dgwin_tabs`(546 창에서 자른 '시련/파티/시즌 던전' 탭 76x84) — 월드던전 14장 0.99~1.00 · 특수던전 20장 0.99 ·
+#       그 밖의 화면 410장 최고 0.34.
+#    🚫 어두우면(로딩·절전) · 절전 그림이 보이면 누르지 않는다. 3번에도 안 닫히면 예전처럼 그대로 진행한다.
+HUD_CLEAN_ON   = True
+HUD_CLEAN_KEYS = ("토요일_악몽의섬",)
+HUD_MATCH      = 0.60
+HUD_BOX        = (420, 0, 546, 42)      # 546x307 창 기준
+HUD_ESC_MAX    = 3
+HUD_DARK       = 22                     # 화면 평균 밝기가 이보다 낮으면 로딩·절전 — 누르지 않는다
+DGWIN_TPL      = "dgwin_tabs"
+DGWIN_BOX      = (0, 70, 110, 190)
+DGWIN_MATCH    = 0.80
+# 🔁 **카드 목록이 안 떠 있으면 한 번만 처음(칸2)부터 다시** (같은 날 같은 말씀 — *"취소하고 처음부터 눌러줘야"*).
+#    칸6(카드)에서 갈 카드를 못 정했는데 **월드던전 카드가 하나도 안 보이면** = 앞 칸(≡·던전·월드 탭)이 씹혔다:
+#    · 던전 창은 떠 있다(특수던전 탭 등) → 칸5(월드 탭)만 다시
+#    · 아니면 덮은 창을 ESC 로 정리하고 칸2~5 를 다시 → 칸6 을 한 번 더.  같은 슬롯은 `CARD_REDO_COOL` 초 안에 한 번만.
+CARD_REDO_ON   = True
+CARD_REDO_COOL = 600
+_GRAY_T = {}
+
+
+def _gray_tpl(name):
+    """click_templates 의 그림을 흑백으로 (바뀌면 다시 읽는다) — 없으면 None."""
+    try:
+        import cv2, numpy as np
+        p = os.path.join(IMG_DIR, name + ".png")
+        if not os.path.exists(p):
+            return None
+        mt = os.path.getmtime(p)
+        c = _GRAY_T.get(name)
+        if c and c[1] == mt:
+            return c[0]
+        t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+        if t is None:
+            return None
+        g = cv2.cvtColor(t, cv2.COLOR_BGR2GRAY)
+        _GRAY_T[name] = (g, mt)
+        return g
+    except Exception:
+        return None
+
+
+def _box_score(big, name, box):
+    """546 창으로 맞춘 뒤 box 안에서 그 그림의 최고 점수 (흑백) — 못 재면 None."""
+    try:
+        import cv2
+        tg = _gray_tpl(name)
+        if tg is None or big is None:
+            return None
+        b = big
+        if b.shape[1] != 546:
+            b = cv2.resize(b, (546, max(1, int(round(b.shape[0] * 546.0 / b.shape[1])))))
+        x0, y0, x1, y1 = box
+        r = cv2.cvtColor(b[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY)
+        if r.shape[0] < tg.shape[0] or r.shape[1] < tg.shape[1]:
+            return None
+        return float(cv2.matchTemplate(r, tg, cv2.TM_CCOEFF_NORMED).max())
+    except Exception:
+        return None
+
+
+def screen_cover(big):
+    """🚪 화면을 덮은 창이 있나 → (덮였나 True/False · 모르면 None, 설명)."""
+    h = _box_score(big, "dcs_hud", HUD_BOX)
+    if h is None:
+        return None, u"오른쪽 위 단추 그림 없음"
+    d = _box_score(big, DGWIN_TPL, DGWIN_BOX)
+    m = menu_open_score(big)
+    why = []
+    if h < HUD_MATCH:
+        why.append(u"오른쪽 위 단추 %.2f" % h)
+    if d is not None and d >= DGWIN_MATCH:
+        why.append(u"던전 창 %.2f" % d)
+    if m >= MENU_MATCH:
+        why.append(u"≡ 메뉴 %.2f" % m)
+    if why:
+        return True, u" · ".join(why)
+    return False, u"단추 %.2f" % h
+
+
+def _card_band(big):
+    """카드 제목 줄 띠 → (띠, 띠 x 시작, 세로 배율, 기준)."""
+    area, thr, _c, base = card_meta()
+    H, W = big.shape[:2]
+    kx = (W / base[0]) if (base and base[0] > 0) else 1.0
+    ky = (H / base[1]) if (base and base[1] > 0) else 1.0
+    bx0 = 0
+    band = big
+    if area:
+        dx, dy, w, h = area
+        bx0, by0 = max(0, int(dx * kx)), max(0, int(dy * ky))
+        bx1, by1 = min(W, int((dx + w) * kx)), min(H, int((dy + h) * ky))
+        if bx1 - bx0 > 8 and by1 - by0 > 8:
+            band = big[by0:by1, bx0:bx1]
+    return band, bx0, ky, thr
+
+
+def _card_score(band, ky, name):
+    """띠 안에서 그 카드(덧판 포함)의 최고 점수."""
+    import cv2, numpy as np
+    best = -1.0
+    for _p in card_img_all(name):
+        t0 = cv2.imdecode(np.fromfile(_p, np.uint8), cv2.IMREAD_COLOR)
+        if t0 is None:
+            continue
+        for k in (ky, ky * 0.97, ky * 1.03, 1.0):
+            th, tw = int(round(t0.shape[0] * k)), int(round(t0.shape[1] * k))
+            if th < 4 or tw < 4 or th > band.shape[0] or tw > band.shape[1]:
+                continue
+            t2 = t0 if abs(k - 1.0) < 1e-6 else cv2.resize(t0, (tw, th))
+            best = max(best, float(cv2.matchTemplate(band, t2, cv2.TM_CCOEFF_NORMED).max()))
+    return best
+
+
+def card_list_seen(big):
+    """🃏 월드던전 카드 목록이 떠 있나 → (떴나, 가장 잘 맞은 카드, 점수). 등록된 카드 중 하나라도 기준 이상이면 떴다."""
+    try:
+        band, _bx, ky, thr = _card_band(big)
+        top = (u"", -1.0)
+        for nm in card_list():
+            v = _card_score(band, ky, nm)
+            if v > top[1]:
+                top = (nm, v)
+            if v >= thr:
+                return True, nm, v
+        return False, top[0], top[1]
+    except Exception:
+        return None, u"", -1.0
+
+
+def card_gone(name, anchor, big=None):
+    """🃏🌫 목록은 떠 있는데 **그 카드만 첫 화면에 없다** → 다 쓴 카드(뒤로 밀림)면 설명 · 아니면 ''.
+    두 번(0.6~0.9초 간격) 찍어 둘 다 같을 때만."""
+    if not CARD_GONE_ON or not anchor:
+        return u""
+    try:
+        if big is None:
+            got = grab_window(anchor)
+            if not got:
+                return u""
+            big = got[0]
+        seen, who, sv = card_list_seen(big)
+        if not seen:
+            return u""
+        band, _bx, ky, thr = _card_band(big)
+        s1 = _card_score(band, ky, name)
+        if s1 >= thr:
+            return u""
+        time.sleep(random.uniform(*CARD_GONE_GAP))
+        got2 = grab_window(anchor)
+        if not got2:
+            return u""
+        b2 = got2[0]
+        seen2, who2, sv2 = card_list_seen(b2)
+        band2, _bx2, ky2, thr2 = _card_band(b2)
+        s2 = _card_score(band2, ky2, name)
+        if not seen2 or s2 >= thr2:
+            return u""
+        _card_save(b2, u"gone_%s" % name)
+        return (u"첫 화면에 없다 — 목록은 떠 있다(%s %.2f) · '%s' %.2f→%.2f → 다 쓴 카드(뒤로 밀림)"
+                % (who2, sv2, name, max(s1, 0), max(s2, 0)))
+    except Exception:
+        return u""
+
+
 def esc_list():
     return [p for p in (esc_img_path(n) for n in range(ESC_MAX)) if os.path.exists(p)]
 
@@ -3044,6 +3224,9 @@ def card_open_one(name, anchor):
                 if mx > best[0]:
                     best = (float(mx), ml, (tw, th))
         if best[1] is None or best[0] < thr:
+            _gn = card_gone(name, anchor, big)       # 🃏🌫 목록은 떴는데 이 카드만 없다 = 다 쓴 카드 (2026-12-21)
+            if _gn:
+                return False, _gn
             return None, u"화면에서 못 찾음 (최고 %.2f)" % max(best[0], 0)
         cx = bx0 + best[1][0] + best[2][0] // 2
         lk, lv = card_is_locked(big, cx)
@@ -9896,6 +10079,66 @@ class IslandApp(tk.Tk):
             return None
 
     def _card_do(self, key, j, si, slot, coords, name, lbl):
+        """🃏 카드 칸 — 못 정했는데 **카드 목록이 아예 안 떠 있으면** 앞 칸을 한 번 다시 하고 또 본다 (2026-12-21 · `CARD_REDO_ON`)."""
+        ok = self._card_do1(key, j, si, slot, coords, name, lbl)
+        if ok or self._stop_flag or not CARD_REDO_ON or key not in HUD_CLEAN_KEYS or j < 1:
+            return ok
+        try:
+            anc = coords[j] if (j < len(coords) and coords[j]) else next((c for c in coords if c), None)
+            if not anc:
+                return ok
+            got = grab_window(anc)
+            if not got:
+                return ok
+            big = got[0]
+            _ls, _lw, _lv = card_list_seen(big)
+            if _ls is not False:
+                return ok                    # 목록은 떠 있었다(또는 모름) — 정말 갈 데가 없거나 잠긴 것
+            _rd = getattr(self, "_card_redo_t", None)
+            if _rd is None:
+                self._card_redo_t = _rd = {}
+            if time.time() - _rd.get((key, si), 0) < CARD_REDO_COOL:
+                self._rlog(u"[다시] %s #%02d 카드 목록이 또 안 떴다 — 이미 한 번 다시 했다 → 이 슬롯 중단" % (key, si + 1))
+                return ok
+            _rd[(key, si)] = time.time()
+            _card_save(big, u"redo_%02d" % (si + 1))
+            labels = labels_for(key)
+            mv = MOVE_ONLY_INDICES.get(key, set())
+            _dg = _box_score(big, DGWIN_TPL, DGWIN_BOX)
+            if _dg is not None and _dg >= DGWIN_MATCH:
+                jl = [j - 1]
+                self._rlog(u"[다시] %s #%02d 던전 창은 떠 있는데 월드던전 카드가 안 보인다 (던전 창 %.2f · 카드 최고 %s %.2f) "
+                           u"→ %d번(탭)만 다시 누르고 카드를 다시 본다" % (key, si + 1, _dg, _lw, max(_lv, 0), j))
+            else:
+                jl = list(range(1, j))
+                self._rlog(u"[다시] %s #%02d 카드 목록이 안 떴다 (카드 최고 %s %.2f) → 덮은 창을 닫고 "
+                           u"**2번부터 %d번까지 다시** 누른 뒤 카드를 다시 본다" % (key, si + 1, _lw, max(_lv, 0), j))
+                self._hud_clean(si, anc, name, key)
+            for jj in jl:
+                if self._stop_flag:
+                    return False
+                did = self._do_one_click(key, si, slot, jj, labels[jj], mv,
+                                         tag=f"  (#{si+1:02d} 다시 {jj+1})")
+                if did is None:
+                    self._rlog(u"[다시] %s #%02d %d번에서 멈췄다 → 이 슬롯 중단" % (key, si + 1, jj + 1))
+                    return False
+                if did:
+                    gl = slot.get("gap_list") or []
+                    g = gl[jj] if jj < len(gl) else None
+                    time.sleep(self._gap_seconds(g) * random.uniform(1.05, 1.25) * load_x())
+            if self._stop_flag:
+                return False
+            ok = self._card_do1(key, j, si, slot, coords, name, lbl)
+            self._rlog(u"[다시] %s #%02d 다시 한 결과: %s" % (key, si + 1, u"카드를 눌렀다 ✔" if ok else u"또 실패 → 이 슬롯 중단"))
+            return ok
+        except Exception as e:
+            try:
+                self._rlog(u"[다시] %s #%02d 오류 %r" % (key, si + 1, e))
+            except Exception:
+                pass
+            return ok
+
+    def _card_do1(self, key, j, si, slot, coords, name, lbl):
         """🃏 이 슬롯이 갈 **카드**를 찾아 누른다. 돌려주는 값: 계속해도 되나.
 
         카드 이름은 **슬롯**에 적어둔다 (`slot["card"]`) — 슬롯마다 갈 던전이
@@ -10062,6 +10305,19 @@ class IslandApp(tk.Tk):
             if cname and cname in _fonly and CARD_LAST_NEEDS_LOCK:
                 _prev = [n5 for n5 in _ord4 if n5 not in _fonly]
                 _nolk = [n5 for n5 in _prev[-1:] if (u"%s 🔒" % n5) not in (_w4 or u"")]
+                # 🃏🌫 '없음' = 다 쓴 카드가 목록 뒤로 밀린 것일 수 있다 → 그 카드만 다시 본다 (2026-12-21)
+                if _nolk and CARD_GONE_ON:
+                    _o5, _w5 = card_open_one(_nolk[0], anchor0)
+                    if _o5 is False:
+                        self._rlog(u"[카드] %s #%02d 🏴 '%s' 는 %s → **해적섬으로 간다**"
+                                   % (key, si + 1, _nolk[0], _w5))
+                        _nolk = []
+                    elif _o5 is True:
+                        self._rlog(u"[카드] %s #%02d 🏴 다시 보니 '%s' 가 열려 있다 (%s) → 그쪽으로 간다"
+                                   % (key, si + 1, _nolk[0], _w5))
+                        cname, _w4 = _nolk[0], u"다시 봄 — %s 열림(%s)" % (_nolk[0], _w5)
+                        _why_c = _w4
+                        _nolk = []
                 if _nolk:
                     self._status.set(f"🏴 [{name}] {lbl} — {_nolk[0]} 카드가 안 보여 해적섬으로 가지 않습니다")
                     self._rlog(u"[카드] %s #%02d 🏴 해적섬은 맨 끝인데 **'%s' 카드가 잠긴 것을 못 봤다** "
@@ -10133,7 +10389,71 @@ class IslandApp(tk.Tk):
                    f"(최고 {best:.2f}) → 이 슬롯 중단")
         return False
 
-    def _esc_close(self, si, anc, name=""):
+    def _esc_close(self, si, anc, name="", key=""):
+        """🚪 슬롯 시작 전 창 닫기 — 예전 그림(가방·상점) 닫기 + 악몽의섬은 덮은 창 정리(`_hud_clean`, 2026-12-21)."""
+        self._esc_close_tpl(si, anc, name)
+        try:
+            self._hud_clean(si, anc, name, key)
+        except Exception:
+            pass
+
+    def _hud_clean(self, si, anc, name="", key=""):
+        """🚪🖥 화면을 덮은 창(상점·창고·가방·던전 창·≡ 메뉴 …)이 남아 있으면 ESC 로 닫는다 (최대 `HUD_ESC_MAX` 번).
+        돌려주는 값: True 깨끗함 · False 안 닫힘(그대로 진행) · None 모름/안 봄."""
+        if not HUD_CLEAN_ON or key not in HUD_CLEAN_KEYS or not anc:
+            return None
+        try:
+            import numpy as np
+            for t in range(HUD_ESC_MAX + 1):
+                if self._stop_flag:
+                    return None
+                got = grab_window(anc)
+                if not got:
+                    return None
+                cv_, why = screen_cover(got[0])
+                if cv_ is None:
+                    return None
+                if cv_:
+                    time.sleep(random.uniform(0.35, 0.6))      # 잠깐 뒤 다시 — 닫히는 중·로딩일 수 있다
+                    got = grab_window(anc)
+                    if not got:
+                        return None
+                    cv_, why = screen_cover(got[0])
+                    if cv_ is None:
+                        return None
+                if not cv_:
+                    if t:
+                        self._rlog(f"🚪 #{si+1:02d} {name} 덮은 창이 닫혔다 ({t}번째 ESC · {why})")
+                    return True
+                big = got[0]
+                if float(np.mean(big)) < HUD_DARK:
+                    self._rlog(f"🚪 #{si+1:02d} {name} 화면이 어둡다(로딩·절전) — ESC 를 누르지 않는다 ({why})")
+                    return None
+                _sl, _sv = sleep_seen(anc)
+                if _sl and _sv >= 0:
+                    self._rlog(f"🚪 #{si+1:02d} {name} 절전 화면이다 — ESC 를 누르지 않는다 ({why})")
+                    return None
+                if t >= HUD_ESC_MAX:
+                    break
+                if t == 0:
+                    _card_save(big, u"cover_%02d" % (si + 1))
+                self._focus_client(si, anc)
+                time.sleep(random.uniform(0.12, 0.22))
+                _send_scan_key([0x01], True)
+                time.sleep(random.uniform(0.06, 0.11))
+                _send_scan_key([0x01], False)
+                self._rlog(f"🚪 #{si+1:02d} {name} 화면을 덮은 창이 있다 ({why}) → ESC ({t+1}/{HUD_ESC_MAX})")
+                time.sleep(random.uniform(0.5, 0.85))
+            self._rlog(f"🚪 #{si+1:02d} {name} ESC {HUD_ESC_MAX}번에도 덮은 창이 안 없어졌다 — 그대로 진행한다")
+            return False
+        except Exception as e:
+            try:
+                self._rlog(f"🚪 #{si+1:02d} 덮은 창 정리 오류: {e}")
+            except Exception:
+                pass
+            return None
+
+    def _esc_close_tpl(self, si, anc, name=""):
         """🚪 그 클라에 창이 열려 있으면 **ESC 한 번**으로 닫는다 (슬롯 시작 전).
 
         2026-10-17 사용자: "인벤토리가 열려 있으면 ESC 를 한 번 누르고 다음 걸
@@ -11308,7 +11628,7 @@ class IslandApp(tk.Tk):
             return False
         if j == 0 and self._wake_skip1(si, slot, name):
             try:
-                self._esc_close(si, self._slot_anchor(slot), name)
+                self._esc_close(si, self._slot_anchor(slot), name, key)
             except Exception:
                 pass
             return True
@@ -11404,7 +11724,7 @@ class IslandApp(tk.Tk):
             if j == 0:
                 try:
                     time.sleep(random.uniform(*ESC_AFTER_WAKE))
-                    self._esc_close(si, self._slot_anchor(slot), name)
+                    self._esc_close(si, self._slot_anchor(slot), name, key)
                 except Exception:
                     pass
         return did
@@ -12423,7 +12743,7 @@ class IslandApp(tk.Tk):
                     #       다음에** 확인을 해야 하는 거야."
                     if j == 0:
                         time.sleep(random.uniform(*ESC_AFTER_WAKE))
-                        self._esc_close(si, self._slot_anchor(slot), name)
+                        self._esc_close(si, self._slot_anchor(slot), name, key)
                     g = gl[j] if j < len(gl) else None
                     # 좌표 간 간격 10~25% 랜덤 증가 (× 녹화 없는 슬롯은 _slow 추가 완화)
                     _mult = (random.uniform(1.10, 1.25) * _slow * 1.05
