@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 23
+APP_VERSION_N = 24
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -10651,6 +10651,8 @@ FLOOR_TRIES = 3                # 못 보면 몇 번까지 다시 볼지
 # 2026-09-16 사용자 지시: "특히 용의계곡 7층에서는 좌표를 눌러서는 안 돼, 절대 오토를 누르면 안 돼."
 # 좌표1~6 까지만 하고 그 슬롯은 거기서 끝난다 (다른 슬롯은 계속).
 FLOOR_NO_AUTO = {"dragon": (7,)}
+# 🐲 층 관문 좌표(오토)를 **AUTO 빛을 보고** 누르는 기능 (2026-12-21) — `_fairy_auto` 를 쓴다
+AUTO_CHECK_GATE = ("dragon",)
 # 🚫 **확인 못 하면 안 누른다** (2026-10-05 사용자 지시: "맞는 층에서 오토 돌리라고
 #    했는데 그냥 돌려버려서 퀘스트 다 깨버린다. 강화해주라")
 #    여기 적힌 런처는 층이 **확실히 맞을 때만** 오토를 누른다.
@@ -26405,10 +26407,11 @@ class App(tk.Tk):
                 return 1.0
         return None
 
-    def _fairy_auto(self, anc, nm, stop):
+    def _fairy_auto(self, anc, nm, stop, key="fairy2"):
         """🧚 요정쟁탈던전!! 마지막 칸 뒤 — 필드에 들어왔으면 AUTO 가 꺼져 있을 때만 켠다.
-        🚫 AUTO 단추가 안 보이면(창이 덮었거나 로딩 중) 누르지 않는다 (`fy_auto_seen` 참고)."""
-        tag = f"fairy2 [{nm}]"
+        🚫 AUTO 단추가 안 보이면(창이 덮었거나 로딩 중) 누르지 않는다 (`fy_auto_seen` 참고).
+        🐲 2026-12-21 부터 **용던고고!!! 좌표7(오토)** 도 이것을 쓴다 (`key="dragon"`) — 돌려주는 값: 켜져 있으면 True."""
+        tag = f"{key} [{nm}]"
         try:
             nap(random.uniform(*FY_AUTO_FIRST))
             t0 = time.time()
@@ -26436,7 +26439,7 @@ class App(tk.Tk):
                             _d, time.strftime("%m%d_%H%M%S") + f"_fy_noauto.png"))
                 except Exception:
                     pass
-                self._note("fairy2", nm, "AUTO 단추 안 보임 — 안 누름")
+                self._note(key, nm, "AUTO 단추 안 보임 — 안 누름")
                 return
             nap(random.uniform(0.8, 1.6))
             on, cn = self._auto_on(anc)
@@ -26445,7 +26448,7 @@ class App(tk.Tk):
                 return
             if on:
                 click_log(f"{tag} 🟢 이미 AUTO 중이다 (빛 {cn}) → 누르지 않는다")
-                return
+                return True
             rc = client_rect_at(*anc)
             if not rc:
                 click_log(f"{tag} 🟢 AUTO 꺼짐 — 클라 창을 못 찾아 못 누른다")
@@ -26467,13 +26470,13 @@ class App(tk.Tk):
                 on2, cn2 = self._auto_on(anc)
                 if on2:
                     click_log(f"{tag} 🟢 AUTO 가 꺼져 있어 눌렀다 ({ax},{ay}) → **켜졌다** ✔ (빛 {cn} → {cn2})")
-                    self.status.set(f"🧚 [{nm}] AUTO 켰다")
-                    return
+                    self.status.set(f"{'🐲' if key == 'dragon' else '🧚'} [{nm}] AUTO 켰다")
+                    return True
                 if on2 is None:
                     click_log(f"{tag} 🟢 AUTO 를 눌렀는데 화면을 못 찍어 켜졌는지 모른다 — 더 안 누른다")
                     return
             click_log(f"{tag} ⚠ AUTO 를 2번 눌러도 꺼져 보인다 (빛 {cn2}) — 손으로 확인해주세요")
-            self._note("fairy2", nm, "AUTO 2번 눌러도 꺼짐")
+            self._note(key, nm, "AUTO 2번 눌러도 꺼짐")
         except Exception as e:
             click_log(f"{tag} 🟢 AUTO 확인 오류: {e!r}")
 
@@ -29703,7 +29706,10 @@ class App(tk.Tk):
                           f"(일치도 {sc:.2f}) → 좌표{r['j']+1}(오토) 누름")
                 self.status.set(f"🔁 [{r['nm']}] {r['fl']}층 확인 — 오토를 눌렀습니다")
                 self._click_log(fkey, r["j"], r["coord"], None, "클릭(다시확인)")
-                click_at(*r["coord"])
+                if fkey in AUTO_CHECK_GATE:          # 🐲 그냥 누르면 켜진 오토를 끈다 (2026-12-21)
+                    self._fairy_auto((int(r["coord"][0]), int(r["coord"][1])), r["nm"], stop, fkey)
+                else:
+                    click_at(*r["coord"])
                 self._note(fkey, r["nm"], f"🔁 다시 확인해 {r['fl']}층 맞음 → 오토 누름")
             else:
                 _no += 1
@@ -30024,6 +30030,16 @@ class App(tk.Tk):
         # 그 층이 안 보이면 **오토를 누르지 않고 이 슬롯만 끝낸다.**
         if not self._floor_ok(fkey, j, coord, slot):
             return "이미지없음"              # 이 슬롯만 끝, 다른 슬롯은 계속
+        # 🐲 **용던고고 좌표7(오토)은 그냥 누르지 않는다** (2026-12-21 사용자: *"각층이 맞았는데 오토를 안돌려"*).
+        #    좌표7 은 AUTO 켜기/끄기 단추다 — 이미 켜진 채(요정쟁탈던전·사냥 중) 순간이동하면 켜진 채 남아서
+        #    한 번 누르면 **꺼버렸고**, 이동 1초 뒤라 맵이 덜 떠서 안 먹히기도 했다.
+        #    → 요정쟁탈던전과 같은 `_fairy_auto`: AUTO 단추가 보일 때까지 기다리고 · 꺼져 있을 때만 누르고 · 켜졌는지 다시 본다.
+        #    🚫 AUTO 단추가 안 보이면 누르지 않는다 (토글이라 모르고 누르면 끈다).
+        if fkey in AUTO_CHECK_GATE and FLOOR_GATE.get(fkey) == j + 1 and coord:
+            _nmA = self._slot_label(fkey, slot) if slot is not None else "?"
+            self._click_log(fkey, j, coord, slot, "AUTO확인")
+            self._fairy_auto((int(coord[0]), int(coord[1])), _nmA, f"_{fkey}_stop", fkey)
+            return "클릭"
         # ⛔ 금지 그림 — 이게 보이면 **누르지 않고 ESC 로 취소**하고 이 슬롯을 끝낸다.
         # (재화를 쓰려는 창이 떴을 때 빠져나오는 안전장치, 2026-08-29 사용자 지시)
         if has_no_img(fkey, j) and coord:
