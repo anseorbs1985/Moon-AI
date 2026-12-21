@@ -91,13 +91,18 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 26
+APP_VERSION_N = 27
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
 APP_VERSION_FRESH_SEC = 3600
 VER_FG     = "#5dade2"     # 보통 — 어두운 바탕에서도 보이는 하늘색
 VER_FG_NEW = "#2ecc71"     # 새 버전 1시간 — 밝은 초록 (어두운 바탕에서 또렷)
+# 📏 **버전 글자 칸은 크기가 늘 같다** (2026-12-21 사용자: *"업데이트되면 굵은글씨때문에 런처 크기가 계속 변동한다"*).
+#    예전엔 새 버전 1시간 동안 10 굵게 → 지나면 8 보통으로 바뀌어 그 줄(=런처)이 커졌다 작아졌다 했다.
+#    → 글자 크기는 늘 8 (새 버전은 **같은 8 의 굵게 + 초록**) · 글자는 **고정 크기 칸**(가장 넓은 'v8.88' 굵게 기준) 안에 둔다.
+VER_FONT     = ("맑은 고딕", 8)
+VER_FONT_NEW = ("맑은 고딕", 8, "bold")
 APP_VERSION_SEEN = os.path.join(LOCAL_DATA, "version_seen.json")
 
 
@@ -15371,11 +15376,24 @@ class App(tk.Tk):
         except Exception: pass
         _om.pack(side="left", padx=(2, 0))
         # 🔢 버전 — 크기 고르기 바로 옆 (2026-12-15 사용자 · 업데이트 안 한 컴퓨터를 한눈에)
-        self._ver_lbl = tk.Label(_mt, text="v" + app_version(), font=("맑은 고딕", 8), fg=VER_FG)
+        # 📏 고정 크기 칸 — 굵게/보통·숫자가 바뀌어도 런처 크기가 안 변한다 (2026-12-21)
+        try:
+            import tkinter.font as _tkf
+            _fb = _tkf.Font(family=VER_FONT_NEW[0], size=VER_FONT_NEW[1], weight="bold")
+            _vw = _fb.measure("v8.88") + 6
+            _vh = _fb.metrics("linespace") + 2
+        except Exception:
+            _vw, _vh = 40, 16
+        _vbox = tk.Frame(_mt, width=_vw, height=_vh)
+        _vbox.pack_propagate(False)
+        _vbox.pack(side="left", padx=(4, 0))
+        self._ver_box = _vbox
+        self._ver_lbl = tk.Label(_vbox, text="v" + app_version(), font=VER_FONT, fg=VER_FG,
+                                 anchor="w", padx=0, pady=0, bd=0)
         # 🚨 2026-12-15 — 어두운 화면(_dark_apply)이 어두운 글씨색(초록 #1e8449 · 파랑)을 흰 글씨로 덮어써서
         #    사용자 화면에 초록이 안 나왔다 (*"초록색 굵은 글씨로 나오질 않는다"*) → 색을 지킨다 + 밝은 색.
         self._ver_lbl._keep_fg = True
-        self._ver_lbl.pack(side="left", padx=(4, 0))
+        self._ver_lbl.pack(fill="both", expand=True)
         # 📋 누르면 컴퓨터별 버전 목록 (2026-12-16)
         self._ver_lbl.config(cursor="hand2")
         self._ver_lbl.bind("<Button-1>", lambda e: self._ver_list_open())
@@ -16240,10 +16258,10 @@ class App(tk.Tk):
         try:
             left = app_version_fresh_left()
             if left > 0:
-                self._ver_lbl.config(fg=VER_FG_NEW, font=("맑은 고딕", 10, "bold"))
+                self._ver_lbl.config(fg=VER_FG_NEW, font=VER_FONT_NEW)
                 self.after(int(left * 1000) + 1000, self._ver_paint)
             else:
-                self._ver_lbl.config(fg=VER_FG, font=("맑은 고딕", 8))
+                self._ver_lbl.config(fg=VER_FG, font=VER_FONT)
         except Exception:
             pass
 
