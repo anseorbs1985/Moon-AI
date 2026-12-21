@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 27
+APP_VERSION_N = 28
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -4571,7 +4571,11 @@ GRID_TRIES = 3          # 한 창을 몇 번까지 다시 옮겨볼까
 GRID_SETTLE = 0.12      # 옮기고 다시 재기까지 (초)
 GRID_SLACK = 2          # 이 픽셀 안이면 맞은 것으로 본다
 GRID_FIXED = {
-    (2560, 1440): {"x0": 0, "y0": 40, "gx": 602, "gy": 347, "w": 546, "h": 307},
+    (2560, 1440): {"x0": 0, "y0": 40, "gx": 602, "gy": 347, "w": 546, "h": 307,
+                   # 📐 2026-12-22 퍼플 업데이트 — 상단바 40→44 · 옆 바 56→52 (`layout_v2.py`).
+                   #    상단바가 화면 위로 못 나가 **1줄 게임창이 y 44** 가 됐다 (2~4줄은 그대로).
+                   #    좌표도 이 자리로 옮겼으므로, 새 퍼플이면 [📐 창 전체복원] 도 1줄을 44 에 둔다.
+                   "ys_v2": (44, 387, 734, 1081)},
 }
 # 🚫 **자동 맞추기는 껐다** (2026-11-05 사용자 신고:
 #    *"재배치 아직 안 꺼진 거 같은데 **스스로 돌아버리는데**? 확대시켰는데 다시 축소시킴"*)
@@ -13278,6 +13282,8 @@ class App(tk.Tk):
         self.after(40000, self._mail_tick)          # 📬 우편 자동받기
         # 🪟 창이 틀어지면 스스로 맞춘다 (재부팅 대응 — 2026-11-04 사용자 요청)
         self._grid_auto_start()
+        # 📐 퍼플 창 모양이 바뀌었으면(상단바 44 · 옆 바 52) 좌표를 한 번 옮긴다 (2026-12-22)
+        self.after(int(random.uniform(8, 14) * 1000), self._layout_v2_tick)
         # 🗓 매주 수요일 10시 — 사람이 완전히 손을 뗐을 때만 퍼플 전환
         self.after(45000, self._base_wed_tick)
         self.after(4000, self._bot_start_watcher)
@@ -53063,18 +53069,87 @@ class App(tk.Tk):
                                   self.winfo_screenheight()))
         except Exception:
             _fx = None
+        _ys = None
         if _fx:
             x0, y0 = _fx["x0"], _fx["y0"]
             gx, gy = _fx["gx"], _fx["gy"]
             W, H = _fx["w"], _fx["h"]
+            # 📐 새 퍼플(상단바 44 · 옆 바 52)이면 줄 자리를 `ys_v2` 로 (2026-12-22)
+            try:
+                if _fx.get("ys_v2"):
+                    import layout_v2 as _lv2
+                    if _lv2.is_new(_lv2.measure()):
+                        _ys = tuple(_fx["ys_v2"])
+            except Exception:
+                _ys = None
         plan = {}
         for h, r in rows:
             ci = min(range(4), key=lambda i: abs(r[0] - (x0 + gx * i)))
+            if _ys:
+                ri = min(range(4), key=lambda i: abs(r[1] - _ys[i]))
+                plan[h] = (x0 + gx * ci, _ys[ri], W, H)
+                continue
             ri = min(range(4), key=lambda i: abs(r[1] - (y0 + gy * i)))
             plan[h] = (x0 + gx * ci, y0 + gy * ri, W, H)
         return plan, ("격자 x %d+%d씩 · y %d+%d씩 · 크기 %dx%d%s"
                       % (x0, gx, y0, gy, W, H,
                          " (코드 고정값 — 모든 컴퓨터 동일)" if _fx else " (지금 창에서 계산)"))
+
+    def _layout_v2_tick(self):
+        """📐 **퍼플 창 모양이 바뀐 것에 맞춰 coords.json 좌표를 한 번 옮긴다** (2026-12-22 사용자:
+        *"클라창 크기가 변경되었고 그에따라 그 옆에 바가 나오는게 변경되었어 이 크게에 맞춰 모든 런처의
+        좌표의 위치를 역산해줘 … 그 좌표의 바뀐 위치만 배포해줘"*).
+
+        · 무엇을 어떻게 옮기는지는 `layout_v2.py` 맨 위 설명 (게임 화면 · 상단바 · 옆 바 · 녹화 목록 줄).
+        · 16클라가 다 있고 옆 바·상단바가 **전부 새 모양**일 때만 — 옛 퍼플 컴퓨터는 안 건드린다.
+        · 끝나면 coords.json 안 `_layout_v: 2` — 다시 안 한다 (옛 좌표 사본을 되살리면 다시 한 번 옮겨진다).
+        · 무엇이 바뀌었는지는 `%LOCALAPPDATA%\\MoonAI\\layout_v2_log.txt` · 옛 파일은 `backups\\…before_layout_v2…`.
+        · 섬/던전 좌표(island_coords.json)는 **섬 실행기가 켜질 때** 스스로 옮긴다 (그 창이 좌표를 쥐고 있어서).
+        🚫 작업이 도는 중이면 미룬다 (누르는 중에 좌표가 바뀌면 안 된다). 창 재기는 스레드에서."""
+        try:
+            if getattr(self, "_lv2_done", False) or (self.cfg or {}).get("_layout_v") == 2:
+                return
+        except Exception:
+            return
+        try:
+            self.after(int(random.uniform(240, 360) * 1000), self._layout_v2_tick)   # 아직이면 4~6분 뒤 다시
+        except Exception:
+            pass
+        if getattr(self, "_lv2_inflight", False):
+            return
+        self._lv2_inflight = True
+
+        def _work():
+            try:
+                import layout_v2 as _lv2
+                geo = _lv2.measure()
+                if not _lv2.is_new(geo):
+                    return
+                why = None
+                try:
+                    why = self._press_busy()
+                except Exception:
+                    why = None
+                if why:
+                    click_log(f"[창모양] 📐 새 퍼플 창 모양 — 좌표 옮기기는 '{why}' 이 끝난 뒤로 미룬다")
+                    return
+                bk = _lv2.backup(CONFIG_FILE, "coords")
+                st = _lv2.apply_cfg_inplace(self.cfg, geo)
+                if not st:
+                    return
+                save_cfg(self.cfg)
+                self._lv2_done = True
+                click_log(f"[창모양] 📐 퍼플 창 모양이 바뀌어(상단바 {geo[0]['top'][2]} · 옆 바 {geo[0]['bar'][2]}) "
+                          f"좌표 {st['moved']}개를 옮겼다 {st['kinds']} · 1줄 게임창 y {geo[0]['g'][1]} "
+                          f"· 옛 파일 {os.path.basename(bk or '-')} · 자세히 layout_v2_log.txt")
+            except Exception as e:
+                try:
+                    click_log(f"[창모양] ⚠ 좌표 옮기기 오류 {e!r} — 좌표는 그대로")
+                except Exception:
+                    pass
+            finally:
+                self._lv2_inflight = False
+        threading.Thread(target=_work, daemon=True).start()
 
     def _grid_auto_start(self):
         """🪟 창 격자 **자동 맞추기**를 시작한다 (런처가 켜질 때 한 번 건다)."""

@@ -3992,8 +3992,20 @@ def save_counts(data):
 _LOADED_UNDER = {}
 
 
+_LV2_CHECKED = False
+
+
 def load_cfg():
-    global _LOADED_UNDER
+    global _LOADED_UNDER, _LV2_CHECKED
+    # 📐 퍼플 창 모양이 바뀌었으면(상단바 44 · 옆 바 52) **읽기 전에** 좌표를 한 번 옮긴다 (2026-12-22 · `layout_v2.py`).
+    #    여러 창이 같이 떠도 잠금 파일로 한 번만 · 파일 안 `_layout_v: 2` 가 있으면 아무것도 안 한다.
+    if not _LV2_CHECKED:
+        _LV2_CHECKED = True
+        try:
+            import layout_v2 as _lv2
+            _lv2.run_island_file(CONFIG_FILE)    # 🚫 repeat_log 에는 안 쓴다 (런처가 '섬 실행기가 돌았다' 로 본다) — layout_v2_log.txt 에 남는다
+        except Exception:
+            pass
     try:
         with open(CONFIG_FILE, encoding="utf-8") as f:
             data = json.load(f)
