@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 28
+APP_VERSION_N = 29
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -5877,7 +5877,7 @@ def side_panel_of(hwnd):
     try:
         import win32gui
         l, t, r, b = win32gui.GetWindowRect(hwnd)
-        out = [None]
+        out = [None, 0]
 
         def _cb(h, _):
             if h == hwnd or not win32gui.IsWindowVisible(h):
@@ -5890,8 +5890,14 @@ def side_panel_of(hwnd):
                 l2, t2, r2, b2 = win32gui.GetWindowRect(h)
             except Exception:
                 return
-            if abs(l2 - r) <= 8 and t2 < b and b2 > t:     # 오른쪽에 붙어 있고 세로가 겹친다
-                out[0] = h
+            # 🚨 **세로가 가장 많이 겹치는 바**를 고른다 (2026-12-22 실측 사고).
+            #    퍼플 업데이트로 옆 바가 351 높이(상단바 44 + 게임 307)가 되어 **아래 줄 바(343~694)가
+            #    위 줄 게임창(44~351) 과 8px 겹친다.** 예전엔 '조금이라도 겹치면' 마지막 것을 골라
+            #    1번 클라에 **2번 클라의 옆 바**가 잡혔다 → ▶ 를 2번 바(571,507)에 올리고 목록도 못 찾았다.
+            #    🚫 '겹치기만 하면' 으로 되돌리지 말 것.
+            ov = min(b, b2) - max(t, t2)
+            if abs(l2 - r) <= 8 and ov > out[1]:            # 오른쪽에 붙어 있고 세로가 가장 많이 겹친다
+                out[0], out[1] = h, ov
         win32gui.EnumWindows(_cb, None)
         return out[0]
     except Exception:
