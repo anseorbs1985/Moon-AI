@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 33
+APP_VERSION_N = 34
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -21599,7 +21599,43 @@ class App(tk.Tk):
     def _grid_fix_smart_run(self, tg):
         """`_grid_fix_smart` 의 실제 일 (스레드) → 상태줄 글자."""
         u = ctypes.windll.user32
+        # 🔽 **최소화된 게임 창** 먼저 펼친다 (2026-12-23 사용자: *"재배치 누르면은 위에만 재배치되고 아래있는것들 안된다"*).
+        #    최소화 창은 GetWindowRect 가 (-32000,-32000) 160x28 이라 `_get_purple_hwnds`(300x200 넘는 것만)가
+        #    **아예 못 본다** → 그 슬롯은 '창 없음' 으로 빠졌다. SW_SHOWNOACTIVATE(4) — 포커스는 안 뺏는다.
+        _icon = []
+        try:
+            def _cb(h, _):
+                try:
+                    if (u.IsWindowVisible(h) and u.IsIconic(h)
+                            and win32gui.GetClassName(h) == "GLFW30"
+                            and (win32gui.GetWindowText(h) or "").startswith("리니지")
+                            and "자동 실행" not in (win32gui.GetWindowText(h) or "")
+                            and not u.GetWindow(h, 4)):
+                        _icon.append(h)
+                except Exception:
+                    pass
+                return True
+            win32gui.EnumWindows(_cb, None)
+        except Exception:
+            pass
+        for h in _icon:
+            try:
+                u.ShowWindow(h, 4)
+            except Exception:
+                pass
+        if _icon:
+            nap(random.uniform(0.4, 0.6))
         wins = [e[0] for e in (self._get_purple_hwnds() or [])]
+        self._wfx_diag = ["=== 진단 재배치 ===", "컴퓨터: " + __import__("socket").gethostname(),
+                          f"버전: {APP_VERSION_N} · 최소화였던 창 {len(_icon)}개 펼침 · 찾은 게임 창 {len(wins)}개",
+                          "제자리: " + " ".join("#%02d(%d,%d)" % (i + 1, t[0], t[1]) for i, t in enumerate(tg)), "", "[누르기 전 창]"]
+        for h in wins:
+            try:
+                r0 = win32gui.GetWindowRect(h)
+                self._wfx_diag.append("  %s (%d,%d %dx%d) %s" % (h, r0[0], r0[1], r0[2] - r0[0], r0[3] - r0[1],
+                                                                  win32gui.GetWindowText(h)))
+            except Exception:
+                pass
         if not wins:
             return "리니지M 창을 찾을 수 없습니다."
         rect = {}
@@ -21702,6 +21738,22 @@ class App(tk.Tk):
                 click_log(f"[재배치] ⚠ 창 지정 다시 등록 실패 {e!r}")
                 _reg = 0
         click_log((f"[재배치] 📝 창 지정 {_reg}개를 지금 제자리로 다시 등록" if _reg else "[재배치] 📝 창 지정은 이미 지금 자리"))
+        try:
+            self._wfx_diag += ["", "[짝] " + " ".join("#%02d=%s" % (i + 1, pick[i]) for i in sorted(pick)),
+                               "[옮김] " + (" · ".join(det) or "없음"),
+                               "[안 간 창] " + (" ".join("#%02d" % v for v in bad) or "없음"),
+                               "[창 없는 슬롯] " + (" ".join("#%02d" % v for v in miss) or "없음"), "", "[누른 뒤 창]"]
+            for h in wins:
+                try:
+                    r9 = win32gui.GetWindowRect(h)
+                    self._wfx_diag.append("  %s (%d,%d %dx%d)" % (h, r9[0], r9[1], r9[2] - r9[0], r9[3] - r9[1]))
+                except Exception:
+                    pass
+            if time.time() - getattr(self, "_wfx_diag_t", 0) > 600:
+                self._wfx_diag_t = time.time()
+                threading.Thread(target=share_diag, args=("winfix", list(self._wfx_diag)), daemon=True).start()
+        except Exception:
+            pass
         click_log("[재배치] 🪟 틀어진 것만 — " + (f"{len(fixed)}개 맞춤: " + " · ".join(det) if fixed else "전부 제자리였다")
                   + (f" | ⚠ 안 간 창 {' '.join('#%02d' % v for v in bad)}" if bad else "")
                   + (f" | 창 없는 슬롯 {' '.join('#%02d' % v for v in miss)}" if miss else ""))
