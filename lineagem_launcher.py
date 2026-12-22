@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 29
+APP_VERSION_N = 30
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -15544,11 +15544,20 @@ class App(tk.Tk):
         #    닫기하면 전체 종료가 되거든 빨간색 버튼으로 종료!!"*) — `_lin_close_all`
         _wr = tk.Frame(_k2)
         _wr.pack(side="top", fill="x", pady=(3, 0))
-        self._wm_btn = tk.Button(_wr, text="🪟 재배치  ◀",
+        # 🪟 2026-12-22 사용자: *"재배치 … 삐뚤어진것만 고쳐줄순없냐 ? 일일이 재배치 눌러서 화면보고 위치 확인하고
+        #    고칠려니 힘드네"* · *"그냥 버튼 하나로 자동으로 틀어진것만 맞춰줬음녀 좋겠어"* ·
+        #    *"나머지는 열기 < 여기 안에 넣고 재배치에는 그 이름그대로 버튼만 누르면 맞춰지게 해줘"*
+        #    → [🪟 재배치] 는 누르면 **틀어진 창만** 제자리로 (`_grid_fix_smart`) · 예전 판은 [열기 ◀] 안에.
+        self._wm_btn = tk.Button(_wr, text="🪟 재배치",
                   font=("맑은 고딕", 8, "bold"),
                   bg="#1a5276", fg="white", activebackground="#154360",
-                  height=1, pady=2, command=self._winmgmt_win)
+                  height=1, pady=2, command=self._grid_fix_smart)
         self._wm_btn.pack(side="left", fill="x", expand=True)
+        self._wm_open_btn = tk.Button(_wr, text="열기 ◀",
+                  font=("맑은 고딕", 8, "bold"), width=5,
+                  bg="#2e4053", fg="white", activebackground="#1c2833",
+                  height=1, pady=2, command=self._winmgmt_win)
+        self._wm_open_btn.pack(side="left", padx=(2, 0))
         self._linx_btn = tk.Button(_wr, text="종료!!",
                   font=("맑은 고딕", 8, "bold"), width=4,
                   bg="#c0392b", fg="white", activebackground="#922b21",
@@ -21457,7 +21466,7 @@ class App(tk.Tk):
             try: w.destroy()
             except Exception: pass
             self._wmwin = None
-            try: self._wm_btn.config(text="🪟 재배치  ◀")
+            try: self._wm_open_btn.config(text="열기 ◀")
             except Exception: pass
             return
         w = tk.Toplevel(self); self._wmwin = w
@@ -21471,14 +21480,177 @@ class App(tk.Tk):
             tk.Label(body, text=f"판을 못 만들었다: {e}",
                      fg="#e74c3c").pack(padx=10, pady=10)
         # 🧭 **그 버튼 바로 옆**에 붙인다 — 다른 창과 **같은 도우미**를 쓴다
-        self._place_beside(w, getattr(self, "_wm_btn", None))
+        self._place_beside(w, getattr(self, "_wm_open_btn", None) or getattr(self, "_wm_btn", None))
         w.protocol("WM_DELETE_WINDOW", self._winmgmt_win)
         try:
             apply_dark(w, self.cfg.get("dark_ui", True))
         except Exception:
             pass
-        try: self._wm_btn.config(text="🪟 재배치  ▶")
+        try: self._wm_open_btn.config(text="열기 ▶")
         except Exception: pass
+
+    def _grid_targets(self):
+        """16슬롯(열 우선)의 **제자리** (x, y, w, h) — 코드 격자(`GRID_FIXED`, 새 퍼플이면 `ys_v2`).
+        해상도가 격자에 없으면 저장된 자리(`hunt_slots[i].assigned_window`). 못 정하면 None."""
+        fx = None
+        try:
+            fx = GRID_FIXED.get((self.winfo_screenwidth(), self.winfo_screenheight()))
+        except Exception:
+            fx = None
+        if fx:
+            ys = [fx["y0"] + fx["gy"] * r for r in range(4)]
+            try:
+                if fx.get("ys_v2"):
+                    import layout_v2 as _lv2
+                    if _lv2.is_new(_lv2.measure()):
+                        ys = list(fx["ys_v2"])
+            except Exception:
+                pass
+            return [(fx["x0"] + fx["gx"] * (i // 4), ys[i % 4], fx["w"], fx["h"]) for i in range(16)]
+        out = []
+        for s in (self.cfg.get("hunt_slots") or [])[:16]:
+            aw = (s or {}).get("assigned_window") or {}
+            if not all(k in aw for k in ("x", "y", "w", "h")):
+                return None
+            out.append((aw["x"], aw["y"], aw["w"], aw["h"]))
+        return out if len(out) == 16 else None
+
+    def _grid_fix_smart(self):
+        """🪟 **[재배치] — 틀어진 창만 제자리로** (2026-12-22 사용자: *"그냥 버튼 하나로 자동으로 틀어진것만
+        맞춰줬음녀 좋겠어"*).
+
+        · 제자리 = `_grid_targets` (코드 격자 — 모든 컴퓨터 같음).
+        · 어느 창이 어느 슬롯인가 = 저장된 지정(`assigned_window` 의 손잡이·제목)이 먼저, 남은 것은 **가까운 순**.
+        · 이미 맞는 창(±GRID_SLACK)은 **건드리지 않는다** · 틀어진 것만 옮기고 다시 재서 확인 (최대 GRID_TRIES).
+        · 사람이 누른 버튼이라 **키워 둔 창도** 제자리로 (2026-11-05 '수동은 시킨 대로' 와 같다).
+        🧭 창을 옮기기만 한다 — 게임에 클릭·키를 보내지 않는다 (■ 대상 아님).
+        🚫 작업이 도는 중이면 하지 않는다 (누르는 중에 창이 움직이면 엉뚱한 곳을 누른다)."""
+        try:
+            why = self._press_busy()
+        except Exception:
+            why = None
+        if why:
+            self.status.set(f"⚠ '{why}' 실행 중 — 재배치는 끝난 뒤 눌러 주세요")
+            click_log(f"[재배치] ⚠ '{why}' 실행 중이라 하지 않음")
+            return
+        tg = self._grid_targets()
+        if not tg:
+            self.status.set("⚠ 재배치 — 제자리를 정할 수 없습니다 ([열기] → 📍 위치 전체저장 먼저)")
+            return
+        try:
+            self._wm_btn.config(state="disabled", text="⏳ 재배치")
+        except Exception:
+            pass
+
+        def _work():
+            msg = ""
+            try:
+                msg = self._grid_fix_smart_run(tg)
+            except Exception as e:
+                msg = f"⚠ 재배치 오류: {e}"
+                click_log(f"[재배치] ⚠ 오류 {e!r}")
+
+            def _done():
+                try:
+                    self.status.set(msg)
+                    self._wm_btn.config(state="normal", text="🪟 재배치")
+                except Exception:
+                    pass
+            try:
+                self.after(0, _done)
+            except Exception:
+                pass
+        threading.Thread(target=_work, daemon=True).start()
+
+    def _grid_fix_smart_run(self, tg):
+        """`_grid_fix_smart` 의 실제 일 (스레드) → 상태줄 글자."""
+        u = ctypes.windll.user32
+        wins = [e[0] for e in (self._get_purple_hwnds() or [])]
+        if not wins:
+            return "리니지M 창을 찾을 수 없습니다."
+        rect = {}
+        for h in wins:
+            try:
+                rect[h] = win32gui.GetWindowRect(h)
+            except Exception:
+                pass
+        wins = [h for h in wins if h in rect]
+        slots = (self.cfg.get("hunt_slots") or [])[:16]
+        pick, used = {}, set()
+        # ① 저장된 지정(손잡이·제목)으로 확실한 것
+        for i in range(16):
+            aw = (slots[i] if i < len(slots) else {}) or {}
+            aw = aw.get("assigned_window") or {}
+            h = aw.get("hwnd")
+            if not (h in rect and h not in used):
+                h = None
+                t0 = aw.get("title")
+                if t0:
+                    for e in wins:
+                        if e in used:
+                            continue
+                        try:
+                            if win32gui.GetWindowText(e) == t0:
+                                h = e; break
+                        except Exception:
+                            pass
+            if h is not None:
+                pick[i] = h; used.add(h)
+        # ② 남은 슬롯 × 남은 창 — 제자리에 가까운 순
+        prs = sorted((abs(rect[h][0] - tg[i][0]) + abs(rect[h][1] - tg[i][1]), i, h)
+                     for i in range(16) if i not in pick for h in wins if h not in used)
+        for _d, i, h in prs:
+            if i in pick or h in used:
+                continue
+            pick[i] = h; used.add(h)
+
+        def _ok(rr, t):
+            return (abs(rr[0] - t[0]) <= GRID_SLACK and abs(rr[1] - t[1]) <= GRID_SLACK
+                    and abs((rr[2] - rr[0]) - t[2]) <= GRID_SLACK and abs((rr[3] - rr[1]) - t[3]) <= GRID_SLACK)
+
+        fixed, bad, det = [], [], []
+        order = list(pick.items())
+        random.shuffle(order)
+        for i, h in order:
+            t = tg[i]
+            r = rect[h]
+            if _ok(r, t):
+                continue
+            try:
+                if u.IsIconic(h) or u.IsZoomed(h):
+                    u.ShowWindow(h, 9)
+                    nap(random.uniform(0.2, 0.35))
+            except Exception:
+                pass
+            now = r
+            for _t in range(GRID_TRIES):
+                try:
+                    u.SetWindowPos(h, 0, t[0], t[1], t[2], t[3], 0x0004 | 0x0010)   # NOZORDER|NOACTIVATE
+                except Exception:
+                    break
+                nap(GRID_SETTLE)
+                try:
+                    now = win32gui.GetWindowRect(h)
+                except Exception:
+                    break
+                if _ok(now, t):
+                    break
+            if _ok(now, t):
+                fixed.append(i + 1)
+                det.append("#%02d (%d,%d %dx%d)→(%d,%d)" % (i + 1, r[0], r[1], r[2] - r[0], r[3] - r[1], t[0], t[1]))
+            else:
+                bad.append(i + 1)
+            nap(random.uniform(0.05, 0.12))
+        miss = [i + 1 for i in range(16) if i not in pick]
+        click_log("[재배치] 🪟 틀어진 것만 — " + (f"{len(fixed)}개 맞춤: " + " · ".join(det) if fixed else "전부 제자리였다")
+                  + (f" | ⚠ 안 간 창 {' '.join('#%02d' % v for v in bad)}" if bad else "")
+                  + (f" | 창 없는 슬롯 {' '.join('#%02d' % v for v in miss)}" if miss else ""))
+        if bad:
+            return "⚠ 재배치 — %s 는 제자리로 안 갔습니다 (클릭기록에 남았습니다)" % " ".join("#%02d" % v for v in bad)
+        if fixed:
+            return "✔ 재배치 — 틀어진 %d개만 맞췄습니다 (%s)" % (len(fixed), " ".join("#%02d" % v for v in fixed))
+        return "✔ 재배치 — 16개 전부 제자리입니다 (옮긴 것 없음)" if not miss else \
+            "✔ 재배치 — 있는 창은 전부 제자리 (창 없는 슬롯 %s)" % " ".join("#%02d" % v for v in miss)
 
     def _hero_win(self):
         """🟣 **영웅템 체크 판을 그 버튼 옆에 편다** (다시 누르면 접는다).
