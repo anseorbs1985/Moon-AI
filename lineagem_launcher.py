@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 31
+APP_VERSION_N = 32
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -771,6 +771,10 @@ ENTER_LOGIN_WAIT = (3.0, 4.2)   # 가운데를 누른 뒤 캐릭터 선택이 �
 #    전부 화면이 켜지면은 다음 걸 진행하면 좋겠어"*). 늦게 뜨는 클라를 안 기다려
 #    **3개를 통째로 놓친 사고**가 있었다 — 이 기다림을 빼지 말 것.
 ENTER_WAIT_N      = 16          # 바라는 클라 수
+# 🕳 **접속 끝에 빈 자리가 있으면 퍼플에서 다시 띄운다** (2026-12-22 사용자: *"접속에 실패한거 잇으면 전부 다 접속햇으면
+#    너가 빈 클라들 확인해서 퍼플에서 다시 접속을 해줘"*) — `_login_refill`.
+LOGIN_REFILL        = True    # 끄면 예전처럼 진단만 올린다
+LOGIN_REFILL_SWITCH = True    # 앞 계정에서 빈 것은 계정을 바꿔서라도 (계정 2개일 때만 — 3개 이상은 어느 계정인지 못 가린다)
 ENTER_WAIT_MAX    = 180.0       # 최대 기다림(초) — 못 채워도 여기서 진행
 ENTER_WAIT_TICK   = (2.0, 3.0)  # 몇 초마다 세어보나
 ENTER_WAIT_STABLE = 6           # 개수가 이만큼 연속 그대로면 '다 뜬 것'으로 본다
@@ -57621,6 +57625,7 @@ class App(tk.Tk):
                     break
             elif same >= PURPLE_SETTLE_STILL:
                 break
+        self._settle_last, self._settle_want = last, want
         click_log(f"[접속] {tag} 🪟 게임 창이 자리잡았다 — "
                   f"지금 {last}개"
                   + (f"/{want}개" if want else "")
@@ -57629,6 +57634,143 @@ class App(tk.Tk):
                      (f" ⚠ **{want}개를 못 채웠다** — 안 뜬 클라는 영영 안 뜬다"
                       if want and last < want else ""))
                   + " (새 창이 뜨면 퍼플 메뉴가 닫힌다)")
+
+    def _login_refill(self, total):
+        """🕳 **접속이 다 끝났는데 빈 자리가 있으면 퍼플에서 그 캐릭만 다시 띄운다** (2026-12-22 사용자:
+        *"접속에 실패한거 잇으면 전부 다 접속햇으면 너가 빈 클라들 확인해서 퍼플에서 다시 접속을 해줘"*).
+
+        실측 (로컬 12-22 07:36 · 12-16 두 번): 둘째 계정에서 8개를 눌렀는데 **창이 7개만** 떴다 → 15/16.
+        ```
+        ① 지금 계정(마지막 계정) — 퍼플 되살림 → 리니지M → 게임 실행 → 멀티플레이
+           → 줄마다 링을 재서 **아직 대기(링 ≥ CHAR_RING_WAIT)인 버튼만** 누른다 (돌고 있는 것은 안 누름)
+        ② 그래도 모자라고 앞 계정이 모자랐으면 (계정 2개일 때만) 계정을 바꿔 ① 을 한 번 더
+        ③ 퍼플 최소화 → `_enter_game_all('[빈자리]')` 로 새로 뜬 것만 들여보낸다 (이미 게임 안은 안 건드림)
+        ```
+        🚫 그림을 못 찾으면(`_lclick` False) 아무것도 더 누르지 않고 끝 — 화면이 다르면 손대지 않는다.
+        🚫 다시 띄우기는 **한 번만** (안 늘어나면 진단만 올리고 끝 — 무한 반복 금지)."""
+        tag = "[빈자리]"
+        short = dict(getattr(self, "_acc_short", {}) or {})
+        cur = total - 1
+        got = self._login_refill_acc(tag + "[지금 계정]")
+        if got is None or self._stop_flag:
+            self._purple_min_quiet()
+            return
+        nap(random.uniform(1.0, 2.0))
+        n = self._game_win_count()
+        if (n < ENTER_WAIT_N and LOGIN_REFILL_SWITCH and total == 2
+                and any(v > 0 for k, v in short.items() if k != cur)):
+            click_log(f"{'[접속]'} {tag} 🔄 아직 {n}/{ENTER_WAIT_N} — 앞 계정이 모자랐다 {short} → 계정을 바꿔 한 번 더")
+            self._want_wins = n          # 바꾸기 전 '다 떴나' 기다림은 지금 수 그대로
+            if self._profile_switch_once(tag):
+                if not self._wait(random.uniform(6.5, 8.0)):
+                    return
+                self._login_refill_acc(tag + "[앞 계정]")
+        self._purple_min_quiet()
+        if self._stop_flag:
+            return
+        try:
+            self.status.set("🎮 다시 띄운 캐릭을 들여보냅니다...")
+            self._enter_game_all(tag)
+        except Exception as e:
+            click_log(f"[입장] {tag} ⚠ 오류 — {e!r}")
+        click_log(f"[접속] {tag} 끝 — 게임 창 {self._game_win_count()}/{ENTER_WAIT_N}")
+
+    def _purple_min_quiet(self):
+        """퍼플을 조용히 최소화 (다음 클릭이 퍼플 위로 가지 않게)."""
+        try:
+            import win32gui, win32con
+            h = win32gui.FindWindow(None, "PURPLE")
+            if h:
+                win32gui.SetWindowPos(h, win32con.HWND_NOTOPMOST, 0, 0, 0, 0,
+                                      win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+                win32gui.ShowWindow(h, win32con.SW_MINIMIZE)
+        except Exception:
+            pass
+
+    def _login_refill_acc(self, tag):
+        """지금 퍼플 계정에서 **대기인 캐릭 버튼만** 다시 누른다 → 누른 수 (못 하면 None)."""
+        self._purple_unmin(tag)
+        win = None
+        for _ in range(5):
+            win = find_purple()
+            if win:
+                break
+            nap(1)
+        if win is None or not self._purple_front_once(tag):
+            click_log(f"[접속] {tag} 🚫 퍼플 창이 없어 다시 띄우지 않는다")
+            return None
+        try: win.activate()
+        except Exception: pass
+        if not self._wait(random.uniform(0.8, 1.3)):
+            return None
+        for _pk in ("pre_click1", "pre_click2"):
+            if not self.cfg.get(_pk):
+                continue
+            if not self._lclick(_pk):
+                return None
+            if not self._wait(PRE2_WAIT if _pk == "pre_click2" else random.uniform(0.7, 1.3)):
+                return None
+        if not self._lclick("lineagem"):
+            return None
+        if not self._wait(random.uniform(2.6, 3.4)):
+            return None
+        try: win.activate()
+        except Exception: pass
+        if not self._wait(random.uniform(0.8, 1.3)):
+            return None
+        if not self._lclick("game_start"):
+            click_log(f"[접속] {tag} 🚫 [게임 실행] 을 못 찾았다 — 더 누르지 않는다")
+            return None
+        if not self._wait(random.uniform(4.5, 5.5)):
+            return None
+        if not self._lclick("multiplay"):
+            click_log(f"[접속] {tag} 🚫 [멀티플레이] 를 못 찾았다 — 더 누르지 않는다")
+            return None
+        if not self._wait(CHAR_WAIT_FIRST + random.uniform(0, 0.8)):
+            return None
+        _hwnd = 0
+        try:
+            import win32gui, win32con
+            _hwnd = win32gui.FindWindow(None, win.title)
+            if _hwnd:
+                win32gui.SetWindowPos(_hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0,
+                                      win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+        except Exception:
+            pass
+        clicked = 0
+        before = self._game_win_count()
+        try:
+            for _p in range(3):
+                rows = char_rows_find(self.cfg, click_log)
+                if not rows:
+                    click_log(f"[접속] {tag} 🎮 멀티 줄을 못 봤다 — 좌표로는 누르지 않는다 (어느 게 빈 것인지 모른다)")
+                    break
+                act = [(k, cx, cy) for k, (cx, cy) in enumerate(rows) if char_ring_px(cx, cy) >= CHAR_RING_WAIT]
+                if not act:
+                    click_log(f"[접속] {tag} 🎮 {_p + 1}바퀴 — 대기인 버튼이 없다 (줄 {len(rows)}개) → 그만")
+                    break
+                for k, cx, cy in act:
+                    if self._stop_flag:
+                        return None
+                    click_log(f"[접속] {tag} 🎮 {_p + 1}바퀴 대기 버튼 #{k + 1}/{len(rows)} ({cx},{cy}) 눌렀다")
+                    pyautogui.click(cx, cy)
+                    clicked += 1
+                    if not self._wait(random.uniform(*CHAR_GAP_EACH)):
+                        return None
+                if not self._wait(random.uniform(*CHAR_PASS_GAP)):
+                    return None
+        finally:
+            try:
+                if _hwnd:
+                    import win32gui, win32con
+                    win32gui.SetWindowPos(_hwnd, win32con.HWND_NOTOPMOST, 0, 0, 0, 0,
+                                          win32con.SWP_NOMOVE | win32con.SWP_NOSIZE)
+            except Exception:
+                pass
+        if clicked:
+            self._purple_wait_settle(tag, want=min(ENTER_WAIT_N, before + clicked))
+        click_log(f"[접속] {tag} 다시 누른 버튼 {clicked}개 · 창 {before} → {self._game_win_count()}")
+        return clicked
 
     def _profile_switch_once(self, tag=""):
         """🔄 계정 전환 — **메뉴가 닫히면 처음부터 다시** (최대 n번).
@@ -58532,6 +58674,7 @@ class App(tk.Tk):
             except: pass
             if not self._wait(1): self.status.set("멈춤"); return
 
+            self._acc_short = {}        # 🕳 계정 번호 → 안 뜬 창 수 (`_login_refill` 이 본다)
             for acc_idx in range(total):
                 if self._stop_flag: self.status.set("멈춤"); return
                 try: win.activate()
@@ -58813,7 +58956,14 @@ class App(tk.Tk):
                 if not self._wait(1): self.status.set("멈춤"); return
 
                 # 🔁 계정 바꾸기도 **같은 함수**를 쓴다 (네 단계가 두 군데에 있던 것을 합쳤다)
-                if not self._profile_switch_once(f"[{acc_idx+1}/{total}]"):
+                self._settle_last = self._settle_want = None
+                _sw_ok = self._profile_switch_once(f"[{acc_idx+1}/{total}]")
+                try:
+                    if self._settle_want:
+                        self._acc_short[acc_idx] = max(0, self._settle_want - (self._settle_last or 0))
+                except Exception:
+                    pass
+                if not _sw_ok:
                     self.status.set("멈춤"); return
 
                 self.status.set(f"[{acc_idx+1}/{total}] 새 계정 로딩... (15초)")
@@ -58853,6 +59003,15 @@ class App(tk.Tk):
             #    먼저 **왜 비는지** 로컬 기록을 메인으로 올린다 (diag/ 만 · 좌표·계정은 안 올린다).
             try:
                 _nw = self._game_win_count()
+                if _nw < ENTER_WAIT_N and LOGIN_REFILL and not self._stop_flag:
+                    click_log(f"[접속] 🕳 접속이 끝났는데 게임 창이 {_nw}/{ENTER_WAIT_N}개 — 빈 자리 {ENTER_WAIT_N - _nw}개 "
+                              f"→ 퍼플에서 다시 띄운다 (계정별 모자람 {getattr(self, '_acc_short', {})})")
+                    try:
+                        self._login_refill(total)
+                    except Exception as _e3:
+                        click_log(f"[접속] 🕳 다시 띄우기 오류 — {_e3!r}")
+                    if self._stop_flag: self.status.set("멈춤"); return
+                    _nw = self._game_win_count()
                 if _nw < ENTER_WAIT_N:
                     click_log(f"[접속] 🕳 접속이 끝났는데 게임 창이 {_nw}/{ENTER_WAIT_N}개 — 빈 자리 {ENTER_WAIT_N - _nw}개")
                     try:
