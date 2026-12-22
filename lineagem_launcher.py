@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 30
+APP_VERSION_N = 31
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -15547,17 +15547,15 @@ class App(tk.Tk):
         # 🪟 2026-12-22 사용자: *"재배치 … 삐뚤어진것만 고쳐줄순없냐 ? 일일이 재배치 눌러서 화면보고 위치 확인하고
         #    고칠려니 힘드네"* · *"그냥 버튼 하나로 자동으로 틀어진것만 맞춰줬음녀 좋겠어"* ·
         #    *"나머지는 열기 < 여기 안에 넣고 재배치에는 그 이름그대로 버튼만 누르면 맞춰지게 해줘"*
-        #    → [🪟 재배치] 는 누르면 **틀어진 창만** 제자리로 (`_grid_fix_smart`) · 예전 판은 [열기 ◀] 안에.
+        #    → [🪟 재배치] 는 누르면 **틀어진 창만** 제자리로 (`_grid_fix_smart`).
+        #    예전 판(📍 위치 전체저장 · 📐 창 전체복원 · 슬롯별 재배치…)은 **아래 [◀ 열기] 로 펼친 화면 안**에 이미 있다
+        #    (`_build_winmgmt` — 펼친 화면 왼 기둥). 2026-12-22 사용자: *"열기 < 이거를 그냥 아래 배치 안보이는곳에 냅두라는거야
+        #    … 잇으면 삭제하고 굳이 필요가없어 이제"* → 재배치 옆 [열기 ◀] 버튼은 지웠다. 🚫 다시 만들지 말 것.
         self._wm_btn = tk.Button(_wr, text="🪟 재배치",
                   font=("맑은 고딕", 8, "bold"),
                   bg="#1a5276", fg="white", activebackground="#154360",
                   height=1, pady=2, command=self._grid_fix_smart)
         self._wm_btn.pack(side="left", fill="x", expand=True)
-        self._wm_open_btn = tk.Button(_wr, text="열기 ◀",
-                  font=("맑은 고딕", 8, "bold"), width=5,
-                  bg="#2e4053", fg="white", activebackground="#1c2833",
-                  height=1, pady=2, command=self._winmgmt_win)
-        self._wm_open_btn.pack(side="left", padx=(2, 0))
         self._linx_btn = tk.Button(_wr, text="종료!!",
                   font=("맑은 고딕", 8, "bold"), width=4,
                   bg="#c0392b", fg="white", activebackground="#922b21",
@@ -21642,6 +21640,32 @@ class App(tk.Tk):
                 bad.append(i + 1)
             nap(random.uniform(0.05, 0.12))
         miss = [i + 1 for i in range(16) if i not in pick]
+        # 📝 **창 지정을 스스로 다시 등록한다** (2026-12-22 사용자: *"창 이거 다시 등록해야해 ? 아니면 너가 알아서
+        #    등록해주냐 ?"*) — 16개가 다 제자리에 있을 때만, 각 슬롯의 `assigned_window` 를 **지금 창·제자리**로.
+        #    그래야 [◀ 열기] 안 [📐 창 전체복원] 도 새 자리(1줄 y 44)로 되돌린다. 이름표(title·slot_num)는 그대로.
+        _reg = 0
+        if not bad and not miss:
+            try:
+                hs = self.cfg.get("hunt_slots") or []
+                for i, h in pick.items():
+                    if i >= len(hs) or not isinstance(hs[i], dict):
+                        continue
+                    t = tg[i]
+                    aw = dict(hs[i].get("assigned_window") or {})
+                    new = {"hwnd": int(h), "x": t[0], "y": t[1], "w": t[2], "h": t[3],
+                           "cx": t[0] + t[2] // 2, "cy": t[1] + t[3] // 2}
+                    if any(aw.get(k) != v for k, v in new.items()):
+                        aw.update(new)
+                        aw.setdefault("slot_num", "#%02d" % (i + 1))
+                        aw.setdefault("title", "리니지M #%02d" % (i + 1))
+                        hs[i]["assigned_window"] = aw
+                        _reg += 1
+                if _reg:
+                    save_cfg(self.cfg)
+            except Exception as e:
+                click_log(f"[재배치] ⚠ 창 지정 다시 등록 실패 {e!r}")
+                _reg = 0
+        click_log((f"[재배치] 📝 창 지정 {_reg}개를 지금 제자리로 다시 등록" if _reg else "[재배치] 📝 창 지정은 이미 지금 자리"))
         click_log("[재배치] 🪟 틀어진 것만 — " + (f"{len(fixed)}개 맞춤: " + " · ".join(det) if fixed else "전부 제자리였다")
                   + (f" | ⚠ 안 간 창 {' '.join('#%02d' % v for v in bad)}" if bad else "")
                   + (f" | 창 없는 슬롯 {' '.join('#%02d' % v for v in miss)}" if miss else ""))
