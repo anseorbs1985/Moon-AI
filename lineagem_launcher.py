@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 32
+APP_VERSION_N = 33
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -5378,6 +5378,38 @@ def char_rows_by_btn(cfg, log=None):
             log(f"[접속] 🎮 플레이 버튼으로 줄을 못 셌다 "
                 f"({type(e).__name__}: {e}) — 아이콘 색으로 다시 해본다")
         return None
+
+
+def char_park_mouse(rows):
+    """🖱 **링을 재기 전에 마우스를 멀티 목록 밖으로** 뺀다 (2026-12-23 로컬 4대 기록으로 찾은 원인).
+
+    마우스가 올라가 있는 줄은 퍼플이 **보라로 밝혀서** 링 값이 대기(728)처럼 크게 나온다.
+    마지막에 누른 줄(맨 아래 #8)은 다음 바퀴에 잴 때도 마우스가 그 위에 있다 →
+    이미 켜지는 중인데 **'아직 대기'** 로 보고 또 누름 → 켜지던 것이 **취소** → 빈 자리.
+    실측 12-23 07:00 (4대 모두): 맨 아래 줄만 2~6번 거듭 눌렸고, 빠진 클라는 늘 그 줄이었다.
+    🧭 목록 왼쪽 바깥(퍼플 본문)으로 옮기기만 한다 — 누르지 않는다."""
+    try:
+        if not rows:
+            return
+        cx = int(sum(r[0] for r in rows) / len(rows))
+        ys = [r[1] for r in rows]
+        x = max(5, cx - CHAR_PANEL_L - random.randint(60, 140))
+        y = random.randint(int(min(ys)), int(max(ys)))
+        pyautogui.moveTo(x, y, duration=random.uniform(0.12, 0.25))
+        nap(random.uniform(0.35, 0.55))
+    except Exception:
+        pass
+
+
+def char_still_waiting(cx, cy):
+    """두 번 재서 **둘 다 대기(링 ≥ CHAR_RING_WAIT)** 일 때만 True → (참거짓, 첫 값, 둘째 값).
+    못 재면(-1) 예전처럼 누르는 쪽(True)."""
+    r1 = char_ring_px(cx, cy)
+    if 0 <= r1 < CHAR_RING_WAIT:
+        return False, r1, None
+    nap(random.uniform(0.35, 0.6))
+    r2 = char_ring_px(cx, cy)
+    return (r2 < 0 or r2 >= CHAR_RING_WAIT), r1, r2
 
 
 def char_rows_find(cfg, log=None):
@@ -57745,7 +57777,8 @@ class App(tk.Tk):
                 if not rows:
                     click_log(f"[접속] {tag} 🎮 멀티 줄을 못 봤다 — 좌표로는 누르지 않는다 (어느 게 빈 것인지 모른다)")
                     break
-                act = [(k, cx, cy) for k, (cx, cy) in enumerate(rows) if char_ring_px(cx, cy) >= CHAR_RING_WAIT]
+                char_park_mouse(rows)
+                act = [(k, cx, cy) for k, (cx, cy) in enumerate(rows) if char_still_waiting(cx, cy)[0]]
                 if not act:
                     click_log(f"[접속] {tag} 🎮 {_p + 1}바퀴 — 대기인 버튼이 없다 (줄 {len(rows)}개) → 그만")
                     break
@@ -58741,9 +58774,12 @@ class App(tk.Tk):
                 # 🎯 **이 계정에서 몇 개가 더 떠야 하는지** 기억해 둔다.
                 #    전환을 시작하기 전에 그만큼 뜰 때까지 기다린다
                 #    (2026-11-04 — 3개만 뜬 채 전환해 4개가 날아간 사고).
+                char_park_mouse(_rows)
                 try:
-                    self._want_wins = self._game_win_count() + len(_rows)
-                    click_log(f"[접속] 🎯 이 계정에서 {len(_rows)}개를 띄운다 "
+                    _nwait = sum(1 for (_ax, _ay) in _rows
+                                 if not (0 <= char_ring_px(_ax, _ay) < CHAR_RING_WAIT))
+                    self._want_wins = self._game_win_count() + _nwait
+                    click_log(f"[접속] 🎯 이 계정에서 {_nwait}개를 띄운다 (줄 {len(_rows)}개 중 대기인 것) "
                               f"→ 다 뜨면 창 {self._want_wins}개가 된다")
                 except Exception:
                     self._want_wins = None
@@ -58765,6 +58801,7 @@ class App(tk.Tk):
                         _r2 = char_rows_find(self.cfg, click_log)
                         if _r2:
                             _rows = _r2
+                        char_park_mouse(_rows)     # 🖱 마지막에 누른 줄 위에 마우스가 있으면 링이 거짓으로 크다
                     for i, (cx, cy) in enumerate(_rows):
                         if self._stop_flag: self.status.set("멈춤"); return
                         # 🪟 **4개 누를 때마다** 그만큼 뜬 것을 확인하고 간다
@@ -58780,7 +58817,13 @@ class App(tk.Tk):
                         _ring = char_ring_px(cx, cy)
                         # 2바퀴째는 **아직 대기(링이 크다)인 것만** 누른다 —
                         # 돌고 있는 것을 또 누르지 않는다. 못 재면(-1) 누른다.
-                        if _p and 0 <= _ring < CHAR_RING_WAIT:
+                        # 🎯 2026-12-23: **1바퀴도** 이미 돌고 있는 줄은 안 누른다 (로컬 12-23 — 둘째 계정
+                        #    목록에 링 127·33 인 줄을 1바퀴에 눌러 켜진 것을 건드렸다) · 2바퀴부터는 **두 번** 잰다.
+                        if _p and _ring >= CHAR_RING_WAIT:
+                            _sw, _r1, _r2b = char_still_waiting(cx, cy)
+                            if not _sw:
+                                _ring = _r2b if _r2b is not None else _r1
+                        if 0 <= _ring < CHAR_RING_WAIT:
                             click_log(f"[접속] 🎮 {_p+1}바퀴 캐릭터 #{i+1}/{len(_rows)} "
                                       f"({cx},{cy}) — 이미 돌고 있다 (링 {_ring} < "
                                       f"{CHAR_RING_WAIT}) → 건너뜀")
@@ -58802,8 +58845,9 @@ class App(tk.Tk):
                             _r3 = char_rows_find(self.cfg, None) or _rows
                         except Exception:
                             _r3 = _rows
+                        char_park_mouse(_r3)
                         _act = [k + 1 for k, (ax, ay) in enumerate(_r3)
-                                if char_ring_px(ax, ay) >= CHAR_RING_WAIT]
+                                if char_still_waiting(ax, ay)[0]]
                         if not _act:
                             click_log(f"[접속] 🎮 {_p}바퀴 끝 — **활성(대기)인 버튼이 "
                                       f"없다** (줄 {len(_r3)}개) → 그만 누른다")
