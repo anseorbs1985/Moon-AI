@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 34
+APP_VERSION_N = 35
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -39472,6 +39472,11 @@ class App(tk.Tk):
         targets = list(sel) if sel else list(range(16))
         if len(targets) > 1:
             random.shuffle(targets)
+        try:
+            self._xreg_log0 = os.path.getsize(CLICK_LOG)       # 🔎 진단 올리기 — 이번 실행 줄만 (2026-12-23)
+        except Exception:
+            self._xreg_log0 = None
+        self._xreg_dshots = []
         click_log(f"[거래소등록] 💱 시작 — 클라 {[t + 1 for t in targets]} (아이템 그림 "
                   f"{len(xreg_items())}장 · {IMG_DIR})")
         tot = 0
@@ -39491,6 +39496,35 @@ class App(tk.Tk):
         click_log(f"[거래소등록] 💱 끝 — 모두 {tot}개 올렸다"
                   + (" (■ 멈춤)" if getattr(self, "_xreg_stop", False) else ""))
         self.status.set(f"✔ 거래소등록 끝 — {tot}개 올렸습니다")
+        self._xreg_share_diag()
+
+    def _xreg_share_diag(self):
+        """🔎 거래소등록 진단을 저장소 `diag/<컴퓨터>_xreg.txt` 로 올린다 (2026-12-23 사용자: *"로컬에서 뇌신검 등록이 안 돼"*).
+        이번 실행의 [거래소등록] 줄 전부 + 클라마다 마지막 소지품 화면. 30분에 한 번만 · 실패해도 조용히 넘어간다."""
+        try:
+            if time.time() - getattr(self, "_xreg_diag_t", 0) < 1800:
+                return
+            self._xreg_diag_t = time.time()
+            p0 = getattr(self, "_xreg_log0", None)
+            with open(CLICK_LOG, "rb") as f:
+                if p0 is not None:
+                    f.seek(p0)
+                raw = f.read()[-400000:].decode("utf-8", "replace")
+            ls = [x for x in raw.splitlines() if "[거래소등록]" in x][-400:]
+            try:
+                import glob as _gl
+                _its = _gl.glob(os.path.join(IMG_DIR, "xreg_item_*.png"))
+                _w1 = os.path.join(IMG_DIR, "xreg_item_무기01.png")
+                _w1s = ("있음 %d바이트" % os.path.getsize(_w1)) if os.path.exists(_w1) else "**없음**"
+            except Exception:
+                _its, _w1s = [], "?"
+            head = [f"[진단 공유] 거래소등록 — {time.strftime('%Y-%m-%d %H:%M:%S')}",
+                    f"버전 {APP_VERSION_N / 100:.2f} · 아이템 그림 {len(_its)}장 · 무기01(뇌신검) {_w1s}",
+                    ""]
+            shots = list(getattr(self, "_xreg_dshots", []) or [])[:16]
+            threading.Thread(target=share_diag, args=("xreg", head + ls, shots), daemon=True).start()
+        except Exception as e:
+            click_log(f"[거래소등록] (진단 올리기 실패 {type(e).__name__})")
 
     # 📜 서커스주문서 (2026-11-23)
     def _open_cscr_win(self):
@@ -40266,9 +40300,15 @@ class App(tk.Tk):
                     click_log(f"[거래소등록] {tag} 🌀 휠로 내리지 않는다 — {_why}")
                 if wheels >= XREG_WHEEL_MAX or _why:
                     # 🔎 왜 더 안 올렸나 — 칸마다 가장 닮은 그림 (실패 원인을 기록으로 본다)
+                    _dp = shot(b, "diag")
                     click_log(f"[거래소등록] {tag} 🔎 칸별 진단 (창 {b.shape[1]}x{b.shape[0]} · "
                               f"기준 모양 {XREG_ITEM_MATCH} · 색차 {XREG_ITEM_COLOR:.0f} 이내 · 그림 {len(xreg_items())}장"
                               + (f" · 이번에 건너뛴 것 {sorted(skip)}" if skip else "") + f") — {xreg_diag(b)}")
+                    try:
+                        if _dp:
+                            self._xreg_dshots.append((_dp, f"{si + 1:02d}"))
+                    except Exception:
+                        pass
                     break
                 x0, y0, x1, y1 = XREG_INV_BOX
                 pre = b[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(int)
