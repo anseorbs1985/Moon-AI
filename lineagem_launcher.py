@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 35
+APP_VERSION_N = 36
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -775,6 +775,17 @@ ENTER_WAIT_N      = 16          # 바라는 클라 수
 #    너가 빈 클라들 확인해서 퍼플에서 다시 접속을 해줘"*) — `_login_refill`.
 LOGIN_REFILL        = True    # 끄면 예전처럼 진단만 올린다
 LOGIN_REFILL_SWITCH = True    # 앞 계정에서 빈 것은 계정을 바꿔서라도 (계정 2개일 때만 — 3개 이상은 어느 계정인지 못 가린다)
+# 🕳 **빈자리 자동 채우기** (2026-12-23 사용자: *"처음부터 접속이 안된거야 자동으로 채우기 만들어줘"*)
+#    10~15분마다 게임 창을 세어 16개가 안 되면 → 10초 예고 → 퍼플에서 **대기인 캐릭만** 다시 띄움 → 입장 → 재배치 → 그 슬롯만 사냥.
+AUTOFILL_ON        = True
+AUTOFILL_EVERY     = (600, 900)     # 이만큼마다 본다 (초 · 랜덤)
+AUTOFILL_FIRST     = (300, 420)     # 런처가 켜진 뒤 처음 보기까지
+AUTOFILL_IDLE      = 180            # 사람이 이만큼 손을 뗐을 때만 (퍼플을 누르니까)
+AUTOFILL_WARN      = 10             # 예고 (그 사이 마우스·키보드를 만지면 취소)
+AUTOFILL_MISS      = 3              # 같은 창 수에서 이만큼 안 늘면 그 수에서는 그만 (창 수가 바뀌면 다시 본다)
+AUTOFILL_QUIET     = ((3, 30), (7, 30))   # 이 시간에는 안 한다 — 새벽 4시 퍼플 · 아침 [전체 자동실행] 접속
+AUTOFILL_WED_QUIET = ((3, 30), (12, 0))   # 수요일은 점검이 있어 더 길게
+AUTOFILL_STOP_HOLD = 1800           # ■ 를 누르면 이만큼은 쉰다
 ENTER_WAIT_MAX    = 180.0       # 최대 기다림(초) — 못 채워도 여기서 진행
 ENTER_WAIT_TICK   = (2.0, 3.0)  # 몇 초마다 세어보나
 ENTER_WAIT_STABLE = 6           # 개수가 이만큼 연속 그대로면 '다 뜬 것'으로 본다
@@ -13328,6 +13339,8 @@ class App(tk.Tk):
         self.after(int(random.uniform(8, 14) * 1000), self._layout_v2_tick)
         # 🗓 매주 수요일 10시 — 사람이 완전히 손을 뗐을 때만 퍼플 전환
         self.after(45000, self._base_wed_tick)
+        # 🕳 빈자리 자동 채우기 (2026-12-23)
+        self.after(int(random.uniform(*AUTOFILL_FIRST) * 1000), self._autofill_tick)
         self.after(4000, self._bot_start_watcher)
         self.after(30000, self._subwin_autoclose_tick)   # 서브창 3분 무조작 자동닫기
         self.after(2000, self._queue_tick)               # 실행 대기열 순차 처리
@@ -57811,6 +57824,177 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    # ── 🕳 빈자리 자동 채우기 (2026-12-23) ──────────────────────────────────
+    def _autofill_quiet_now(self):
+        """안 하는 시간이면 그 이유(글) · 해도 되면 ""."""
+        import datetime as _dt
+        now = _dt.datetime.now()
+        (h0, m0), (h1, m1) = AUTOFILL_WED_QUIET if now.weekday() == 2 else AUTOFILL_QUIET
+        t = now.hour * 60 + now.minute
+        if h0 * 60 + m0 <= t < h1 * 60 + m1:
+            return "쉬는 시간 %02d:%02d~%02d:%02d" % (h0, m0, h1, m1)
+        return ""
+
+    def _autofill_tick(self):
+        """🕳 (화면 스레드) 가벼운 조건만 보고 → 스레드로 넘긴다."""
+        try:
+            if (AUTOFILL_ON and not self._autofill_quiet_now()
+                    and time.time() >= getattr(self, "_autofill_hold", 0)
+                    and not getattr(self, "_autofill_now", False)
+                    and not getattr(self, "_running", False)
+                    and not self._press_busy()):
+                tg = self._grid_targets()
+                self._autofill_now = True
+                threading.Thread(target=self._autofill_check, args=(tg,), daemon=True).start()
+        except Exception as e:
+            click_log(f"[빈자리] ⚠ 확인 오류 {e!r}")
+        finally:
+            try:
+                self.after(int(random.uniform(*AUTOFILL_EVERY) * 1000), self._autofill_tick)
+            except Exception:
+                pass
+
+    def _autofill_hwnds(self):
+        """지금 떠 있는 게임 창 손잡이 (`_game_win_count` 와 같은 기준)."""
+        out = []
+
+        def _cb(h, _):
+            try:
+                if win32gui.IsWindowVisible(h):
+                    t = win32gui.GetWindowText(h) or ""
+                    if t.startswith("리니지M") and "자동 실행" not in t:
+                        out.append(h)
+            except Exception:
+                pass
+            return True
+        try:
+            win32gui.EnumWindows(_cb, None)
+        except Exception:
+            pass
+        return out
+
+    def _autofill_check(self, tg):
+        """🕳 (스레드) 창을 세고 → 모자라면 예고 → 채운다."""
+        try:
+            n = self._game_win_count()
+            if n <= 0 or n >= ENTER_WAIT_N:
+                self._autofill_miss = {}           # 다 찼거나(16) 클라를 안 켠 때(0) — 손대지 않는다
+                return
+            miss = dict(getattr(self, "_autofill_miss", {}) or {})
+            if miss.get(n, 0) >= AUTOFILL_MISS:
+                if getattr(self, "_autofill_gave", None) != n:
+                    self._autofill_gave = n
+                    click_log(f"[빈자리] 🕳 게임 창 {n}/{ENTER_WAIT_N} — 이 수에서 {AUTOFILL_MISS}번 다시 띄워도 안 늘었다 "
+                              f"→ 창 수가 바뀔 때까지 더 하지 않는다 (캐릭이 {n}개뿐일 수 있다)")
+                return
+            if not win32gui.FindWindow(None, "PURPLE"):
+                if getattr(self, "_autofill_nopurple", None) != n:
+                    self._autofill_nopurple = n
+                    click_log(f"[빈자리] 🕳 게임 창 {n}/{ENTER_WAIT_N} 인데 퍼플이 없다 — 채우지 않는다")
+                return
+            if self._system_idle_seconds() < AUTOFILL_IDLE:
+                return                              # 사람이 쓰는 중 — 다음 번에
+            click_log(f"[빈자리] 🕳 게임 창 {n}/{ENTER_WAIT_N} — {AUTOFILL_WARN}초 뒤 퍼플에서 빈자리를 채운다 "
+                      f"(그 사이 마우스·키보드를 만지면 취소)")
+            for k in range(AUTOFILL_WARN):
+                try:
+                    self.status.set(f"🕳 {AUTOFILL_WARN - k}초 뒤 빈자리 채우기 ({n}/{ENTER_WAIT_N}) — 마우스를 움직이면 취소")
+                except Exception:
+                    pass
+                time.sleep(1.0)
+                if self._system_idle_seconds() < 3:
+                    click_log("[빈자리] 🕳 예고 중 사람이 만져 **취소**했다")
+                    self.status.set("🕳 빈자리 채우기 취소 (사람이 만짐)")
+                    return
+                if self._press_busy() or getattr(self, "_running", False):
+                    click_log("[빈자리] 🕳 예고 중 다른 작업이 시작돼 **취소**했다")
+                    return
+                if time.time() < getattr(self, "_autofill_hold", 0):
+                    click_log("[빈자리] 🕳 예고 중 ■ — **취소**했다")
+                    return
+            name = "빈자리채우기"
+            if self._press_busy():
+                return
+            self._busy_task = name
+            self._run_task(name, self._autofill_run, n, tg)
+        except Exception as e:
+            click_log(f"[빈자리] ⚠ 오류 {e!r}")
+        finally:
+            self._autofill_now = False
+
+    def _autofill_run(self, n0, tg):
+        """🕳 (작업 · ■ 대상) 퍼플에서 대기인 캐릭만 → 입장 → 재배치 → 새로 뜬 슬롯만 사냥."""
+        old = set(self._autofill_hwnds())
+        try:
+            total = int(self.acc_count.get())
+        except Exception:
+            total = 1
+        click_log(f"[빈자리] 🕳 자동 채우기 시작 — 게임 창 {n0}/{ENTER_WAIT_N} · 계정 {total}개")
+        self.status.set(f"🕳 빈자리 채우기 — 지금 {n0}/{ENTER_WAIT_N}")
+        self._acc_short = {k: 1 for k in range(max(1, total))}   # 어느 계정이 모자란지 모른다 — 둘 다 본다
+        self._want_wins = n0
+        self._login_refill(total)
+        if self._stop_flag:
+            return
+        n1 = self._game_win_count()
+        miss = dict(getattr(self, "_autofill_miss", {}) or {})
+        if n1 <= n0:
+            miss[n0] = miss.get(n0, 0) + 1
+            self._autofill_miss = miss
+            click_log(f"[빈자리] 🕳 안 늘었다 — {n0} → {n1} ({miss[n0]}/{AUTOFILL_MISS}번째)")
+            self.status.set(f"🕳 빈자리 채우기 — 안 늘었습니다 ({n1}/{ENTER_WAIT_N})")
+            return
+        self._autofill_miss = {}
+        if not self._wait(random.uniform(8, 14)):
+            return
+        if tg:
+            try:
+                click_log(f"[빈자리] 🪟 {self._grid_fix_smart_run(tg)}")
+            except Exception as e:
+                click_log(f"[빈자리] ⚠ 재배치 오류 {e!r}")
+        if self._stop_flag:
+            return
+        new = [h for h in self._autofill_hwnds() if h not in old]
+        slots = []
+        for h in new:
+            try:
+                l, t, r, b = win32gui.GetWindowRect(h)
+                if not tg:
+                    continue
+                d, si = min((abs(l - x) + abs(t - y), i) for i, (x, y, w, hh) in enumerate(tg))
+                if d <= 60:
+                    slots.append((si, h))
+                else:
+                    click_log(f"[빈자리] ⏸ 새 창 ({l},{t}) 이 제자리가 아니다 — 사냥은 보내지 않는다")
+            except Exception:
+                pass
+        bad = set()
+        try:
+            _T = (self._enter_tpl("login_enter"), self._enter_tpl("login_relogin"), self._enter_tpl("login_server"))
+            _re, _ch, _lo, _nn = self._enter_scan(_T)
+            bad = {x[2] for x in (_re + _ch + _lo)}
+        except Exception as e:
+            click_log(f"[빈자리] ⚠ 게임 안인지 못 봤다 — {e!r} → 사냥은 보내지 않는다")
+            slots = []
+        sent = []
+        hs = self.cfg.get("hunt_slots", []) or []
+        for si, h in sorted(slots):
+            if self._stop_flag:
+                return
+            if h in bad:
+                click_log(f"[빈자리] ⏸ #{si + 1:02d} 아직 게임 안이 아니다 — 사냥은 보내지 않는다")
+                continue
+            if si < len(hs) and not (hs[si] or {}).get("enabled", True):
+                click_log(f"[빈자리] ⏸ #{si + 1:02d} 사냥 슬롯이 꺼져 있다 — 보내지 않는다")
+                continue
+            self._hunt_stop = False
+            self._run_hunt(only=si)
+            sent.append(si + 1)
+            if not self._wait(random.uniform(1.6, 3.0)):
+                return
+        click_log(f"[빈자리] 🕳 끝 — 게임 창 {n0} → {self._game_win_count()}/{ENTER_WAIT_N} · 사냥 보냄 {sent}")
+        self.status.set(f"✔ 빈자리 채우기 끝 — {self._game_win_count()}/{ENTER_WAIT_N} · 사냥 {len(sent)}개")
+
     def _login_refill_acc(self, tag):
         """지금 퍼플 계정에서 **대기인 캐릭 버튼만** 다시 누른다 → 누른 수 (못 하면 None)."""
         self._purple_unmin(tag)
@@ -58434,6 +58618,7 @@ class App(tk.Tk):
         except Exception:
             pass
         self._stop_flag      = True
+        self._autofill_hold  = time.time() + AUTOFILL_STOP_HOLD   # 🕳 빈자리 자동 채우기도 30분 쉰다
         self._bg_stop        = True          # 🟥 자동으로 누르던 일(깨우기 등)도
         self._past_stop      = True
         self._sched_stop     = True
