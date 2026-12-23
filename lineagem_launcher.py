@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 36
+APP_VERSION_N = 37
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -778,9 +778,11 @@ LOGIN_REFILL_SWITCH = True    # 앞 계정에서 빈 것은 계정을 바꿔서�
 # 🕳 **빈자리 자동 채우기** (2026-12-23 사용자: *"처음부터 접속이 안된거야 자동으로 채우기 만들어줘"*)
 #    10~15분마다 게임 창을 세어 16개가 안 되면 → 10초 예고 → 퍼플에서 **대기인 캐릭만** 다시 띄움 → 입장 → 재배치 → 그 슬롯만 사냥.
 AUTOFILL_ON        = True
-AUTOFILL_EVERY     = (600, 900)     # 이만큼마다 본다 (초 · 랜덤)
-AUTOFILL_FIRST     = (300, 420)     # 런처가 켜진 뒤 처음 보기까지
-AUTOFILL_IDLE      = 180            # 사람이 이만큼 손을 뗐을 때만 (퍼플을 누르니까)
+AUTOFILL_EVERY     = (600, 900)     # 다 찼거나 채우기를 한 뒤 다음에 보기까지 (초 · 랜덤)
+AUTOFILL_SOON      = (60, 100)      # 사람이 쓰는 중·다른 작업 중이라 미뤘으면 이만큼 뒤 다시
+AUTOFILL_POLL      = (30, 45)       # 볼 때가 됐나 살피는 간격
+AUTOFILL_FIRST     = (90, 150)      # 런처가 켜진 뒤 처음 보기까지
+AUTOFILL_IDLE      = 60             # 사람이 이만큼 손을 뗐을 때만 (퍼플을 누르니까)
 AUTOFILL_WARN      = 10             # 예고 (그 사이 마우스·키보드를 만지면 취소)
 AUTOFILL_MISS      = 3              # 같은 창 수에서 이만큼 안 늘면 그 수에서는 그만 (창 수가 바뀌면 다시 본다)
 AUTOFILL_QUIET     = ((3, 30), (7, 30))   # 이 시간에는 안 한다 — 새벽 4시 퍼플 · 아침 [전체 자동실행] 접속
@@ -13340,7 +13342,8 @@ class App(tk.Tk):
         # 🗓 매주 수요일 10시 — 사람이 완전히 손을 뗐을 때만 퍼플 전환
         self.after(45000, self._base_wed_tick)
         # 🕳 빈자리 자동 채우기 (2026-12-23)
-        self.after(int(random.uniform(*AUTOFILL_FIRST) * 1000), self._autofill_tick)
+        self._autofill_due = time.time() + random.uniform(*AUTOFILL_FIRST)
+        self.after(int(random.uniform(*AUTOFILL_POLL) * 1000), self._autofill_tick)
         self.after(4000, self._bot_start_watcher)
         self.after(30000, self._subwin_autoclose_tick)   # 서브창 3분 무조작 자동닫기
         self.after(2000, self._queue_tick)               # 실행 대기열 순차 처리
@@ -57836,13 +57839,10 @@ class App(tk.Tk):
         return ""
 
     def _autofill_tick(self):
-        """🕳 (화면 스레드) 가벼운 조건만 보고 → 스레드로 넘긴다."""
+        """🕳 (화면 스레드) 볼 때가 됐으면 스레드로 넘긴다 — 무거운 일은 하지 않는다."""
         try:
-            if (AUTOFILL_ON and not self._autofill_quiet_now()
-                    and time.time() >= getattr(self, "_autofill_hold", 0)
-                    and not getattr(self, "_autofill_now", False)
-                    and not getattr(self, "_running", False)
-                    and not self._press_busy()):
+            if (AUTOFILL_ON and time.time() >= getattr(self, "_autofill_due", 0)
+                    and not getattr(self, "_autofill_now", False)):
                 tg = self._grid_targets()
                 self._autofill_now = True
                 threading.Thread(target=self._autofill_check, args=(tg,), daemon=True).start()
@@ -57850,7 +57850,7 @@ class App(tk.Tk):
             click_log(f"[빈자리] ⚠ 확인 오류 {e!r}")
         finally:
             try:
-                self.after(int(random.uniform(*AUTOFILL_EVERY) * 1000), self._autofill_tick)
+                self.after(int(random.uniform(*AUTOFILL_POLL) * 1000), self._autofill_tick)
             except Exception:
                 pass
 
@@ -57873,51 +57873,124 @@ class App(tk.Tk):
             pass
         return out
 
+    def _autofill_next(self, soon=False):
+        self._autofill_due = time.time() + random.uniform(*(AUTOFILL_SOON if soon else AUTOFILL_EVERY))
+
+    def _autofill_note(self, n, why, force=False):
+        """🕳 **왜 채웠나 / 왜 안 채웠나** 를 남긴다 (2026-12-23 사용자: *"접속을 안하는데 ?"* — 기록이 없어 못 봤다).
+        창 수나 이유가 바뀔 때만 기록하고, 로컬이면 `diag/<컴퓨터>_empty.txt` 로 올린다 (5분에 한 번 · `force` 는 바로)."""
+        key = (n, why)
+        if key == getattr(self, "_autofill_key", None) and not force:
+            return
+        self._autofill_key = key
+        click_log(f"[빈자리] 🕳 게임 창 {n}/{ENTER_WAIT_N} — {why}")
+        if 0 < n < ENTER_WAIT_N:
+            try:
+                self.status.set(f"🕳 빈자리 {n}/{ENTER_WAIT_N} — {why}")
+            except Exception:
+                pass
+        try:
+            if load_local().get("is_main"):
+                return
+            if not force and time.time() - getattr(self, "_autofill_sent", 0) < 300:
+                return
+            self._autofill_sent = time.time()
+            wl = []
+            for h in self._autofill_hwnds():
+                try:
+                    l, t, r, b = win32gui.GetWindowRect(h)
+                    wl.append(f"  ({l},{t} {r - l}x{b - t}) {win32gui.GetWindowText(h)}"
+                              + (" [최소화]" if l <= -30000 else ""))
+                except Exception:
+                    pass
+            try:
+                with open(CLICK_LOG, "rb") as f:
+                    f.seek(max(0, os.path.getsize(CLICK_LOG) - 600000))
+                    raw = f.read().decode("utf-8", "replace")
+                ls = [x for x in raw.splitlines() if "[빈자리]" in x][-120:]
+            except Exception:
+                ls = []
+            head = ["=== 진단 빈자리 ===",
+                    "컴퓨터: " + __import__("socket").gethostname(),
+                    "시각: " + time.strftime("%Y-%m-%d %H:%M:%S"),
+                    f"버전 {APP_VERSION_N / 100:.2f} · 게임 창 {n}/{ENTER_WAIT_N} · {why}",
+                    "퍼플 창: " + ("있음" if win32gui.FindWindow(None, "PURPLE") else "없음"),
+                    "손 뗀 지 %d초" % self._system_idle_seconds(),
+                    "", "[게임 창]"] + wl + ["", "[빈자리 기록]"] + ls
+            threading.Thread(target=share_diag, args=("empty", head), daemon=True).start()
+        except Exception as e:
+            click_log(f"[빈자리] (진단 올리기 실패 {type(e).__name__})")
+
     def _autofill_check(self, tg):
         """🕳 (스레드) 창을 세고 → 모자라면 예고 → 채운다."""
         try:
             n = self._game_win_count()
-            if n <= 0 or n >= ENTER_WAIT_N:
-                self._autofill_miss = {}           # 다 찼거나(16) 클라를 안 켠 때(0) — 손대지 않는다
+            if n >= ENTER_WAIT_N:
+                self._autofill_miss = {}
+                self._autofill_next()
+                self._autofill_note(n, "다 찼다 (창 개수 기준)")
+                return
+            if n <= 0:
+                self._autofill_miss = {}
+                self._autofill_next(soon=True)
+                self._autofill_note(n, "게임 창이 하나도 없다 — 클라를 안 켠 것으로 보고 손대지 않는다")
+                return
+            q = self._autofill_quiet_now()
+            if q:
+                self._autofill_next()
+                self._autofill_note(n, q)
                 return
             miss = dict(getattr(self, "_autofill_miss", {}) or {})
             if miss.get(n, 0) >= AUTOFILL_MISS:
-                if getattr(self, "_autofill_gave", None) != n:
-                    self._autofill_gave = n
-                    click_log(f"[빈자리] 🕳 게임 창 {n}/{ENTER_WAIT_N} — 이 수에서 {AUTOFILL_MISS}번 다시 띄워도 안 늘었다 "
-                              f"→ 창 수가 바뀔 때까지 더 하지 않는다 (캐릭이 {n}개뿐일 수 있다)")
+                self._autofill_next()
+                self._autofill_note(n, f"이 수에서 {AUTOFILL_MISS}번 다시 띄워도 안 늘었다 → 창 수가 바뀔 때까지 안 한다")
+                return
+            if time.time() < getattr(self, "_autofill_hold", 0):
+                self._autofill_next(soon=True)
+                self._autofill_note(n, "■ 멈춤 뒤라 쉬는 중")
+                return
+            busy = self._press_busy() or ("전체 자동실행" if getattr(self, "_running", False) else None)
+            if busy:
+                self._autofill_next(soon=True)
+                self._autofill_note(n, f"'{busy}' 실행 중이라 끝나면 한다")
                 return
             if not win32gui.FindWindow(None, "PURPLE"):
-                if getattr(self, "_autofill_nopurple", None) != n:
-                    self._autofill_nopurple = n
-                    click_log(f"[빈자리] 🕳 게임 창 {n}/{ENTER_WAIT_N} 인데 퍼플이 없다 — 채우지 않는다")
+                self._autofill_next(soon=True)
+                self._autofill_note(n, "퍼플 창이 없다 — 퍼플을 켜 둬야 채운다")
                 return
             if self._system_idle_seconds() < AUTOFILL_IDLE:
-                return                              # 사람이 쓰는 중 — 다음 번에
-            click_log(f"[빈자리] 🕳 게임 창 {n}/{ENTER_WAIT_N} — {AUTOFILL_WARN}초 뒤 퍼플에서 빈자리를 채운다 "
-                      f"(그 사이 마우스·키보드를 만지면 취소)")
+                self._autofill_next(soon=True)
+                self._autofill_note(n, f"마우스·키보드를 쓰는 중 — {AUTOFILL_IDLE}초 손을 떼면 한다")
+                return
+            self._autofill_note(n, f"{AUTOFILL_WARN}초 뒤 퍼플에서 빈자리를 채운다")
             for k in range(AUTOFILL_WARN):
                 try:
                     self.status.set(f"🕳 {AUTOFILL_WARN - k}초 뒤 빈자리 채우기 ({n}/{ENTER_WAIT_N}) — 마우스를 움직이면 취소")
                 except Exception:
                     pass
                 time.sleep(1.0)
+                why = None
                 if self._system_idle_seconds() < 3:
-                    click_log("[빈자리] 🕳 예고 중 사람이 만져 **취소**했다")
-                    self.status.set("🕳 빈자리 채우기 취소 (사람이 만짐)")
-                    return
-                if self._press_busy() or getattr(self, "_running", False):
-                    click_log("[빈자리] 🕳 예고 중 다른 작업이 시작돼 **취소**했다")
-                    return
-                if time.time() < getattr(self, "_autofill_hold", 0):
-                    click_log("[빈자리] 🕳 예고 중 ■ — **취소**했다")
+                    why = "예고 중 사람이 만져 취소했다"
+                elif self._press_busy() or getattr(self, "_running", False):
+                    why = "예고 중 다른 작업이 시작돼 취소했다"
+                elif time.time() < getattr(self, "_autofill_hold", 0):
+                    why = "예고 중 ■ — 취소했다"
+                if why:
+                    self._autofill_next(soon=True)
+                    self._autofill_note(n, why)
                     return
             name = "빈자리채우기"
             if self._press_busy():
+                self._autofill_next(soon=True)
                 return
             self._busy_task = name
             self._run_task(name, self._autofill_run, n, tg)
+            self._autofill_next()
+            n1 = self._game_win_count()
+            self._autofill_note(n1, f"채우기를 했다 ({n} → {n1})", force=True)
         except Exception as e:
+            self._autofill_next()
             click_log(f"[빈자리] ⚠ 오류 {e!r}")
         finally:
             self._autofill_now = False
