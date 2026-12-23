@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 37
+APP_VERSION_N = 38
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -4382,11 +4382,13 @@ SCHED_REWAKE_HOVER = True
 #    잇어 옆에 자체를 클릭을 못하는 것들이잇어"* → 제안에 *"나머지는 위방법으로 고쳐줘"*).
 #    예전 과거섬은 칸2(옆 바 ▶)에 올린 뒤 **목록이 펼쳐졌는지 안 보고** 칸3 으로 갔다 — 줄 그림을 못 찾으면 등록 좌표(`ROW_FALLBACK`)를
 #    빈자리에 누르고 '클릭2 ✔' 로 끝나, 실제로는 녹화가 안 돌았다. 스케줄에 있는 직전 깨우기도 없었다.
-#    · 올리기 전: `_sched_wake(tag="과거섬직전")` (자고 있을 때만 깨운다)
+#    · (2026-12-24 없앰) 올리기 전 깨우기 — 아래 참고
 #    · 올린 뒤: 그 클라의 녹화 목록 창(`fav_hwnd_for`)이 없으면 마우스를 옆으로 뺐다가 **다시 올린다** (최대 `PAST_FAV_RETRY` 번)
 #    · 그래도 안 뜨면 기록(`[past] 🖱 목록 안 뜸`)을 남기고 예전처럼 칸3 을 누른다 (🚫 `ROW_FALLBACK` 사용자 지시 — 안 누르고 건너뛰지 않는다)
 #    · 문제 줄이 있으면 끝에 `diag/` 로 올린다 (`_past_diag`).
-PAST_REWAKE_HOVER = True
+# 🚫 2026-12-24 사용자: *"왜 과거섬할때 절전을 해제하고 클릭을 하는거지 내가 시킨적이 없는데 … 옆에 바를 클릭해주면
+#    그안에 퍼플메크로에 자동해제를 클릭하고 하는건데"* → **과거섬은 절대 깨우지 않는다** (절전 해제는 퍼플 매크로가 한다). 켜지 말 것.
+PAST_REWAKE_HOVER = False
 PAST_FAV_CHECK    = True
 PAST_FAV_RETRY    = 2
 PAST_FAV_WAIT     = (1.6, 2.6)     # 다시 올린 뒤 목록이 뜨기를 기다리는 시간
@@ -51608,7 +51610,7 @@ class App(tk.Tk):
                     nap(random.uniform(0.4, 0.8))
                 except Exception:
                     pass
-                if k == PAST_FAV_RETRY - 1:
+                if k == PAST_FAV_RETRY - 1 and PAST_REWAKE_HOVER:
                     self._sched_wake(si, coords[0], name, tag="과거섬직전", on=True)
                 pt2 = self._hover_move("past", coords[1], name, si=si,
                                        move_fn=lambda x, y: pyautogui.moveTo(x, y, duration=random.uniform(0.15, 0.3)))
