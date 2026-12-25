@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 41
+APP_VERSION_N = 42
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -26850,6 +26850,8 @@ class App(tk.Tk):
                 except Exception:
                     pass
                 self._note(key, nm, "AUTO 단추 안 보임 — 안 누름")
+                if key == "dragon":
+                    self._dragon_proof(anc, "nobtn")
                 return
             nap(random.uniform(0.8, 1.6))
             on, cn = self._auto_on(anc)
@@ -26858,6 +26860,8 @@ class App(tk.Tk):
                 return
             if on:
                 click_log(f"{tag} 🟢 이미 AUTO 중이다 (빛 {cn}) → 누르지 않는다")
+                if key == "dragon":
+                    self._dragon_proof(anc, "already")
                 return True
             rc = client_rect_at(*anc)
             if not rc:
@@ -26887,6 +26891,8 @@ class App(tk.Tk):
                     return
             click_log(f"{tag} ⚠ AUTO 를 2번 눌러도 꺼져 보인다 (빛 {cn2}) — 손으로 확인해주세요")
             self._note(key, nm, "AUTO 2번 눌러도 꺼짐")
+            if key == "dragon":
+                self._dragon_proof(anc, "off2")
         except Exception as e:
             click_log(f"{tag} 🟢 AUTO 확인 오류: {e!r}")
 
@@ -28413,26 +28419,26 @@ class App(tk.Tk):
         except Exception:
             pass
 
-    def _run_summary(self, fkey, title):
-        """실행이 끝나면 무엇이 안 됐는지 기록에 남기고, 진단을 저장소에 올린다.
-        **창은 띄우지 않는다** (2026-08-27 사용자 지시 — 매번 닫아야 해서 불편)."""
-        notes = getattr(self, "_run_note", None) or []
+    def _dragon_proof(self, anc, tag):
+        """📸 용던고고에서 오토를 **안 누른 순간의 그 클라 화면** — 로컬 진단에 같이 올린다 (한 실행 8장까지)."""
         try:
-            byslot = {}
-            for nm, msg in notes:
-                byslot.setdefault(nm, []).append(msg)
-            if byslot:
-                click_log("[결과] " + fkey + " 문제 있던 슬롯 " + str(len(byslot)) +
-                          "개 · " + " / ".join(k + ": " + "; ".join(v)
-                                               for k, v in byslot.items()))
-                self.status.set("⚠ " + title + " — 잘 안 된 슬롯 " +
-                                str(len(byslot)) + "개 (자세한 내용은 [📋 클릭기록])")
+            if load_local().get("is_main"):
+                return
+            lst = getattr(self, "_dragon_shots", None)
+            if lst is None:
+                lst = self._dragon_shots = []
+            if len(lst) >= 8:
+                return
+            img = grab_window(anc)
+            if img is None:
+                return
+            import cv2
+            os.makedirs(IMG_DIR, exist_ok=True)
+            p = os.path.join(IMG_DIR, "_오토안누름_%d.png" % (len(lst) + 1))
+            cv2.imencode(".png", img)[1].tofile(p)
+            lst.append((p, "auto%d_%s" % (len(lst) + 1, tag)))
         except Exception:
             pass
-        # 메인 컴퓨터는 '읽는 쪽'이라 올리지 않는다 (로컬만 올린다)
-        if fkey in DIAG_SHARE and not load_local().get("is_main"):
-            threading.Thread(target=self._share_diag_now, args=(fkey,),
-                             daemon=True).start()
 
     def _share_diag_now(self, fkey):
         """이번 실행의 진단만 저장소 diag/ 로 올린다 (메인에서 바로 본다)."""
@@ -28519,16 +28525,25 @@ class App(tk.Tk):
                 with open(CLICK_LOG, encoding="utf-8", errors="replace") as f:
                     all_lines = [x.rstrip() for x in f]
                 L += [x for x in all_lines if fkey in x or "[결과]" in x
-                      or "[시간]" in x][-200:]
+                      or "[시간]" in x][-(700 if fkey == "dragon" else 200):]
             except Exception:
                 pass
+            if fkey == "dragon":
+                try:
+                    L.append("")
+                    L.append("[갈 층 설정] " + " · ".join(
+                        "#%02d=%s" % (_i + 1, self._slot_floor(fkey, _i) or "없음")
+                        for _i in range(len(self.cfg.get("dragon_slots") or []))))
+                except Exception:
+                    pass
             shots = []
+            _proof = list(getattr(self, "_dragon_shots", None) or []) if fkey == "dragon" else []
             for j2 in range(nclk):
                 q = os.path.join(IMG_DIR, "_못찾음_" + fkey + "_" +
                                  format(j2 + 1, "02d") + ".png")
                 if os.path.exists(q):
                     shots.append((q, "못찾음" + format(j2 + 1, "02d")))
-            share_diag(fkey, L, shots[:3])
+            share_diag(fkey, L, _proof[:8] + shots[:3])
         except Exception:
             pass
 
@@ -28607,6 +28622,10 @@ class App(tk.Tk):
         """실행이 끝나면 '무엇이 안 됐는지'를 기록에 남긴다.
         **창은 띄우지 않는다** (2026-08-27 사용자 지시 — 매번 닫아야 해서 불편).
         상태줄에 한 줄로만 알리고, 자세한 내용은 [📋 클릭기록] 에서 본다."""
+        # 📡 로컬이면 이번 실행 기록을 올린다 (메인은 읽는 쪽). 문제가 없어도 올린다.
+        #    ⚠ 2026-12-25 까지 같은 이름의 함수가 둘이라 이 부분이 **한 번도 안 돌았다** (로컬 용던 진단 0건).
+        if fkey in DIAG_SHARE and not load_local().get("is_main"):
+            threading.Thread(target=self._share_diag_now, args=(fkey,), daemon=True).start()
         notes = getattr(self, "_run_note", None) or []
         if not notes:
             return
@@ -30065,6 +30084,8 @@ class App(tk.Tk):
                 lst = self._floor_retry = []
             if any(r["si"] == si for r in lst):
                 return
+            if fkey == "dragon" and coord:
+                self._dragon_proof((int(coord[0]), int(coord[1])), "floor")
             lst.append(dict(si=si, nm=nm, coord=tuple(coord), fl=fl, j=j,
                             why=why, all=allsc, wrong=bool(wrong)))
         except Exception:
@@ -31321,6 +31342,7 @@ class App(tk.Tk):
         self._floor_moved = {}      # 🏢 이 슬롯이 '층 이동'을 해냈나 (오토 판단에 쓴다)
         self._floor_retry = []      # 🔁 오토를 못 누른 슬롯 — 끝나고 다시 본다
         self._run_note = []         # 이번 실행에서 잘 안 된 것 (끝나고 요약)
+        self._dragon_shots = []     # 📸 오토를 안 누른 순간의 화면 (로컬 진단)
         self._pace_now = 1.0        # 목표 시간에 맞추는 간격 배수 (1.0 = 그대로)
         key, title, icon = self._dgn2_info(fkey)
         nclk = self._grid_spec(fkey)["clicks"]
