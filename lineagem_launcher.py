@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 39
+APP_VERSION_N = 40
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1263,7 +1263,8 @@ INV_GEM_HUNT_RE  = 6 * 3600         # 위까지 다 봤는데 없었던 클라�
 INV_CARD_FIRST   = ("card_", "syn_")
 # 🎁 **카드보다도 먼저** 까는 상자 (2026-12-24 사용자 #07: *"그거 까면은 카드 나오는데 카드는 다 등록되어잇으니까
 #    저거 우선 까고 카드 까면 됩니다"*) — 개발자의 특별 선물. 까면 카드가 나와 같은 훑기에서 이어서 깐다.
-INV_BOX_FIRST    = ("box_devgift",)
+#    🎄 2026-12-25 사용자 #02: *"크리스마스 기념 상자 이거 열어서 아이템먹어주고 카드 까고"* — 같은 순서로.
+INV_BOX_FIRST    = ("box_devgift", "box_xmas")
 INV_QS_LIVE_BR   = 220            # 아이콘 밝기(95%) — 살아 있음 255 / 흐림 ≤181
 INV_QS_GEM_MIN   = 0.78           # 다이아몬드 그림 점수
 INV_QS_GEM_GRP   = ("gem_pink2", "gem_pink", "gem_silver")
@@ -41061,7 +41062,7 @@ class App(tk.Tk):
                                                                 and not qs_busy and not qs_done)]
                 hits.sort(key=lambda h: (h[2] not in eatf, h[2] not in INV_BOX_FIRST,
                                          not h[2].startswith(INV_CARD_FIRST),
-                                         h[0], h[1]))   # 🥇 먼저 먹을 것 → 🎁 개발자 선물 → 🃏 카드 → 화면 위 → 아래
+                                         h[0], h[1]))   # 🥇 먼저 먹을 것 → 🎁 선물 상자 → 🃏 카드 → 화면 위 → 아래
                 # 🎯 누르기 시작한 칸이 아직 있으면 **그 칸부터** (2026-11-19 사용자: *"하나 누르고 다른 거
                 #    눌렀다가 또 있으니까 하나 누르고 이러지 말고 하나씩 끝까지 완벽하게"*)
                 if stick:
