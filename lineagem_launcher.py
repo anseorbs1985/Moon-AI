@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 40
+APP_VERSION_N = 41
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -989,7 +989,7 @@ INV_PICK_GAP  = 0.08
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
 # 2026-12-02 사용자: *"큰물약은 안먹어지면 안먹어도 된다 먹을만큼 먹어주고 축복의성수는 계속 다 먹어줘야한다"*
 #    → 성수만 6 → 12 (큰물약 = bead_red 는 그 밖 종류처럼 안 먹어지면 넘어간다)
-INV_PATIENT     = {"holy_water": 12, "food_soup": 12, "gem_eat": 4, "box_purple": 4}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+INV_PATIENT     = {"holy_water": 12, "xmas_water": 12, "food_soup": 12, "gem_eat": 4, "box_purple": 4}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
 #   📦 box_purple — 2026-12-10 로컬 #04: 다이아몬드를 빠르게 먹은 2초 뒤 두 번 눌러도 창이 안 떠 건너뛰었다
 #      (3초 뒤 시계 상자 2개는 같은 수량 창으로 잘 깠다 → 게임이 잠깐 입력을 안 받은 것) → 쉬었다 4번까지
 #   🍲 food_soup — 2026-12-03 사용자: *"스프처럼 생긴거는 그냥 다 먹어 시간이 좀 걸리는데 그냥 먹어"* ·
@@ -1268,6 +1268,12 @@ INV_BOX_FIRST    = ("box_devgift", "box_xmas")
 INV_QS_LIVE_BR   = 220            # 아이콘 밝기(95%) — 살아 있음 255 / 흐림 ≤181
 INV_QS_GEM_MIN   = 0.78           # 다이아몬드 그림 점수
 INV_QS_GEM_GRP   = ("gem_pink2", "gem_pink", "gem_silver")
+# ⏱ **빠른 칸에 올리는 다이아몬드는 시계 달린 것만** (2026-12-25 사용자 #02: *"첫번째에 드다 등록하는거는
+#    시계모양이 달린것만 등록해야해"*). 시계 없는 은빛 다이아몬드 570개가 시계 있는 그림에 0.83 으로 걸려
+#    첫째 칸에 올라가 자동으로 먹혔다 — 그림 점수로는 못 가르고, 칸 왼쪽 위의 **금색 시계 고리**로 가른다.
+#    📏 저장 화면 7,188장의 다이아몬드 칸 1,079개: 시계 없는 것 0점 · 있는 것 2점 이상.
+INV_CLOCK_ONLY   = True
+INV_CLOCK_MIN    = 2              # 금색 점 — 왼쪽 위가 이만큼, 그리고 오른쪽 위보다 이만큼 많아야 (고른 칸 금색 테두리 거르기)
 # 💎 **작은 다이아몬드 묶음은 그냥 먹는다** (2026-12-03 사용자: *"붉은색다이아몬드 10개 이하면 그냥 먹고 이상이면
 #    냅두고"* — 시범에서 은빛 다이아몬드 10개도 먹었다). 가방 칸 오른쪽 아래 **노란 개수 숫자**를 읽는다:
 #      · 한 자리(1~9) · "10" → 두 번 눌러 먹는다 (다 먹을 때까지 그 칸을 이어서)
@@ -8020,6 +8026,27 @@ def inv_find(big, skip=(), only=None, near=None):
                 continue
         keep.append(o)
     return sorted(keep)
+
+
+def inv_clock_dots(big, cy, cx):
+    """⏱ 그 칸(가운데 cy·cx)의 (왼쪽 위, 오른쪽 위) 금색 점 수 — 시계 표시는 왼쪽 위에만 있다."""
+    try:
+        kx, ky = _inv_k(big)
+        out = []
+        for x0, x1 in ((-14, -2), (2, 14)):
+            r = big[int(cy - 14 * ky):int(cy), int(cx + x0 * kx):int(cx + x1 * kx)].astype(int)
+            B, G, R = r[..., 0], r[..., 1], r[..., 2]
+            out.append(int(((R > 150) & (G > 95) & (B < 110) & (R - B > 70) & (G - B > 30)
+                            & (R - G < 100)).sum()))
+        return out[0], out[1]
+    except Exception:
+        return 0, 0
+
+
+def inv_has_clock(big, cy, cx):
+    """⏱ 그 칸에 시계 표시가 있나 — 못 보면 False (안 올리는 쪽이 안전)."""
+    l, r = inv_clock_dots(big, cy, cx)
+    return l >= INV_CLOCK_MIN and l - r >= INV_CLOCK_MIN
 
 
 def inv_coin_slots(big):
@@ -41041,6 +41068,7 @@ class App(tk.Tk):
                 # 💎 10개 이하 다이아몬드 묶음 → 그냥 먹을 것 (빠른 칸 차례와 상관없이)
                 if INV_GEM_EAT and hits:
                     hits = self._inv_gem_small_mark(tag, big, hits, skip, stick)
+                hits = self._inv_clock_only(tag, big, hits)      # ⏱ 다이아몬드는 시계 달린 것만 올린다
                 # 🥇 먼저 쓸 것은 한 가지만 — 처음 보일 때 차례가 가장 앞선 것을 고른다
                 deferred = False
                 if pick is None and not capped and not qs_busy and not qs_done:
@@ -42648,6 +42676,21 @@ class App(tk.Tk):
                 except Exception:
                     pass
 
+    def _inv_clock_only(self, tag, big, hits):
+        """⏱ 빠른 칸 후보에서 **시계 없는 다이아몬드**를 뺀다 (먹지도 올리지도 않는다)."""
+        if not INV_CLOCK_ONLY:
+            return hits
+        out = [h for h in hits if h[2] not in INV_QS_GEM_GRP or inv_has_clock(big, h[0], h[1])]
+        if len(out) < len(hits):
+            said = getattr(self, "_inv_clk_said", None)
+            if said is None:
+                said = self._inv_clk_said = {}
+            if time.time() - said.get(tag, 0) > 120:
+                said[tag] = time.time()
+                _no = [f"{h[2]}(점 {inv_clock_dots(big, h[0], h[1])[0]})" for h in hits if h not in out]
+                click_log(f"[아이템정리] {tag} ⏱ **시계 없는 다이아몬드**는 빠른 칸에 올리지 않는다 — {', '.join(_no)}")
+        return out
+
     def _inv_gem_hunt_run(self, tag, P, anc, grab, lx, ly, skip, rank, fam_done, pos):
         """💎 빠른 칸이 비었는데 훑는 동안 다이아몬드를 못 봤다 — **위로 한두 칸씩** 올라가며 찾고,
         보이면 차례가 가장 앞선 것을 빠른 칸에 올린다. 맨 위에 닿거나 못 찾으면 그냥 끝낸다.
@@ -42664,6 +42707,7 @@ class App(tk.Tk):
         found = None
         while big is not None and not self._item_stop:
             hh = [h for h in inv_find(big, skip) if h[2] in rank and rank[h[2]] not in fam_done]
+            hh = self._inv_clock_only(tag, big, hh)
             if hh:
                 found = min(hh, key=lambda h: (pos[rank[h[2]]], h[0], h[1]))
                 break
