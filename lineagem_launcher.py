@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 44
+APP_VERSION_N = 45
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -10452,7 +10452,8 @@ def share_diag(fkey, lines, shots=()):
         for src, tag in shots:
             if not (src and os.path.exists(src)):
                 continue
-            dst = os.path.join(dd, who + "_" + fkey + "_" + tag + ".png")
+            dst = os.path.join(dd, who + "_" + fkey + "_" + tag
+                               + (os.path.splitext(src)[1].lower() or ".png"))
             try:
                 _sh.copy2(src, dst)
                 rel.append("diag/" + os.path.basename(dst))
@@ -50701,7 +50702,9 @@ class App(tk.Tk):
                 fs = sorted(_gl.glob(os.path.join(d, "*.png")), key=os.path.getmtime)
                 bad = [q for q in fs if not q.endswith("_hit.png")][-3:]
                 good = [q for q in fs if q.endswith("_hit.png")][-3:]
-                for q in bad + good:
+                # 🩺 2026-12-26 — 멈춘 슬롯의 '지나온 화면' 한 장짜리 3개 (처음부터 못 들어가는 것)
+                steps = sorted(_gl.glob(os.path.join(d, "*_steps.jpg")), key=os.path.getmtime)[-3:]
+                for q in bad + good + steps:
                     shots.append((q, os.path.basename(q)[:-4]))
             except Exception:
                 pass

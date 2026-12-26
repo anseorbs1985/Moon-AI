@@ -10145,6 +10145,79 @@ class IslandApp(tk.Tk):
                    + f" ({steps}걸음 · 처음 문까지 {first} · 옆걸음 {side}번)")
         return inside
 
+    # ── 🩺 라바 '지나온 화면' (2026-12-26 — "처음부터 들어가지도 못한다") ──────────
+    #    1~28번은 화면을 안 보고 누른다 → 어디서 어긋났는지 남는 것이 없었다. 누르기 **직전** 화면을
+    #    기억만 해 두고(파일 없음), 그림 칸에서 멈춘 슬롯만 한 장으로 묶어 남긴다. 클릭은 그대로다.
+    def _rasta_step_note(self, key, si, slot, j, coords):
+        try:
+            if key != RASTA_KEY or j > RASTA_TP_J:
+                return
+            if not (self._slot_ver(key, slot) == "라스타바드"
+                    or "라스타바드" in str((slot or {}).get("auto_home") or "")):
+                return
+            import cv2
+            anchor = next((c for c in coords if c), None)
+            got = grab_window(anchor) if anchor else None
+            if not got:
+                return
+            ok, buf = cv2.imencode(".jpg", got[0], [cv2.IMWRITE_JPEG_QUALITY, 80])
+            if not ok:
+                return
+            box = getattr(self, "_rsteps", None)
+            if box is None:
+                box = self._rsteps = {}
+            if j == 0 or si not in box:
+                box[si] = {"anchor": anchor, "f": {}}
+            box[si]["f"][j] = buf
+        except Exception:
+            pass
+
+    def _rasta_steps_save(self, si, j):
+        """그림 칸 j 에서 멈췄다 → 기억해 둔 화면 + 지금 화면(END)을 한 장(4칸 격자)으로."""
+        try:
+            got = (getattr(self, "_rsteps", None) or {}).pop(si, None)
+            if not got or not got["f"] or self._stop_flag:
+                return
+            import cv2, glob, numpy as np
+            tiles = []
+            frames = [(str(k + 1), cv2.imdecode(v, 1)) for k, v in sorted(got["f"].items())]
+            now = grab_window(got["anchor"])
+            if now:
+                frames.append(("END", now[0]))
+            for tag, img in frames:
+                if img is None:
+                    continue
+                t = cv2.resize(img, (546, 307))
+                cv2.rectangle(t, (0, 281), (62, 306), (0, 0, 0), -1)
+                cv2.putText(t, tag, (6, 302), 0, 0.8, (0, 255, 255), 2)
+                cv2.rectangle(t, (0, 0), (545, 306), (0, 200, 255), 1)
+                tiles.append(t)
+            if not tiles:
+                return
+            while len(tiles) % 4:
+                tiles.append(np.zeros_like(tiles[0]))
+            sheet = np.vstack([np.hstack(tiles[i:i + 4]) for i in range(0, len(tiles), 4)])
+            d = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI",
+                             "click_templates", "_rasta")
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, time.strftime("%m%d_%H%M%S") + f"_s{si+1:02d}_c{j+1:02d}_steps.jpg")
+            ok, buf = cv2.imencode(".jpg", sheet, [cv2.IMWRITE_JPEG_QUALITY, 62])
+            if not ok:
+                return
+            buf.tofile(p)
+            for q in sorted(glob.glob(os.path.join(d, "*_steps.jpg")), key=os.path.getmtime)[:-6]:
+                try:
+                    os.remove(q)
+                except Exception:
+                    pass
+            self._rlog(f"[라스타] #{si+1:02d} 🩺 {j+1}번에서 멈춤 — 지나온 화면 {len(got['f'])}장을 "
+                       f"한 장으로 남겼다 ({os.path.basename(p)})")
+        except Exception as e:
+            try:
+                self._rlog(f"[라스타] #{si+1:02d} 🩺 지나온 화면을 못 남겼다 {e!r}")
+            except Exception:
+                pass
+
     def _rasta_shot(self, anchor, si, j, tag, mark=None):
         """🗂 라스타바드 그림 칸의 **그때 화면**을 남긴다 (2026-11-14).
 
@@ -11810,6 +11883,7 @@ class IslandApp(tk.Tk):
         coords = slot.get("coords", [])
         dirs   = slot.get("dirs") or []
         recs   = slot.get("recs") or {}
+        self._rasta_step_note(key, si, slot, j, coords)   # 🩺 라바 지나온 화면 (순차와 한 쌍)
         d_ = dirs[j] if j < len(dirs) else None
         if d_ and d_[0] == "⏺":
             d_ = None
@@ -11865,6 +11939,7 @@ class IslandApp(tk.Tk):
         _rm = cell_mode(key, slot, j)
         if _rm in RASTA_FIRST:
             if not self._rasta_do(key, j, si, slot, coords, name, lbl):
+                self._rasta_steps_save(si, j)
                 return None            # ← 이 슬롯 중단 (웨이브는 다른 슬롯 계속)
             self._last_focus = si      # 🖼 처리가 그 클라를 앞으로 올려뒀다
             if rec and not self._stop_flag:
@@ -12804,6 +12879,7 @@ class IslandApp(tk.Tk):
                         # 사용자가 마우스를 쓰는 중이면 클릭이 엉뚱한 곳에 들어가거나 씹힌다 →
                         # 마우스가 멈출 때까지 기다렸다가 누른다 (웨이브 실행과 동일한 보호)
                         if not wait_mouse_idle(stop_fn, status_fn): break
+                    self._rasta_step_note(key, si, slot, j, coords)   # 🩺 (웨이브와 한 쌍)
                     d_ = dirs[j] if j < len(dirs) else None
                     if d_ and d_[0] == "⏺":   # 구버전 데이터 호환 — 이제 녹화는 별도 버튼
                         d_ = None
@@ -12846,6 +12922,7 @@ class IslandApp(tk.Tk):
                             self._rlog(u"[중단] %s #%02d %d번(%s) — %s 자리에서 "
                                        u"멈췄다 (그림/카드를 못 봤다)"
                                        % (key, si + 1, j + 1, lbl, _rm))
+                            self._rasta_steps_save(si, j)
                             break
                         did = True
                         # ⚠ 그림으로 처리한 칸은 **좌표·방향을 건너뛴다.**
