@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 42
+APP_VERSION_N = 43
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -17315,7 +17315,7 @@ class App(tk.Tk):
         (2026-10-03 사용자: "라바는 들어가고 이동하는 시간이 좀 많기 때문에
         마무리되고 4분을 좀 더, 악몽의섬도 한 3분만 더"):
           · 라스타바드 → 9~13분   (2시간 5분 + 4분)
-          · 악몽의섬   → 5~10분   (2시간 + 3분)
+          · 악몽의섬   → 2~4분 (2026-12-26 · 값은 아래 REPEAT_EXTRA_MIN)
         `key`/`bi` 를 주면 그 슬롯을 보고 고른다. 안 주면 예전 그대로.
         ⚠ 섬 실행기(`lineagem_island.py`)의 `REPEAT_EXTRA_MIN` 과 **같은 값**이어야
           한다 — 한쪽만 고치면 다음 회차부터 값이 달라진다."""
@@ -17326,7 +17326,11 @@ class App(tk.Tk):
         return h * 3600 + random.uniform(extra[0], extra[1]) * 60
 
     # ⏱ 섬 실행기와 **같은 값**을 둘 것 (lineagem_island.py 의 REPEAT_EXTRA_MIN)
-    REPEAT_EXTRA_MIN = {"라스타바드": (14, 20), "악몽의섬": (10, 16)}   # 2026-10-17 +5~6분
+    # 2026-12-26 악몽의섬 10~16 → 2~4분 (사용자: 마을에 서 있는 시간이 너무 많다 · 실측 섬 시간 = 입장 끝에서 120분)
+    REPEAT_EXTRA_MIN = {"라스타바드": (14, 20), "악몽의섬": (2, 4)}
+    # 🚨 곧 차례인 슬롯을 **당겨서** 묶는 폭(초) — 여유(2~4분)보다 작아야 한다.
+    #    10분을 당기면 섬 시간이 8분까지 남은 클라에 들어간다. 여기 없는 곳은 10분 그대로.
+    REPEAT_GATHER_SEC = {"악몽의섬": 60}
     # 🗡 라스타바드 칸 (프리셋이 이 칸에 그림 설정을 적는다) —
     #    🚨 **칸6 의 🃏 카드 설정도 같은 `slot["rasta"]` 에 적힌다.**
     #       그래서 이 범위로 걸러야 한다 (2026-11-05 에 섬 실행기만 고쳤고
@@ -20777,7 +20781,8 @@ class App(tk.Tk):
             bkey, bi = kk.rsplit("|", 1)
             if bkey != key:
                 continue
-            if ee.get("next", 0) <= now + WINDOW:
+            _gv = self._slot_ver(key, int(bi))
+            if ee.get("next", 0) <= now + self.REPEAT_GATHER_SEC.get(_gv, WINDOW):
                 batch.append((int(bi), ee, int(ee.get("h") or 2)))
         batch.sort()
         names = []
