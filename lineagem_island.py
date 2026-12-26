@@ -2877,9 +2877,21 @@ def esc_img_path(n):
 #       그 카드가 **아예 없다** (해적섬부터 시작 · 섬던전.md: *"이용 시간이 끝난 카드는 뒤로 밀린다"*). 점수는 다른 카드에 헛걸린 값이다.
 #       → 기준(0.70)을 낮추는 대신: **목록은 떠 있는데(다른 카드가 기준 이상) 그 카드만 첫 화면에 없고, 0.6~0.9초 뒤 다시 찍어도 같으면
 #       = 다 쓴 카드**로 본다. 목록이 안 떠 있으면 예전처럼 '모름'.
-#    ⚠ 라바 슬롯은 라스타바드 카드에 ⭐ 를 눌러 첫 화면에 두어야 한다 (⭐ 없이 2쪽에 있으면 다 쓴 것으로 본다 · 11-14 기록과 같은 조건).
+#    🔓 2026-12-26 — **라스타바드는 여기서 뺀다** (`CARD_SCROLL`). 로컬 화면에 악몽의섬 시간이 1시간 43분 넘게 남았는데
+#       (라바·악몽의섬은 시간 공유) 라바 카드만 첫 화면에 없어 '다 씀' 으로 보고 악몽의섬으로 바꿔 갔다 → 목록을 옆으로 밀어 찾는다.
 CARD_GONE_ON  = True
 CARD_GONE_GAP = (0.6, 0.9)
+# 🃏↔ **첫 화면에 없으면 목록을 옆으로 밀어 그림으로 찾는 카드** (2026-12-26 사용자: *"별이 꺼져있어도 그림으로 찾을순없어?"* ·
+#    *"카드만해"*). ⭐ 는 상관없다 (그림은 카드 제목 글자만 본다). 끝까지 밀어도 없으면 **그 슬롯만 중단** — 바꿔 타지 않는다.
+#    자물쇠까지 보이는 잠긴 카드는 예전처럼 '잠김'.  좌표는 전부 546x307 창 기준.
+CARD_SCROLL      = ("라스타바드",)
+CARD_SCROLL_MAX  = 5
+CARD_SCROLL_FROM = (452, 505)      # 미는 시작 x
+CARD_SCROLL_DIST = (245, 285)      # 미는 길이
+CARD_SCROLL_Y    = (128, 168)      # 카드 그림 높이 (아래 시간 줄의 ⊕ 는 안 닿는다)
+CARD_SCROLL_WAIT = (0.9, 1.3)      # 민 뒤 멈출 때까지
+CARD_SCROLL_SAME = 0.02            # 제목 줄에서 바뀐 점이 이 비율 밑 = 끝까지 밀었다
+CARD_SCROLL_DARK = 0.75            # 왼쪽 탭 줄이 이 비율 밑으로 어두워지면 = 누르기로 먹어 확인창이 떴다
 # 🚪🖥 **악몽의섬 — 화면을 덮은 창이 있으면 ESC 로 닫고 시작한다** (2026-12-21 사용자: *"악몽의섬할때 화면에 뭔가 켜져 잇거나
 #    다른거 클릭되어있으면은 너가 취소하고 처음부터 눌러줘야하는데 … 상점이나 그러면 악몽의섬을 들어갈수가없어서 못들어가는 경우가 태반"*).
 #    예전 창 닫기(`esc_01·02`)는 가방 탭줄·상점 한 줄 두 장뿐이라 창고·다른 창은 그대로 두고 진행했다.
@@ -3014,6 +3026,52 @@ def card_list_seen(big):
         return False, top[0], top[1]
     except Exception:
         return None, u"", -1.0
+
+
+def card_here(big, name):
+    """🃏 그 카드가 **지금 화면에** 있나 → (있나, 점수). 흐려도 자물쇠까지 보이면 '있다'(잠긴 카드)."""
+    try:
+        import cv2, numpy as np
+        band, bx0, ky, thr = _card_band(big)
+        best = (-1.0, 0)
+        for _p in card_img_all(name):
+            t0 = cv2.imdecode(np.fromfile(_p, np.uint8), cv2.IMREAD_COLOR)
+            if t0 is None:
+                continue
+            for k in (ky, ky * 0.97, ky * 1.03, 1.0):
+                th, tw = int(round(t0.shape[0] * k)), int(round(t0.shape[1] * k))
+                if th < 4 or tw < 4 or th > band.shape[0] or tw > band.shape[1]:
+                    continue
+                t2 = t0 if abs(k - 1.0) < 1e-6 else cv2.resize(t0, (tw, th))
+                _mn, mx, _ml, ml = cv2.minMaxLoc(cv2.matchTemplate(band, t2, cv2.TM_CCOEFF_NORMED))
+                if mx > best[0]:
+                    best = (float(mx), bx0 + ml[0] + tw // 2)
+        if best[0] >= thr:
+            return True, best[0]
+        if best[0] >= CARD_DIM_MIN and card_is_locked(big, best[1])[0]:
+            return True, best[0]
+        return False, best[0]
+    except Exception:
+        return False, -1.0
+
+
+def card_left_light(big):
+    """🃏 안 밀리는 왼쪽 탭 줄의 밝기 — 확인창이 뜨면 화면이 어두워진다."""
+    H, W = big.shape[:2]
+    return float(big[int(55 * H / 307.0):int(290 * H / 307.0), :int(85 * W / 546.0)].mean())
+
+
+def card_strip_same(a, b):
+    """🃏 밀기 앞뒤의 카드 제목 줄이 그대로인가 (= 끝까지 밀었다)."""
+    try:
+        import cv2
+        x, y = _card_band(a)[0], _card_band(b)[0]
+        if x.shape != y.shape:
+            return False
+        d = cv2.absdiff(cv2.cvtColor(x, cv2.COLOR_BGR2GRAY), cv2.cvtColor(y, cv2.COLOR_BGR2GRAY))
+        return float((d > 30).mean()) < CARD_SCROLL_SAME
+    except Exception:
+        return False
 
 
 def card_gone(name, anchor, big=None):
@@ -3271,6 +3329,13 @@ def card_open_one(name, anchor):
                 if mx > best[0]:
                     best = (float(mx), ml, (tw, th))
         if best[1] is None or best[0] < thr:
+            if name in CARD_SCROLL:
+                # 🃏↔ 안 보인다고 '다 씀' 이 아니다 (부르기 전에 목록을 밀어 찾는다) — 흐리고 자물쇠가 보일 때만 잠김
+                if best[1] is not None and best[0] >= CARD_DIM_MIN:
+                    lk, lv = card_is_locked(big, bx0 + best[1][0] + best[2][0] // 2)
+                    if lk:
+                        return False, u"흐림 %.2f·자물쇠 %.2f" % (best[0], lv)
+                return None, u"화면에서 못 찾음 (최고 %.2f)" % max(best[0], 0)
             _gn = card_gone(name, anchor, big)       # 🃏🌫 목록은 떴는데 이 카드만 없다 = 다 쓴 카드 (2026-12-21)
             if _gn:
                 return False, _gn
@@ -10358,6 +10423,89 @@ class IslandApp(tk.Tk):
                 pass
             return ok
 
+    def _card_drag(self, key, si, anchor, forward=True):
+        """🃏↔ 월드던전 카드 목록을 한 번 옆으로 민다 → 민 뒤 화면. 확인창이 떴거나 목록이 사라졌으면 None (그 슬롯 중단)."""
+        got = grab_window(anchor)
+        if not got:
+            return None
+        big, (ox, oy) = got
+        H, W = big.shape[:2]
+        kx, ky = W / 546.0, H / 307.0
+        a = random.uniform(*CARD_SCROLL_FROM)
+        b = a - random.uniform(*CARD_SCROLL_DIST)
+        if not forward:
+            a, b = b, a
+        y = random.uniform(*CARD_SCROLL_Y)
+        x0, y0 = int(ox + a * kx), int(oy + y * ky)
+        x1, y1 = int(ox + b * kx), int(oy + (y + random.uniform(-4, 4)) * ky)
+        try:
+            self._focus_client(si, (x0, y0))
+            time.sleep(random.uniform(0.25, 0.45))
+        except Exception:
+            pass
+        self._last_focus = si
+        if self._stop_flag:
+            return None
+        pyautogui.mouseDown(x0, y0)
+        try:
+            time.sleep(random.uniform(0.09, 0.16))
+            n = random.randint(9, 13)
+            for i in range(1, n + 1):
+                pyautogui.moveTo(int(x0 + (x1 - x0) * i / n), int(y0 + (y1 - y0) * i / n))
+                time.sleep(random.uniform(0.015, 0.035))
+            time.sleep(random.uniform(0.2, 0.35))       # 멈췄다 떼야 관성으로 날아가지 않는다
+        finally:
+            pyautogui.mouseUp(x1, y1)
+        time.sleep(random.uniform(*CARD_SCROLL_WAIT) * load_x())
+        got2 = grab_window(anchor)
+        if not got2:
+            return None
+        b2 = got2[0]
+        if card_left_light(b2) < card_left_light(big) * CARD_SCROLL_DARK or card_list_seen(b2)[0] is not True:
+            _card_save(b2, u"dragfail_%02d" % (si + 1))
+            self._rlog(u"[카드] %s #%02d ↔ 밀었더니 카드 목록이 아닌 화면이 됐다 → 아무것도 안 누르고 이 슬롯 중단"
+                       % (key, si + 1))
+            return None
+        return b2
+
+    def _card_seek(self, key, si, anchor, name):
+        """🃏↔ 카드가 첫 화면에 없으면 목록을 옆으로 밀어 찾는다 → (찾았나, 민 횟수). 찾았나 None = 밀다가 이상해짐."""
+        got = grab_window(anchor)
+        if not got:
+            return False, 0
+        big = got[0]
+        ok, v = card_here(big, name)
+        if ok or card_list_seen(big)[0] is not True:
+            return ok, 0
+        self._rlog(u"[카드] %s #%02d ↔ '%s' 카드가 첫 화면에 없다 (%.2f) → 목록을 옆으로 밀어 찾는다"
+                   % (key, si + 1, name, max(v, 0)))
+        n = 0
+        while n < CARD_SCROLL_MAX and not self._stop_flag:
+            big2 = self._card_drag(key, si, anchor, True)
+            if big2 is None:
+                return None, n + 1
+            n += 1
+            same = card_strip_same(big, big2)
+            big = big2
+            ok, v2 = card_here(big, name)
+            v = max(v, v2)
+            if ok:
+                _card_save(big, u"page_%s" % name)
+                self._rlog(u"[카드] %s #%02d ↔ %d번 밀어 '%s' 를 찾았다 (%.2f)" % (key, si + 1, n, name, v2))
+                return True, n
+            if same:
+                break
+        _card_save(big, u"nopage_%s" % name)
+        self._rlog(u"[카드] %s #%02d ↔ %d번 밀어도 '%s' 카드가 없다 (최고 %.2f)" % (key, si + 1, n, name, max(v, 0)))
+        return False, n
+
+    def _card_back(self, key, si, anchor, n):
+        """🃏↔ 밀었던 목록을 첫 화면으로 되돌린다 (한 번 더 밀어 끝에 붙인다). False = 이상해져 그 슬롯 중단."""
+        for _ in range(n + 1 if n else 0):
+            if self._stop_flag or self._card_drag(key, si, anchor, False) is None:
+                return False
+        return True
+
     def _card_do1(self, key, j, si, slot, coords, name, lbl):
         """🃏 이 슬롯이 갈 **카드**를 찾아 누른다. 돌려주는 값: 계속해도 되나.
 
@@ -10377,6 +10525,7 @@ class IslandApp(tk.Tk):
         anchor0 = coords[j] if (j < len(coords) and coords[j]) else None
         if not anchor0:
             anchor0 = next((c for c in coords if c), None)
+        _sought = False        # 🃏↔ 이 판에서 목록을 이미 밀어 찾았나
         # 🔁 **자동으로 바뀌어 있던 슬롯은, 원래 카드가 열렸으면 되돌린다** (2026-11-05).
         _home = (slot.get("auto_home") or "").strip()
         if _home and anchor0 and not getattr(self, "_card_force", None):
@@ -10390,6 +10539,11 @@ class IslandApp(tk.Tk):
                     self._rlog(u"[카드] %s #%02d 🗡 아직 '%s' 가 열려 있어 라바로 안 돌아간다 "
                                u"(테베→아틀→티칼 먼저 · %s)" % (key, si + 1, _pre, _pw))
             if _hc and not _pre:
+                _n8 = 0
+                if _hc in CARD_SCROLL:
+                    _s8, _n8 = self._card_seek(key, si, anchor0, _hc)
+                    if _s8 is None:
+                        return False
                 _ho, _hw = card_open_one(_hc, anchor0)
                 if _ho is True:
                     _lo, _hi = CARD_SWAP_CELLS
@@ -10399,6 +10553,8 @@ class IslandApp(tk.Tk):
                         self._rlog(u"[전환] 🔁 %s #%02d '%s' 가 다시 열려 "
                                    u"**'%s' 로 되돌렸다** (%s)"
                                    % (key, si + 1, _hc, _home, _hw))
+                if not self._card_back(key, si, anchor0, _n8):     # 다음 판단은 첫 화면에서
+                    return False
         # 🃏 **카드를 정하는 순서** (2026-11-05) — ①프리셋 ②슬롯지정 ③던전기본 ④우선순위
         cname = ""
         _why_c = u""
@@ -10454,6 +10610,12 @@ class IslandApp(tk.Tk):
                                u"라바로 간다 (슬롯 이름 '%s')"
                                % (key, si + 1, _pre2, (slot.get("name") or "").strip()))
             if anchor0 and _why_c != u"라바 전에 먼저":    # 먼저 갈 카드는 방금 열린 것을 봤다
+                _n9 = 0
+                if cname in CARD_SCROLL:
+                    _sought = True
+                    _s9, _n9 = self._card_seek(key, si, anchor0, cname)
+                    if _s9 is None:
+                        return False
                 _ok2, _why2 = card_open_one(cname, anchor0)
                 if _ok2 is False:
                     _pair, _hm = rasta_pair_name(slot, key)
@@ -10465,6 +10627,8 @@ class IslandApp(tk.Tk):
                                    u"(%s · 칸%d~%d 만 바뀜 · 다시 열리면 되돌아온다)"
                                    % (key, si + 1, cname, _pair, _why2, _lo, _hi))
                         cname, _why_c = "", u""      # 카드는 아래에서 다시 고른다
+                        if not self._card_back(key, si, anchor0, _n9):
+                            return False
                     else:
                         self._rlog(u"[카드] %s #%02d 🔒 '%s' 가 잠겼다 (%s) → 이 슬롯만 중단 "
                                    u"(바꿔 탈 짝이 없다: 슬롯 이름 '%s')"
@@ -10575,6 +10739,8 @@ class IslandApp(tk.Tk):
             self._status.set(f"🃏 [{name}] {lbl} — '{cname}' 카드 그림이 "
                              f"등록되지 않았습니다")
             self._rlog(f"[카드] {key} #{si+1:02d} '{cname}' 그림 없음 → 중단")
+            return False
+        if cname in CARD_SCROLL and not _sought and self._card_seek(key, si, anchor, cname)[0] is None:
             return False
         best = -1.0
         for t in range(RASTA_TRIES):
