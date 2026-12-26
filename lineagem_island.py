@@ -53,7 +53,7 @@ except Exception:
     except Exception: pass
 
 import tkinter as tk
-import time, threading, json, os, random
+import time, threading, json, os, random, math
 import pyautogui
 
 try:
@@ -3734,6 +3734,23 @@ RASTA_NEXT_WAIT_SEE = (8.0, 10.0)
 RASTA_RE_SPOTS = [(0, 0), (-20, 6), (20, 6), (0, 15), (-13, 13), (13, 13)]
 RASTA_RE_JIT   = 3
 RASTA_RE_NUDGE = 2
+# 👥🚶 **눌러도 못 들어가면 방향키로 걸어 들어간다** (2026-12-26 · 걸어 들어가는 입구 = 다음 칸이 👁 인 33번)
+#    📏 로컬 화면: 실패는 전부 누를 자리(입구 표시 +0,+29)에 **남의 캐릭터·이름**이 있었다 → 그 사람만 선택되고
+#       캐릭터는 안 움직였다. 모든 컴퓨터 기록: 처음 자리 22번 중 14번 · (-20,+6) 6번 중 2번 ·
+#       (+20,+6)·(0,+15) 는 3번씩 **0번**. 키로 걸으면 아무도 안 누른다.
+RASTA_WALK_STEPS   = 10             # 한 번에 최대 몇 걸음
+RASTA_WALK_STEP    = (0.22, 0.38)   # 한 걸음(초)
+RASTA_WALK_SETTLE  = (0.60, 0.90)   # 걸은 뒤 화면이 따라오기까지
+RASTA_CHAR_AT      = (0.50, 0.48)   # 내 캐릭터 자리 (창 안 비율 — 화면 가운데)
+RASTA_WALK_NEAR    = 14             # 546 창 기준 — 이 안이면 문 앞이다 → ↑ 로 밀고 들어간다
+#    걸어 들어가는 입구를 다시 누를 때의 자리 — 아래쪽(0번 성공) 대신 사람 머리 위·옆
+RASTA_RE_SPOTS_SEE = [(0, 0), (-20, 6), (0, -10), (22, -6)]
+
+
+def rasta_dir(dx, dy):
+    """화면에서 (dx, dy) 쪽 → 8방향 글자 (y 는 아래가 +)."""
+    a = math.atan2(-dy, dx)
+    return ["→", "↗", "↑", "↖", "←", "↙", "↓", "↘"][int(round(a / (math.pi / 4))) % 8]
 
 
 def rasta_short(key, slot, j):
@@ -9846,7 +9863,8 @@ class IslandApp(tk.Tk):
         best = -1.0
         if j == RASTA_TP_J and mode != RASTA_SEE:
             try:
-                self._rasta_tp_fix(key, si, anchor)      # 🗡🌀 중앙 광장에 못 갔으면 마저 (2026-12-12)
+                if self._rasta_tp_fix(key, si, anchor):   # 🗡🌀 중앙 광장에 못 갔으면 마저 (2026-12-12)
+                    self._rasta_rewalk(key, si, j, slot, anchor, name)   # 그리고 27번 걸음도 (2026-12-26)
             except Exception:
                 pass
         _t_see = time.time()
@@ -9906,6 +9924,7 @@ class IslandApp(tk.Tk):
                     _nc = 1
                     _t_nx = time.time()
                     _re_ng = 0                       # 👥 가려서 걸어간 횟수
+                    _walked = False                  # 👥🚶 방향키로 걸어 들어가 봤나
                     _ng_nx = rasta_nudge(j)
                     while not self._stop_flag:
                         _seen_nx = False
@@ -9928,6 +9947,12 @@ class IslandApp(tk.Tk):
                             self._rlog(f"[라스타] {key} #{si+1:02d} {j+1}번 — {_nc}번 눌러도 "
                                        f"확인창이 안 떴다 ({time.time() - _t_nx:.0f}초)")
                             break
+                        #   👥🚶 걸어 들어가는 입구는 눌러서 안 되면 **한 번은 방향키로** (2026-12-26)
+                        if _nx_mode == RASTA_SEE and _ng_nx and not _walked and not self._stop_flag:
+                            _walked = True
+                            self._status.set(f"🚶 [{name}] {lbl} — 눌러도 안 들어가져 방향키로 걸어 들어갑니다")
+                            self._rasta_walk_in(key, j, si, anchor, _off, pick=pick)
+                            continue
                         #   다시 찾아 다시 누른다 (걸어가서 가까워졌다). 못 가리면 누르지 않는다.
                         if _pr:
                             _rx, _ry, _rv, _rw = rasta_find_pair(j, anchor, _pr)
@@ -9957,13 +9982,15 @@ class IslandApp(tk.Tk):
                             self._status.set(f"🗡 [{name}] {lbl} — 확인창을 기다리는 중…")
                             _nc += 0          # 못 찾았다 → 누르지 않고 한 번 더 기다린다
                             if time.time() - _t_nx > (RASTA_NEXT_WAIT_SEE[1] if _nx_mode == RASTA_SEE
-                                                      else RASTA_NEXT_WAIT[1]) * (RASTA_NEXT_CLICKS + _re_ng):
+                                                      else RASTA_NEXT_WAIT[1]) * (RASTA_NEXT_CLICKS + _re_ng
+                                                                                  + (2 if _walked else 0)):
                                 self._rlog(f"[라스타] {key} #{si+1:02d} {j+1}번 — 포털도 확인창도 "
                                            f"안 보인다 ({time.time() - _t_nx:.0f}초)")
                                 break
                             continue
                         #   👥 다시 누를 때마다 입구 앞의 **다른 자리** (앞에 누가 서 있어도 비껴 누른다)
-                        _sp = RASTA_RE_SPOTS[_nc % len(RASTA_RE_SPOTS)]
+                        _spots = RASTA_RE_SPOTS_SEE if _nx_mode == RASTA_SEE else RASTA_RE_SPOTS
+                        _sp = _spots[_nc % len(_spots)]
                         _cx2 = int(_rx) + int(_off[0]) + _sp[0] + random.randint(-RASTA_RE_JIT, RASTA_RE_JIT)
                         _cy2 = int(_ry) + int(_off[1]) + _sp[1] + random.randint(-RASTA_RE_JIT, RASTA_RE_JIT)
                         self._rasta_shot(anchor, si, j, "re",
@@ -10057,6 +10084,66 @@ class IslandApp(tk.Tk):
             _send_scan_key(scs, False)
         time.sleep(0.12)
         return True
+
+    def _rasta_walk_in(self, key, j, si, anchor, off, pick="top"):
+        """👥🚶 입구 바닥에 사람이 서 있어 눌러도 못 들어갈 때 — **방향키로 걸어 들어간다** (2026-12-26).
+
+        누르지 않으니 남을 고를 일이 없다. 한 걸음마다 입구 표시를 다시 찾아 방향을 고치고,
+        문 앞에 닿으면 ↑ 로 밀고 들어간다. 안 움직이면 옆으로 한 걸음. 돌려주는 값: 👁 가 보였나."""
+        got = grab_window(anchor)
+        if not got:
+            return False
+        big, (ox, oy) = got
+        h, w = big.shape[:2]
+        cx, cy = ox + w * RASTA_CHAR_AT[0], oy + h * RASTA_CHAR_AT[1]
+        near = RASTA_WALK_NEAR * w / 546.0
+        try:
+            self._focus_client(si, anchor)
+            time.sleep(random.uniform(0.25, 0.45))
+        except Exception:
+            pass
+        self._last_focus = si
+        self._rasta_shot(anchor, si, j, "walk")
+        word, last, first = "↑", None, None
+        steps = lost = stuck = side = 0
+        inside = False
+        while steps < RASTA_WALK_STEPS and not self._stop_flag:
+            if rasta_find(j + 1, anchor)[0] is not None:
+                inside = True
+                break
+            x, y, _v = rasta_find(j, anchor, pick=pick)
+            if x is None:
+                lost += 1                       # 내 캐릭터가 표시를 가렸거나 맵을 불러오는 중
+                if lost > 3:
+                    break
+                move = word
+            else:
+                lost = 0
+                dx, dy = x + int(off[0]) - cx, y + int(off[1]) - cy
+                if first is None:
+                    first = (int(dx), int(dy))
+                at_gate = abs(dx) <= near and abs(dy) <= near
+                word = "↑" if at_gate else rasta_dir(dx, dy)
+                move = word
+                still = last is not None and abs(x - last[0]) + abs(y - last[1]) < 4
+                stuck = stuck + 1 if still else 0
+                last = (x, y)
+                if stuck >= 2:                  # 막혔다 → 옆으로 비켜 본다
+                    side += 1
+                    stuck = 0
+                    if side > 3:
+                        break
+                    move = "←" if side % 2 else "→"
+            self._tap_dir(move, random.uniform(*RASTA_WALK_STEP))
+            steps += 1
+            time.sleep(random.uniform(*RASTA_WALK_SETTLE))
+        if not inside and not self._stop_flag:
+            inside = rasta_find(j + 1, anchor)[0] is not None
+        self._rasta_shot(anchor, si, j, "walkend")
+        self._rlog(f"[라스타] {key} #{si+1:02d} {j+1}번 👥🚶 방향키로 걸어 들어가기 — "
+                   + ("**들어갔다**" if inside else "아직 안 보인다")
+                   + f" ({steps}걸음 · 처음 문까지 {first} · 옆걸음 {side}번)")
+        return inside
 
     def _rasta_shot(self, anchor, si, j, tag, mark=None):
         """🗂 라스타바드 그림 칸의 **그때 화면**을 남긴다 (2026-11-14).
@@ -10695,6 +10782,31 @@ class IslandApp(tk.Tk):
         if did:
             self._rlog(f"[라스타] {key} #{si+1:02d} 28번 전 🌀 중앙 광장 텔레포트가 덜 됐었다 → 마저 눌렀다: "
                        + " → ".join(did) + " · 이제 큐브를 찾는다")
+        return bool(did)
+
+    def _rasta_rewalk(self, key, si, j, slot, anchor, name):
+        """🗡🌀 [확인] 을 뒤늦게 눌렀으면 **27번 녹화의 걸음만** 다시 한다 (2026-12-26).
+
+        27번 녹화는 '[확인] → 큐브 앞까지 걷기' 다. [확인] 이 안 먹으면 걸음은 창에 대고 나가 버리고,
+        여기서 [확인] 만 마저 누르면 **도착한 자리에 그대로 서서** 다른 쌍(마령·명법)을 누른다.
+        클릭은 다시 하지 않는다 — 키만 처음 키부터 튼다."""
+        rec = (slot.get("recs") or {}).get(str(j - 1)) or []
+        keys = [e for e in rec if len(e) >= 3 and e[1] in ("kd", "ku")]
+        if not keys or self._stop_flag:
+            if not keys:
+                self._rlog(f"[라스타] {key} #{si+1:02d} 27번 녹화에 걸음이 없다 — 그대로 큐브를 찾는다")
+            return
+        t0 = float(keys[0][0])
+        ev = [[float(e[0]) - t0] + list(e[1:]) for e in keys]
+        try:
+            self._focus_client(si, anchor)
+            time.sleep(random.uniform(0.25, 0.45))
+        except Exception:
+            pass
+        self._last_focus = si
+        self._play_events(ev, name)
+        self._rlog(f"[라스타] {key} #{si+1:02d} 🚶 27번 걸음을 다시 했다 ({ev[-1][0]:.1f}초 · 키만)")
+        time.sleep(random.uniform(1.0, 1.6))
 
     def _town_now(self, key, c, big):
         """🏘 지금 마을인가 → (True/False, 까닭)."""
