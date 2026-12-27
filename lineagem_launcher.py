@@ -87,11 +87,12 @@ LOCAL_DATA    = os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI")
 #    메인 🔄 → 저장소의 이 가지(branch)에 신호를 남긴다 · 로컬은 1분마다 신호만 본다(0.7초 · 56바이트).
 #    ⚠ 클로드가 코드를 올리기만 해서는 받지 않는다 — **사용자가 메인 🔄 를 누를 때만** (고치는 도중 퍼짐 방지).
 UPDATE_SIGNAL_REF = "refs/heads/update-signal"
+UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) — 20~40 → 6~10 (2026-12-27 *"즉시 업데이트"*)
 # 🔢 **버전 번호** (2026-12-15 사용자: *"글씨 크기 조절하는 거 옆에 버전 0.몇으로 숫자 표기해 주고 지금부터 0.01 로 해 주고
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 51
+APP_VERSION_N = 52
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -10507,6 +10508,14 @@ def report_version(force=False):
              "코드: " + code_stamp()]
         for x in _update_log_tail():
             L.append("업데이트 기록: " + x)
+        try:      # 🩺 로컬이 느리다(2026-12-27) — 업데이트 단계별 시각 · 지난 스케줄/입력지연 줄 · 컴퓨터 상태
+            with open(os.path.join(LOCAL_DATA, "update_log.txt"), encoding="utf-8", errors="replace") as f:
+                L += ["", "— 업데이트 단계 —"] + [x.rstrip() for x in f if x.strip() and "@" not in x][-24:]
+        except Exception:
+            pass
+        L += ["", "— 지난 스케줄 · 입력지연 · 멈춤 —"]
+        L += [x for x in _click_log_rows(20000) if "[스케줄" in x or "[입력지연]" in x or "[멈춤]" in x][-120:]
+        L += [""] + _sys_state_lines()
         ok = share_diag("ver", L)
         if ok:
             try:
@@ -10564,6 +10573,73 @@ def read_ver_reports():
     return rows, msg
 
 
+def _sys_state_lines():
+    """🩺 CPU · 남은 메모리 · CPU 를 많이 쓰는 것 · 파이썬/git 프로세스 — 진단에만 붙인다 (2026-12-27 로컬 느려짐).
+
+    🚫 저장소가 공개라 **이름·숫자만** 담는다 (폴더 경로·계정 없음)."""
+    ps = (
+        "$ErrorActionPreference='SilentlyContinue';"
+        "$o=Get-CimInstance Win32_OperatingSystem;"
+        "$c=(Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average;"
+        "'SYS|{0}|{1}|{2}|{3:N0}' -f $c,[int]($o.FreePhysicalMemory/1024),[int]($o.TotalVisibleMemorySize/1024),"
+        "((Get-Date)-$o.LastBootUpTime).TotalHours;"
+        "Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' } |"
+        " Sort-Object PercentProcessorTime -Descending | Select-Object -First 6 |"
+        " ForEach-Object { 'TOP|{0}|{1}' -f $_.Name,$_.PercentProcessorTime };"
+        "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(python|pythonw|MoonAI|git)' } | ForEach-Object {"
+        " $a=''; if($_.CommandLine -match '([A-Za-z0-9_]+[.]pyw?)(.*)$'){ $a=$matches[1]+$matches[2] };"
+        " 'PY|{0}|{1}|{2:HH:mm:ss}|{3}|{4}|{5}' -f $_.Name,$_.ProcessId,$_.CreationDate,[int]($_.WorkingSetSize/1MB),"
+        "[int](($_.KernelModeTime+$_.UserModeTime)/10000000),$a }")
+    out = ["— 컴퓨터 상태 —"]
+    try:
+        import subprocess as _sp
+        r = _sp.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=60,
+                    creationflags=0x08000000)
+        for row in r.stdout.decode("ascii", "replace").splitlines():
+            p = row.strip().split("|")
+            if p[0] == "SYS" and len(p) >= 5:
+                out.append(f"CPU {p[1]}% · 남은 메모리 {p[2]}MB / {p[3]}MB · 켠 지 {p[4]}시간")
+            elif p[0] == "TOP" and len(p) >= 3:
+                out.append(f"  CPU 상위: {p[1]} {p[2]}")
+            elif p[0] == "PY" and len(p) >= 7:
+                out.append(f"  {p[1]} {p[2]} · {p[3]} 시작 · {p[4]}MB · CPU {p[5]}초 · {p[6].strip()[:60]}")
+    except Exception as e:
+        out.append(f"(상태를 못 읽음 {type(e).__name__})")
+    return out
+
+
+def _click_log_rows(n=6000):
+    """click_log 끝 n줄 — 진단용. 🚫 '@' 가 든 줄(메일 주소일 수 있다)은 뺀다."""
+    try:
+        with open(os.path.join(LOCAL_DATA, "click_log.txt"), encoding="utf-8", errors="replace") as f:
+            rows = [x.rstrip() for x in f][-n:]
+        return [x for x in rows if "@" not in x]
+    except Exception:
+        return []
+
+
+def _diag_copy(src, dst):
+    """진단 사진 — 큰 PNG 는 JPG 로 줄여 담는다 (2026-12-27 · 하루 100MB 씩 늘어 업데이트가 느려진다) → 담은 경로."""
+    if dst.lower().endswith(".png") and os.path.getsize(src) > DIAG_JPG_OVER:
+        try:
+            import cv2, numpy as np
+            im = cv2.imdecode(np.fromfile(src, np.uint8), cv2.IMREAD_COLOR)
+            ok, buf = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, DIAG_JPG_Q])
+            if ok:
+                jpg = os.path.splitext(dst)[0] + ".jpg"
+                buf.tofile(jpg)
+                return jpg
+        except Exception:
+            pass
+    import shutil
+    shutil.copy2(src, dst)
+    return dst
+
+
+DIAG_JPG_OVER = 200_000
+DIAG_JPG_Q    = 88
+
+
 def share_diag(fkey, lines, shots=()):
     """**진단 내용만** 저장소 `diag/` 에 올린다 — 메인에서 실시간으로 로컬 상태를 본다.
 
@@ -10598,8 +10674,7 @@ def share_diag(fkey, lines, shots=()):
             dst = os.path.join(dd, who + "_" + fkey + "_" + tag
                                + (os.path.splitext(src)[1].lower() or ".png"))
             try:
-                _sh.copy2(src, dst)
-                rel.append("diag/" + os.path.basename(dst))
+                rel.append("diag/" + os.path.basename(_diag_copy(src, dst)))
             except Exception:
                 pass
         # 🔑 깃허브 로그인 창을 **절대 띄우지 않는다** (2026-12-01 사용자: *"깃허브를 켜질않나"*)
@@ -14739,11 +14814,11 @@ class App(tk.Tk):
         return r.returncode == 0
 
     def _update_signal_tick(self):
-        """📢 (로컬) 1분쯤마다 메인의 업데이트 신호를 본다 — 무거운 일은 스레드에서."""
+        """📢 (로컬) 10초 안마다 메인의 업데이트 신호를 본다 — 무거운 일은 스레드에서."""
         if not getattr(self, "_upd_sig_checking", False):
             self._upd_sig_checking = True
             threading.Thread(target=self._update_signal_check, daemon=True).start()
-        self.after(int(random.uniform(20, 40) * 1000), self._update_signal_tick)
+        self.after(int(random.uniform(*UPDATE_SIGNAL_EVERY) * 1000), self._update_signal_tick)
 
     def _update_signal_check(self):
         try:
@@ -52186,6 +52261,31 @@ class App(tk.Tk):
                 pass
             return None
 
+    def _sched_diag(self, t0):
+        """🩺 (로컬만) 방금 스케줄 실행의 기록 전부 + 컴퓨터 상태를 `diag/sched` 로 올린다 (2026-12-27 *"스케줄을 누르면
+        엄청나게 늦고 클릭도 제대로안하고"*) — 누르는 것 없음."""
+        try:
+            if load_local().get("is_main"):
+                return
+            import socket
+            took = time.time() - t0
+            state = _sys_state_lines()                 # 끝난 직후의 상태부터 잰다
+            nap_s = random.uniform(5, 45)              # 여러 대가 한꺼번에 올리지 않게
+            time.sleep(nap_s)
+            st = time.strftime("%m-%d %H:%M:%S", time.localtime(t0 - 5))
+            rows = _click_log_rows()
+            mine = [x for x in rows if x[:14] >= st]
+            L = ["컴퓨터: " + socket.gethostname(), "올린 때: " + time.strftime("%Y-%m-%d %H:%M:%S"),
+                 f"버전 {app_version()} · 스케줄 실행 {took:.0f}초 · 줄 {len(mine)}개", ""] + state
+            L += ["", "— 최근 입력지연 —"] + [x for x in rows if "[입력지연]" in x][-20:]
+            L += ["", "— 이번 실행 기록 —"] + mine[-600:]
+            share_diag("sched", L)
+        except Exception as e:
+            try:
+                click_log("[진단공유] 스케줄 진단 실패 %r" % (e,))
+            except Exception:
+                pass
+
     def _past_diag(self, t0):
         """🩺 이번 과거섬 실행에 문제 줄(목록 안 뜸·줄 못 찾음·올릴 그림 못 찾음·오류)이 있으면 `diag/past` 로 올린다 — 누르는 것 없음."""
         try:
@@ -52344,6 +52444,7 @@ class App(tk.Tk):
 
     def _run_sched(self, slot_idx=None):
         self._start_pause()
+        _diag_t0 = time.time()     # 🩺 끝나면 이 시각부터의 기록을 올린다 (로컬만)
         self._sched_watch = {}     # 🎬 이번 실행에서 지켜볼 녹화
         try:
             self._sync_sched_click1()   # 실행 직전 과거섬 클릭1 반영(항상 최신값으로 실행)
@@ -52484,6 +52585,7 @@ class App(tk.Tk):
         except Exception as e:
             self.status.set(f"오류: {e}")
         finally:
+            threading.Thread(target=self._sched_diag, args=(_diag_t0,), daemon=True).start()
             self.after(0, self._restore_back)
             self._set_btn("btn_sched_run", state="normal", bg="#16a085", text="▶  실행")
             self._set_btn("btn_sched_stop", state="disabled")
