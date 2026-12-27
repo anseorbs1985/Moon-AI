@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 46
+APP_VERSION_N = 47
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -989,7 +989,7 @@ INV_PICK_GAP  = 0.08
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
 # 2026-12-02 사용자: *"큰물약은 안먹어지면 안먹어도 된다 먹을만큼 먹어주고 축복의성수는 계속 다 먹어줘야한다"*
 #    → 성수만 6 → 12 (큰물약 = bead_red 는 그 밖 종류처럼 안 먹어지면 넘어간다)
-INV_PATIENT     = {"holy_water": 12, "xmas_water": 12, "food_soup": 12, "gem_eat": 4, "box_purple": 4}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+INV_PATIENT     = {"holy_water": 12, "xmas_water": 12, "food_soup": 12, "gem_eat": 4, "box_purple": 4, "food_xmas": 6}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
 #   📦 box_purple — 2026-12-10 로컬 #04: 다이아몬드를 빠르게 먹은 2초 뒤 두 번 눌러도 창이 안 떠 건너뛰었다
 #      (3초 뒤 시계 상자 2개는 같은 수량 창으로 잘 깠다 → 게임이 잠깐 입력을 안 받은 것) → 쉬었다 4번까지
 #   🍲 food_soup — 2026-12-03 사용자: *"스프처럼 생긴거는 그냥 다 먹어 시간이 좀 걸리는데 그냥 먹어"* ·
@@ -6911,7 +6911,7 @@ def inv_tpl(name):
 INVX_ON = True
 INVX_GROUPS = {"craft_seal": "craft", "x_coin": "shop", "x_fest": "craft_fest", "x_medal": "collect",
                "x_alch": "craft_alch", "x_gold": "collect_gold", "x_badge": "craft_badge",
-               "x_guard": "collect_guard"}
+               "x_guard": "collect_guard", "x_ralch": "craft_dia", "x_season": "season"}
 # 🎖 **명예 기사의 증표 → 정해진 순서로 제작 → 남은 것은 구호 증서** (2026-12-13 사용자 #03 녹화 rec15:
 #    *"3번 클라에서 아이템 정리할때 제작을 좀 해야하는데 … 만약 300개 미만이면 패스해주고 이상이면은 제작해주고"* ·
 #    *"이 순서대로 해주고 제작이 되어있는것들은 패스하고 … 각 클라마다 제작이 다 되었으면 구호증서로 전부 제작"* ·
@@ -7101,6 +7101,9 @@ INVX_KINDS = {
     #       파란 희귀 연금석은 0.73 이라도 색차 40+ 로 걸러진다 · invx_cl_alch 그 줄 1.00 · 다른 화면 ≤0.49 ·
     #       invx_cw_alch 그 창 1.00 · 다른 화면 ≤0.38
     "craft_alch": ("invx_cl_alch", "invx_cw_alch", "영웅 연금석", "희귀 연금석"),
+    # 💎 2026-12-27 #06 녹화 — 희귀 연금석은 **보일 때마다 전부** 드래곤의 다이아몬드 상자로 (사용자: *"희귀연금석
+    #    보이면 다 만들어주면 된다"*). 📏 목록 줄·제작 창 이름 1.00 · 영웅→희귀 그림 0.46·0.27
+    "craft_dia": ("invx_cl_dia", "invx_cw_dia", "희귀 연금석", "드래곤의 다이아몬드 상자"),
 }
 # 🎣 **녹일 아이템** — 가방에 있으면 누르지 않고 기억했다가, 가방을 닫은 뒤 **낚시 교환**으로 녹인다
 #   (2026-11-20 사용자: *"저 두 개 아이템이 있으면 있을 경우에만 저렇게 낚시로 녹이면 되거든"* —
@@ -7321,6 +7324,116 @@ INVX_SHOP_NO = (227, 222)         # 취소
 INVX_SHOP_TOAST = (272, 103)      # '구매 성공' 알림 닫기 (알림이 보일 때만)
 INVX_SHOP_X = (525, 19)           # 상점 ✕ · 시즌 던전 ✕
 INVX_INFO_X = (523, 48)           # 아이템 정보 ✕
+# 🏪 방어전 주화 → 시즌 상점(요정 숲 방어전 · 일반) → 충전석 · 휘장 선택 상자 (2026-12-27 사용자 #06·#02 녹화)
+#    *"충전석이랑 휘장만 구매해주면 다음부턴 내가 할게"* · 사용자 답: 충전석은 **새 주차가 나올 때마다** · 휘장은 **클라마다 한 번**
+#    · 사기만 한다 (충전석 쓰기·휘장 상자 까기는 사용자가) · 값은 **방어전 주화 그림**일 때만 [확인] (다야 아님)
+#    📏 상품 그림 있으면 0.87~1.00 · 없으면 ≤0.75 · 다 산 칸 밝기 0.47~0.51 (살 수 있으면 1.00) · 상품 창 제목·주화 1.00
+SEASON_TAB       = (186, 63)     # '일반'
+SEASON_ITEMS     = (("charge", "잔당 토벌 시간 충전석"), ("badge", "휘장 선택 상자"))
+SEASON_ICON_MIN  = 0.82
+SEASON_POP_MIN   = 0.90
+SEASON_SOLD_DIM  = 0.75          # 칸 밝기가 그림의 이보다 어두우면 다 산 것
+SEASON_SCROLLS   = 10            # 옆으로 몇 번까지 미나
+SEASON_DONE_TAP  = (385, 210)    # 구매 성공 알림이 안 닫히면 누르는 빈 자리 (사용자 384,205)
+SEASON_WEEK_HOUR = 11            # 새 주차 = 수요일 정기점검 뒤
+SEASON_REST_SEC  = 3 * 3600      # 주화가 모자라 덜 산 클라는 이만큼 뒤에 다시
+_SEASON_REST = {}                # 캐릭터 → 덜 산 시각
+
+
+def season_week(now=None):
+    """이번 주차가 시작한 날(수요일 11시 기준) 'YYYY-MM-DD'."""
+    import datetime
+    d = datetime.datetime.fromtimestamp(time.time() if now is None else now)
+    d -= datetime.timedelta(hours=SEASON_WEEK_HOUR)
+    return (d - datetime.timedelta(days=(d.weekday() - 2) % 7)).strftime("%Y-%m-%d")
+
+
+def season_path():
+    return os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", "season_buy.json")
+
+
+def season_load():
+    try:
+        d = json.load(io.open(season_path(), encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def season_mark(name, key, val):
+    """캐릭터별로 산 것을 기억한다."""
+    d = season_load()
+    d.setdefault(name, {})[key] = val
+    try:
+        os.makedirs(os.path.dirname(season_path()), exist_ok=True)
+        io.open(season_path(), "w", encoding="utf-8").write(json.dumps(d, ensure_ascii=False, indent=1))
+    except Exception:
+        pass
+
+
+def season_need(name, now=None):
+    """아직 살 것 — 'charge'(이번 주차 충전석) · 'badge'(휘장, 한 번)."""
+    st = season_load().get(name) or {}
+    need = []
+    if st.get("charge") != season_week(now):
+        need.append("charge")
+    if not st.get("badge"):
+        need.append("badge")
+    return need
+
+
+def season_ready(name):
+    """지금 상점에 들어갈 일이 있나 (살 것이 남았고 방금 덜 산 것이 아니다)."""
+    return bool(season_need(name)) and time.time() - _SEASON_REST.get(name, 0) >= SEASON_REST_SEC
+
+
+def season_ratio(big, x, y, name):
+    """찾은 상품 그림 자리의 밝기 ÷ 등록 그림 밝기."""
+    try:
+        kx, ky = _inv_k(big)
+        t = _inv_fit(inv_tpl(name), kx, ky)
+        h, w = t.shape[:2]
+        a = big[y - h // 2:y - h // 2 + h, x - w // 2:x - w // 2 + w]
+        return float(a.mean()) / max(1.0, float(t.mean()))
+    except Exception:
+        return 1.0
+
+
+def shop_dimmed(big):
+    """시즌 상점 위에 구매 알림이 덮여 있나 — 제목 밝기 (덮이면 0.28 · 닫히면 0.99~1.00)."""
+    x, y, _v = invx_find(big, "invx_sh_title")
+    return x is not None and season_ratio(big, x, y, "invx_sh_title") < 0.6
+
+
+def ralch_tile(big):
+    """선택 창에서 희귀 연금석 칸 → (INV_PICK_X 번호 or None, [점수])."""
+    import cv2
+    import numpy as np
+    sc = []
+    try:
+        t0 = inv_tpl("inv_choice_ralch")
+        if big is None or t0 is None:
+            return None, sc
+        kx, ky = _inv_k(big)
+        t = _inv_fit(t0, kx, ky)
+        tm = t.astype(np.float32).mean((0, 1))
+        cols = []
+        for x in INV_PICK_X:
+            a = big[int((INV_POLY_Y - 20) * ky):int((INV_POLY_Y + 20) * ky), int((x - 20) * kx):int((x + 20) * kx)]
+            if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+                sc.append(-1.0)
+                cols.append(999.0)
+                continue
+            _, v, _, ml = cv2.minMaxLoc(cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED))
+            p = a[ml[1]:ml[1] + t.shape[0], ml[0]:ml[0] + t.shape[1]].astype(np.float32)
+            sc.append(float(v))
+            cols.append(float(np.abs(p.mean((0, 1)) - tm).max()))
+        o = sorted(range(len(sc)), key=lambda i: -sc[i])
+        if sc[o[0]] >= 0.90 and cols[o[0]] <= 10.0 and sc[o[0]] - sc[o[1]] >= INV_PICK_GAP:
+            return o[0], sc
+    except Exception:
+        pass
+    return None, sc
 
 
 def invx_find(big, name, box=None, thr=None):
@@ -40755,8 +40868,11 @@ class App(tk.Tk):
         anc = (L + W // 2, T + H // 2)
         self._inv_anc = anc                  # 🪟 누르기 전마다 이 클라가 맨 앞인지 본다
         self._inv_rune = None                # 📚 룬 선택 상자 — 이 클라에서 남은 차례 (처음 열 때 센다)
+        self._inv_season_seen = False        # 🏪 이 클라에서 방어전 주화를 봤나
+        self._inv_ralch_new = False          # ⚗ 선택 상자에서 희귀 연금석을 받았나
         self._inv_teen_left = {}             # 🔴🔵 루비·사파이어 — 이 클라에서 이번에 더 먹을 수 (종류마다 15~20 랜덤)
         name = win32gui.GetWindowText(hw) or tag
+        self._invx_name = name               # 🏪 캐릭터별 구매 기억
         self.status.set(f"🎴 {tag} {name} 가방 정리 중...")
         click_log(f"[아이템정리] ▶ {tag} [{name}]")
 
@@ -41173,6 +41289,11 @@ class App(tk.Tk):
                                 click_log(f"[아이템정리] {tag} 🎖 명예 기사의 증표 — {int((time.time() - _bw) // 60)}분 전에 "
                                           f"만들 것이 없었다 → 이번엔 열지 않는다")
                                 continue
+                        if INVX_GROUPS[g] == "season":
+                            self._inv_season_seen = True
+                            if not season_ready(name):
+                                click_log(f"[아이템정리] {tag} 🏪 방어전 주화 — 살 것은 이미 샀다(또는 방금 모자랐다) → 열지 않는다")
+                                continue
                         if INVX_GROUPS[g] == "collect_gold":
                             _lw = _INVX_CG_LOW.get(tag)
                             if _lw and time.time() - _lw[1] < INVX_CG_LOW_SEC:
@@ -41198,6 +41319,8 @@ class App(tk.Tk):
                         if _xr == "ok":
                             done += 1
                             got_new[0] = True
+                            if INVX_GROUPS[g] == "craft_alch":
+                                skip.discard("x_ralch")          # 💎 방금 생긴 희귀 연금석도 만든다
                         if not self._invx_reopen(anc, tag, P, tab_open):
                             return done
                         nap(random.uniform(*INVX_STEP))
@@ -41259,6 +41382,10 @@ class App(tk.Tk):
                     r = self._inv_after(anc, tag, P, before, cx, cy)
                     if r == "stop":
                         return done
+                    if getattr(self, "_inv_ralch_new", False):
+                        self._inv_ralch_new = False
+                        skip.discard("x_ralch")                 # 💎 새로 받은 희귀 연금석도 만든다
+                        got_new[0] = True
                     if r == "full":
                         # 🎒 가방이 꽉 찼다 — **상자는 안 까고 카드부터** (2026-11-30 사용자: *"만약 이상태면 상자를
                         #    안까고 일단 카드부터 까줘"*). 카드를 다 써서 자리가 나면 끝에서 상자를 한 번 더 본다.
@@ -41439,6 +41566,15 @@ class App(tk.Tk):
                 io.open(_stp, "w", encoding="utf-8").write(json.dumps(_stt))
             except Exception:
                 pass
+        # 🏪 살 것이 남았는데 방어전 주화를 못 봤으면 위로 올라가며 찾는다
+        if INVX_ON and not self._item_stop and not self._inv_season_seen:
+            try:
+                _sr = self._inv_season_hunt(anc, tag, P, L, T, lx, ly, name, grab, tab_open)
+            except Exception as e:
+                click_log(f"[아이템정리] ⚠ {tag} 🏪 방어전 주화 찾기 오류 — {type(e).__name__}: {e}")
+                _sr = "none"
+            if _sr == "ok":
+                done += 1
         # ③ 다 깠으면 가방 ✕ (사용자: *"전부 다 깠다고 판단되면 x를 한번 눌러줘 그게 마무리"*)
         b = grab()
         if b is not None and tab_open(b) and not self._item_stop:
@@ -41715,6 +41851,8 @@ class App(tk.Tk):
         """🛠 꾹 눌러 제작('craft') · 시즌 상점 교환('shop') → 'ok' · 'skip'(아무것도 안 바뀜) · 'stop'."""
         self._invx_ctx = (anc, L, T)
         try:
+            if kind == "season":
+                return self._invx_season(anc, tag, L, T, cx, cy)
             if kind == "collect_gold":
                 return self._invx_collect_gold(anc, tag, L, T, cx, cy)
             if kind == "craft_badge":
@@ -42226,6 +42364,217 @@ class App(tk.Tk):
         self.status.set(f"🎴 {tag} 영광의 주화 → 취향 선택 상자")
         return "ok"
 
+    # ── 🏪 방어전 주화 상점 (2026-12-27) ─────────────────────────────
+    def _invx_season(self, anc, tag, L, T, cx, cy):
+        """방어전 주화 꾹 → 사용처 → 시즌 상점 '일반' → 남은 것만 산다 → 'ok' · 'skip' · 'stop'."""
+        name = getattr(self, "_invx_name", None) or tag
+        need = season_need(name)
+        if not need:
+            return "skip"
+        x, y, v, b = self._invx_open_info(anc, tag, L, T, cx, cy, "invx_link_shop")
+        if x is None:
+            return self._invx_info_close(anc, tag, L, T, b)
+        kx, ky = self._invx_k(b)
+        self._invx_tap_px(tag, L, T, x, y)                      # [시즌 상점]
+        x, y, v, b = self._invx_wait(anc, "invx_sh_title", tmax=INVX_SEE_SLOW)
+        if x is None:
+            return self._invx_unknown(tag, b, "시즌 상점이 안 떴다", v)
+        self._invx_tap(tag, L, T, kx, ky, SEASON_TAB)          # 일반
+        calm_nap((0.5, 1.0))
+        bought = []
+        for key, nm in SEASON_ITEMS:
+            if key not in need:
+                continue
+            r = self._season_buy(anc, tag, L, T, kx, ky, key, nm, name)
+            if r == "stop":
+                return "stop"
+            if r == "lost":
+                return "skip"                                    # 창은 _invx_unknown 이 닫았다
+            if r == "ok":
+                bought.append(nm)
+        self._invx_shop_close(anc, tag, L, T, kx, ky)
+        return "ok" if bought else "skip"
+
+    def _season_clear(self, anc, tag, L, T, kx, ky):
+        """구매 알림이 덮여 있으면 빈 자리를 눌러 닫는다 → 마지막 화면."""
+        b = grab_window(anc)
+        for spot in (SEASON_DONE_TAP, INVX_SHOP_TOAST):
+            if b is None or not shop_dimmed(b):
+                break
+            self._invx_tap(tag, L, T, kx, ky, (spot[0] + random.randint(-12, 12), spot[1] + random.randint(-6, 6)))
+            nap(random.uniform(0.5, 0.9))
+            b = grab_window(anc)
+        return b
+
+    def _season_find(self, anc, tag, L, T, kx, ky, key):
+        """상품 그림을 찾을 때까지 목록을 왼쪽으로 민다 → (x, y, 점수, 화면)."""
+        import numpy as np
+        prev, best, b = None, -1.0, None
+        for n in range(SEASON_SCROLLS + 1):
+            b = grab_window(anc)
+            if b is None or self._item_stop:
+                break
+            x, y, v = invx_find(b, "invx_sh_" + key, thr=SEASON_ICON_MIN)
+            if x is not None:
+                return x, y, v, b
+            best = max(best, v)
+            cur = b[int(70 * ky):int(270 * ky), int(90 * kx):].astype(np.int16)
+            if (prev is not None and prev.shape == cur.shape and float(np.abs(cur - prev).mean()) < 2.0) or n == SEASON_SCROLLS:
+                break                                            # 끝까지 왔다
+            prev = cur
+            (sx, sy), (ex, ey) = INVX_SHOP_DRAG
+            self._invx_drag(tag, L, T, kx, ky, sx + random.uniform(-4, 4), sy + random.uniform(-3, 3),
+                            ex + random.uniform(-4, 4), ey + random.uniform(-3, 3))
+            nap(random.uniform(0.4, 0.8))                       # 목록이 멈추기를
+        return None, None, best, b
+
+    def _season_buy(self, anc, tag, L, T, kx, ky, key, nm, name):
+        """한 가지 사기 → 'ok' · 'sold' · 'none' · 'short' · 'lost' · 'stop'.
+        🚫 [확인] 은 상품 창의 **이름 그림과 방어전 주화 그림**이 둘 다 맞을 때만."""
+        x, y, v, b = self._season_find(anc, tag, L, T, kx, ky, key)
+        if x is None:
+            click_log(f"[아이템정리] {tag} 🏪 상점에서 '{nm}' 를 못 찾았다 ({v:.2f})")
+            return "none"
+        dim = season_ratio(b, x, y, "invx_sh_" + key)
+        if dim < SEASON_SOLD_DIM:
+            season_mark(name, key, season_week() if key == "charge" else True)
+            click_log(f"[아이템정리] {tag} 🏪 '{nm}' 는 이미 다 샀다 (칸 밝기 {dim:.2f}) — 기억해 둔다")
+            return "sold"
+        self._invx_tap_px(tag, L, T, x + random.randint(-4, 4), y + random.randint(-3, 3))
+        px, py, pv, b = self._invx_wait(anc, "invx_sh_info", tmax=INVX_SEE_SLOW)
+        if px is None:
+            self._invx_unknown(tag, b, f"'{nm}' 상품 창이 안 떴다", pv)
+            return "lost"
+
+        def right(img):
+            return (img is not None
+                    and invx_find(img, "invx_pop_" + key, thr=SEASON_POP_MIN)[0] is not None
+                    and invx_find(img, "invx_sh_gcoin", thr=SEASON_POP_MIN)[0] is not None)
+
+        def cancel(why, img):
+            p = self._inv_shot(img, tag, "season_" + key) if img is not None else ""
+            click_log(f"[아이템정리] 🚫 {tag} 🏪 {why} — 사지 않고 [취소] · 화면 {p}")
+            self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_NO)
+            nap(random.uniform(0.4, 0.7))
+            return "none"
+
+        if not right(b):
+            return cancel(f"상품 창이 '{nm}'(방어전 주화) 가 아니다", b)
+        self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_MAX)       # MAX
+        calm_nap((0.3, 0.6))
+        b = grab_window(anc)
+        if not right(b):
+            return cancel(f"MAX 뒤 상품 창이 '{nm}' 로 안 보인다", b)
+        self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_OK)        # 확인
+        ok, t0 = False, time.time()
+        while time.time() - t0 < INVX_SEE_SLOW and not self._item_stop:
+            nap(random.uniform(0.2, 0.35))
+            b = grab_window(anc)
+            if (b is not None and invx_find(b, "invx_sh_info")[0] is None
+                    and invx_find(b, "invx_sh_done")[0] is not None and shop_dimmed(b)):
+                ok = True
+                break
+        if not ok:
+            if b is not None and invx_find(b, "invx_sh_info")[0] is not None:
+                self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_NO)
+                nap(random.uniform(0.4, 0.7))
+            _SEASON_REST[name] = time.time()
+            click_log(f"[아이템정리] {tag} 🏪 '{nm}' — '구매 성공' 알림을 못 봤다 · 주화가 모자란 듯")
+            return "short"
+        calm_nap((0.4, 0.8))
+        b = self._season_clear(anc, tag, L, T, kx, ky)       # 알림 닫기 (덮여 있을 때만 누른다)
+        fx, fy, fv = invx_find(b, "invx_sh_" + key, thr=SEASON_ICON_MIN)
+        if fx is not None and season_ratio(b, fx, fy, "invx_sh_" + key) >= SEASON_SOLD_DIM:
+            _SEASON_REST[name] = time.time()                   # 덜 샀다(주화 모자람) — 다 산 것으로 적지 않는다
+            click_log(f"[아이템정리] {tag} 🏪 '{nm}' 를 샀는데 더 살 수 있다 (주화가 모자란 듯) — 다음에 마저 산다")
+        else:
+            season_mark(name, key, season_week() if key == "charge" else True)
+        click_log(f"[아이템정리] {tag} 🏪 ✅ 방어전 주화 → **{nm}** (MAX)")
+        self.status.set(f"🎴 {tag} {nm} 구매")
+        return "ok"
+
+    def _inv_season_hunt(self, anc, tag, P, L, T, lx, ly, name, grab, tab_open):
+        """살 것이 남았는데 훑는 동안 방어전 주화를 못 봤으면 맨 위까지 올라가며 찾는다 → 'ok' · 'none' · 'stop'."""
+        if not season_ready(name) or (season_load().get(name) or {}).get("nocoin") == season_week():
+            return "none"
+        b = grab()
+        if b is None or not tab_open(b):
+            return "none"
+        if inv_tpl("inv_x_season_1") is None:
+            return "none"
+        click_log(f"[아이템정리] {tag} 🏪 살 것이 남았는데 방어전 주화를 못 봤다 → 위로 올라가며 찾는다")
+        hit, miss = None, 0
+        for _n in range(INV_CLIMB_MAX):
+            if self._item_stop or not self._inv_hand_wait(tag):
+                return "stop"
+            hs = inv_find(b, only=("x_season",))
+            if hs:
+                hit = hs[0]
+                break
+            _pv = inv_list(b)
+            for _i in range(random.choice((2, 2, 3))):
+                wheel_at(lx, ly, 1)
+                nap(random.uniform(*INV_BURST_GAP))
+            nap(random.uniform(*INV_CLIMB_GAP))
+            _b2 = grab()
+            if _b2 is None or not tab_open(_b2):
+                return "none"
+            miss = miss + 1 if not inv_moved(_pv, inv_list(_b2)) else 0
+            b = _b2
+            if miss >= 2:
+                hs = inv_find(b, only=("x_season",))
+                hit = hs[0] if hs else None
+                break
+        if hit is None:
+            season_mark(name, "nocoin", season_week())
+            click_log(f"[아이템정리] {tag} 🏪 맨 위까지 봐도 방어전 주화가 없다 — 이번 주는 다시 찾으러 올라가지 않는다")
+            return "none"
+        cy, cx = hit[0], hit[1]
+        click_log(f"[아이템정리] {tag} 🛠 x_season 를 꾹 누른다 (일치도 {hit[3]:.2f} · 창안 {cx},{cy})")
+        r = self._invx_run("season", anc, tag, L, T, cx, cy)
+        if r == "stop" or not self._invx_reopen(anc, tag, P, tab_open):
+            return "stop"
+        return "ok" if r == "ok" else "none"
+
+    def _inv_ralch_pick(self, anc, tag, P, b):
+        """⚗ 희귀 연금석 선택 상자 → 그 칸 → [Max] → [모두 확인]. 못 찾으면 [취소] — 다른 것은 고르지 않는다."""
+        i, sc = ralch_tile(b)
+        if i is None:
+            nap(random.uniform(0.9, 1.3))
+            b = grab_window(anc)
+            if b is None or inv_win_score(b, "inv_choice_sub", INV_CHOICE_SUB_BOX) < INV_WIN_MATCH:
+                return "ok"                                      # 창이 이미 닫혔다
+            i, sc = ralch_tile(b)
+        ss = " · ".join(f"{v:.2f}" for v in sc)
+        if i is None:
+            p = self._inv_shot(b, tag, "noralch")
+            click_log(f"[아이템정리] 🚫 {tag} ⚗ 선택 창에서 희귀 연금석 칸을 못 찾았다 ({ss}) → [취소] · 화면 {p}")
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            click_at(*P(INV_COIN_CANCEL))
+            nap(random.uniform(*INV_SHUT_NAP))
+            return "skip"
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        click_at(*P((INV_PICK_X[i], INV_POLY_CLK)))
+        nap(random.uniform(0.35, 0.55))
+        click_at(*P(INV_CHOICE_MAX))                           # [Max]
+        nap(random.uniform(0.30, 0.50))
+        b2 = grab_window(anc)
+        x, y, v = inv_ok_find(b2 if b2 is not None else b)
+        if x is None:
+            click_log(f"[아이템정리] 🚫 {tag} ⚗ [모두 확인] 을 못 찾았다 ({v:.2f}) — [취소]")
+            click_at(*P(INV_COIN_CANCEL))
+            nap(random.uniform(*INV_SHUT_NAP))
+            return "skip"
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        L, T = P((0, 0))
+        click_at(L + x, T + y)
+        self._inv_ralch_new = True
+        click_log(f"[아이템정리] {tag} ⚗ 선택 상자 — **희귀 연금석** ({i + 1}번째 칸 · {ss}) → Max → 모두 확인 ({v:.2f})")
+        return "ok"
+
     def _invx_drag(self, tag, L, T, kx, ky, sx, sy, ex, ey):
         if not self._inv_hand_wait(tag):
             raise RuntimeError("멈춤")
@@ -42462,7 +42811,7 @@ class App(tk.Tk):
                 self._invx_tap(tag, L, T, kx, ky, INVX_COLL_X); did.append("컬렉션 ✕")
             elif invx_find(b, "invx_sh_pop")[0] is not None or invx_find(b, "invx_sh_info")[0] is not None:
                 self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_NO); did.append("상품창 취소")
-            elif invx_find(b, "invx_sh_done")[0] is not None:
+            elif invx_find(b, "invx_sh_done")[0] is not None and (invx_find(b, "invx_sh_title")[0] is None or shop_dimmed(b)):
                 self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_TOAST); did.append("구매 알림")
             elif invx_find(b, "invx_cw_ok")[0] is not None and invx_find(b, "invx_cw_result")[0] is not None:
                 ox, oy, _ov = invx_find(b, "invx_cw_ok")
@@ -43365,6 +43714,14 @@ class App(tk.Tk):
                 nap(random.uniform(*INV_SEE_NAP))
                 if not self._inv_hand_wait(tag):
                     return "stop"
+                if getattr(self, "_inv_last_grp", None) == "choice_ralch":
+                    _ra = self._inv_ralch_pick(anc, tag, P, b)         # ⚗ 희귀 연금석 선택 상자
+                    if _ra == "stop":
+                        return "stop"
+                    if _ra == "skip":
+                        return "skip"
+                    nap(random.uniform(0.45, 0.70))
+                    continue
                 if RUNE_ON and getattr(self, "_inv_last_grp", None) == RUNE_GRP:
                     _rr = self._inv_rune_pick(anc, tag, P, b, cx, cy)   # 📚 룬 선택 상자
                     if _rr == "stop":
