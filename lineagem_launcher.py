@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 50
+APP_VERSION_N = 51
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -14636,17 +14636,8 @@ class App(tk.Tk):
                     click_log(f"[📢 업데이트 신호] 오류 {e}")
                 click_log("[📢 업데이트 신호] " + ("보냄 — 다른 컴퓨터는 1분 안에 (작업이 끝난 뒤) 받는다"
                                                    if ok else "⚠ 못 보냄 — 이 컴퓨터만 업데이트"))
-                # 🔁 메인이 이미 최신이면 자기 업데이트(런처 재시작)는 하지 않는다 (2026-12-15 — 두 번씩 뜨던 것)
-                try:
-                    latest, lwhy = self._upd_already_latest()
-                except Exception as e:
-                    latest, lwhy = False, f"확인 오류 {e}"
-                if ok and latest:
-                    click_log(f"[📢 업데이트 신호] 이 컴퓨터는 {lwhy} — 재시작하지 않는다")
-                    self._upd_sig_sending = False
-                    try: self.after(0, lambda: self.status.set(f"📢 다른 컴퓨터에 신호 보냄 · 이 컴퓨터는 {lwhy}"))
-                    except Exception: pass
-                    return
+                # 🔄 메인에서 누르면 **늘 업데이트한다** (2026-12-27 사용자: *"그냥 여기에서 업데이트 누르면은 업데이트 되게
+                #    해줘"*). 12-15 의 '이미 최신이면 건너뜀' 은 클로드가 바탕화면에 바로 넣던 때의 것 — 이제 안 넣는다.
                 # 런처가 곧 재시작되므로 업데이트 프로그램은 이 스레드에서 바로 띄운다
                 started = self._spawn_updater()
                 msg = ("📢 신호 보냄 · " if ok else "⚠ 신호를 못 보냈습니다 · ") + \
