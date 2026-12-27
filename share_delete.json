@@ -1,0 +1,26 @@
+{
+ "_설명": "업데이트할 때 로컬에서 '지울' 파일 목록. click_templates/ · reroll_templates/ 아래만 허용. 메인에서 지운 잘못된 설정이 로컬에 남는 것을 막는다 (2026-08-28).",
+ "files": [
+  "click_templates/ench1_btn.png",
+  "click_templates/ench1_eqtab.png",
+  "click_templates/ench1_hj.png",
+  "click_templates/ench1_name.png",
+  "click_templates/ench1_ok.png",
+  "click_templates/ench1_scroll.png",
+  "click_templates/ench1_tab.png",
+  "click_templates/ench1_touch.png",
+  "click_templates/suho_card_w2504.png",
+  "click_templates/suho_card_w546.png",
+  "click_templates/suho_close_w2504.png",
+  "click_templates/suho_done_w2504.png",
+  "click_templates/suho_info_w2504.png",
+  "click_templates/suho_info_w546.png",
+  "click_templates/suho_ok_w2504.png",
+  "click_templates/suho_ok_w546.png",
+  "click_templates/suho_screen.png",
+  "click_templates/suho_screen2_w546.png",
+  "click_templates/suho_screen_w2504.png",
+  "click_templates/suho_screen_w546.png"
+ ],
+ "_이번": "2026-11-18 — 🌙 수호성 코드를 걷어내며 그림 suho_*.png 12장을 지운다. 이 파일들을 다시 만들면 반드시 여기서 뺄 것. · 2026-12-16 — 🔨 휘장 강화 1번을 걷어내며 그림 ench1_*.png 8장을 지운다 (다시 만들면 여기서 뺄 것)."
+}
