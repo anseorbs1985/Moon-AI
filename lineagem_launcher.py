@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 48
+APP_VERSION_N = 49
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -6972,7 +6972,11 @@ INVX_CG_PAD_OK   = (309, 229)            # 숫자판 [확인] (📏 사용자 31
 #    ② 세 자리면 앞자리를 알아야 해서 **윈도우 글자 읽기**(Windows.Media.Ocr — 설치 없이 윈도우에 들어 있다)로 읽는다.
 #       읽은 자리 수가 덩어리 수와 다르거나 못 읽으면 **등록하지 않는다** (안전한 쪽 — 황금은 그대로 남는다).
 #    모자랐던 클라는 INVX_CG_LOW_SEC 동안 황금을 다시 열어 보지 않는다 (정리마다 컬렉션을 여닫지 않게).
-INVX_CG_MIN      = 500
+#    🔁 2026-12-27 **1,000개 이상만** (사용자: *"인벤토리상에서 … 패스해 왜 계속 등록까지 가는거야"* · *"천개 단위가
+#    편하겟냐?"* → *"응 그렇게해"*) — 가방 칸의 **쉼표**가 있어야 연다. 숫자를 읽지 않는다.
+INVX_CG_MIN      = 1000
+INVX_CG_COMMA_BOX = (0, 9, 4, 13)        # 가방 칸 가운데에서 '1,663' 의 쉼표 둘레 (x0, y0, x1, y1)
+INVX_CG_COMMA_MIN = 2                    # 📏 황금 칸 20장 — 네 자리 4점 이상 · 세 자리 0점
 INVX_CG_PAD_CANCEL = (236, 229)          # 숫자판 [취소] (📏 rec9 0010 — 취소 235,229 · 확인 309,229)
 INVX_CG_NUM_BOX  = (232, 182, 312, 202)  # 숫자판 가운데 노란 숫자 (📏 '1599' x 264~281 · y 187~195)
 INVX_CG_LOW_SEC  = 3 * 3600
@@ -7046,6 +7050,8 @@ def gold_pad_count(big):
             return 1000, f"숫자 {blobs}자리 (1000 이상)"
         if base and blobs <= 2:
             return 99, f"숫자 {blobs}자리 (100 미만)"
+        if base and blobs == 3:
+            return 999, "숫자 3자리 (1000 미만)"              # 읽을 것 없다 (2026-12-27 · 글자 읽기가 자주 실패)
         # 노란 숫자 둘레만 잘라 읽는다 (둘레 무늬를 글자로 읽지 않게)
         xs, ys = np.where(cols)[0], np.where(m.any(1))[0]
         p = max(2, int(round(3 * kx)))
@@ -8339,6 +8345,23 @@ def inv_qs_count(big, slot=1):
         return int(((c[:, :, 2] > 170) & (c[:, :, 1] > 120) & (c[:, :, 0] < 100)).sum())
     except Exception:
         return -1
+
+
+def inv_gold_thousand(big, cx, cy):
+    """🪙 가방의 약탈한 황금 칸이 **1,000개 이상**(쉼표가 있다)인가 → True · False · None(546x307 창이 아니라 모름)."""
+    try:
+        kx, ky = _inv_k(big)
+        if abs(kx - 1) > 0.02 or abs(ky - 1) > 0.02:
+            return None
+        x0, y0, x1, y1 = INVX_CG_COMMA_BOX
+        cx, cy = int(round(cx)), int(round(cy))
+        a = big[cy + y0:cy + y1, cx + x0:cx + x1].astype(int)
+        if a.size == 0:
+            return None
+        B, G, R = a[..., 0], a[..., 1], a[..., 2]
+        return int(((G >= 80) & (R >= 120) & (B >= 28)).sum()) >= INVX_CG_COMMA_MIN
+    except Exception:
+        return None
 
 
 def inv_cnt_digits2(big, cx, cy):
@@ -41296,8 +41319,18 @@ class App(tk.Tk):
                                 click_log(f"[아이템정리] {tag} 🏪 방어전 주화 — 살 것은 이미 샀다(또는 방금 모자랐다) → 열지 않는다")
                                 continue
                         if INVX_GROUPS[g] == "collect_gold":
+                            _k4 = inv_gold_thousand(big, cx, cy)
+                            if _k4 is False:
+                                nap(random.uniform(0.3, 0.5))           # 알림·툴팁이 덮었을 수 있다 — 한 번 더 본다
+                                _b2 = grab()
+                                if _b2 is not None:
+                                    _k4 = inv_gold_thousand(_b2, cx, cy)
+                            if _k4 is False:
+                                click_log(f"[아이템정리] {tag} 🪙 약탈한 황금이 **{INVX_CG_MIN:,}개 미만** (칸에 쉼표가 없다) "
+                                          f"— 누르지 않는다")
+                                continue
                             _lw = _INVX_CG_LOW.get(tag)
-                            if _lw and time.time() - _lw[1] < INVX_CG_LOW_SEC:
+                            if _k4 is None and _lw and time.time() - _lw[1] < INVX_CG_LOW_SEC:
                                 click_log(f"[아이템정리] {tag} 🪙 약탈한 황금 — {int((time.time() - _lw[1]) // 60)}분 전에 "
                                           f"{_lw[0]}개({INVX_CG_MIN} 미만)였다 → 이번엔 열지 않는다")
                                 continue
