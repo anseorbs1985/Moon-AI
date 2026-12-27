@@ -1470,7 +1470,7 @@ def _any_py_running():
     r = sh(["powershell", "-NoProfile", "-Command",
             "(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine "
             "-match 'lineagem_launcher|lineagem_island|lineagem_ocr"
-            "|lineagem_dungeon' } | Measure-Object).Count"])
+            "|lineagem_dungeon' -or ($_.Name -eq 'MoonAI.exe' -and $_.CommandLine -notmatch '[.]py') } | Measure-Object).Count"])
     try:
         return int((r.stdout or "0").strip().split()[0]) > 0
     except Exception:
@@ -1521,6 +1521,9 @@ def _spawn_launcher(log=None):
     if log:
         log("   워치독으로 안 떴습니다 → 런처 직접 실행")
     exe = sys.executable.replace("python.exe", "pythonw.exe")
+    _moon = os.path.join(os.path.dirname(sys.executable), "MoonAI.exe")
+    if os.path.isfile(_moon):
+        exe = _moon
     try:
         subprocess.Popen([exe, os.path.join(DESK, "lineagem_launcher.py")],
                          creationflags=0x00000008 | 0x00000200)   # DETACHED
@@ -1580,8 +1583,8 @@ def kill_launchers(log=None):
     ⚠ 확인은 **프로세스**(`_any_py_running`)로 한다 — 런처 '창' 만 보면
       창을 숨긴 섬/던전 실행기가 남아 있는데 '다 죽었다' 가 된다 (2026-10-27)."""
     _ps = ("Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR "
-           "Name='python.exe'\" | Where-Object { $_.CommandLine -match "
-           "'lineagem_launcher|lineagem_island|lineagem_ocr|lineagem_dungeon' } | "
+           "Name='python.exe' OR Name='MoonAI.exe'\" | Where-Object { $_.CommandLine -match "
+           "'lineagem_launcher|lineagem_island|lineagem_ocr|lineagem_dungeon' -or ($_.Name -eq 'MoonAI.exe' -and $_.CommandLine -notmatch '[.]py') } | "
            "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }")
     # ⚡ 빠른 길 — **한 번 보내고 잠깐만 쉰다.** 확인하지 않는다.
     #    `_any_py_running()` 은 한 번에 1.68초라 10번 돌면 그것만 26.8초다.
@@ -1702,6 +1705,9 @@ def ensure_launcher():
             return True
     log("   워치독 재시작 실패 → 런처 직접 실행")
     exe = sys.executable.replace("python.exe", "pythonw.exe")
+    _moon = os.path.join(os.path.dirname(sys.executable), "MoonAI.exe")
+    if os.path.isfile(_moon):
+        exe = _moon
     subprocess.Popen([exe, os.path.join(DESK, "lineagem_launcher.py")],
                      creationflags=0x00000008 | 0x00000200)  # DETACHED
     for _ in range(15):
@@ -2351,8 +2357,8 @@ def main():
 
         log("3) 런처·실행기·OCR 전부 종료... (좌표를 되돌려 쓰는 프로세스 차단)")
         sh(["powershell", "-NoProfile", "-Command",
-            "Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
-            "Where-Object { $_.CommandLine -match 'lineagem_launcher|lineagem_island|lineagem_ocr|lineagem_dungeon' } | "
+            "Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe' OR Name='MoonAI.exe'\" | "
+            "Where-Object { $_.CommandLine -match 'lineagem_launcher|lineagem_island|lineagem_ocr|lineagem_dungeon' -or ($_.Name -eq 'MoonAI.exe' -and $_.CommandLine -notmatch '[.]py') } | "
             "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"])
         time.sleep(1.2)
 
@@ -2844,8 +2850,8 @@ def main():
                 # 자동복구: 파일 점유가 흔한 원인 — 런처를 다시 종료하고 한 번 더
                 log("   → 런처를 다시 종료하고 복사를 재시도합니다...")
                 sh(["powershell", "-NoProfile", "-Command",
-                    "Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe'\" | "
-                    "Where-Object { $_.CommandLine -match 'lineagem_launcher|lineagem_island|lineagem_ocr|lineagem_dungeon' } | "
+                    "Get-CimInstance Win32_Process -Filter \"Name='pythonw.exe' OR Name='python.exe' OR Name='MoonAI.exe'\" | "
+                    "Where-Object { $_.CommandLine -match 'lineagem_launcher|lineagem_island|lineagem_ocr|lineagem_dungeon' -or ($_.Name -eq 'MoonAI.exe' -and $_.CommandLine -notmatch '[.]py') } | "
                     "ForEach-Object { Stop-Process -Id $_.ProcessId -Force }"])
                 time.sleep(2)
             else:
