@@ -92,7 +92,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 52
+APP_VERSION_N = 53
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1255,6 +1255,12 @@ INV_QS_GEM_DIM_BR = (150, 245)    # 📏 흐린 칸 밝기 178~238 · 쓰는 순
 # 💎 빠른 칸이 비었는데 훑기에서 다이아몬드를 못 봤으면 **위로 올라가며 찾는다** (2026-12-01 사용자:
 #    *"드래곤다이아몬드 왜 아래에 배치를 안하냐 ? 너가 그냥 다 놓쳐버리는데"*). 11-25 부터 가방을
 #    아래쪽에서 열면 3~5칸만 올라가므로, 위쪽에 쌓인 다이아몬드는 한 번도 화면에 안 들어왔다.
+# ⏱💎 **시계 달린 이벤트 다이아몬드는 첫째 칸** (2026-12-27 사용자: *"드래곤의 다이아몬드(이벤트) < 좌측에 시계있는 모양
+#    … 이걸 배치해줘야해 첫번째에"* — #12 시범 rec24). 첫째 칸에 다이아몬드가 없으면(루비 · 빔 · 다 먹음) 가방의 그것을
+#    올려 자동을 켜고, 둘째 칸 다이아몬드의 자동은 **위로 끌어** 끈다.
+INV_EV_ON        = True
+INV_EV_GRP       = "gem_silver"
+INV_QS_SWIPE_UP  = 40             # 위로 이만큼 끌면 자동 끔 (시범 48px)
 INV_GEM_HUNT     = True
 INV_GEM_HUNT_MAX = 160              # 휠 이만큼까지 올라가 본다 (맨 위에 닿으면 바로 멈춘다)
 INV_GEM_HUNT_K   = (2, 3)           # 한 번에 2~3칸 (90px — 보이는 목록 150px 라 줄을 건너뛰지 않는다)
@@ -41149,6 +41155,7 @@ class App(tk.Tk):
         # 🧺 빠른 칸이 이미 자동으로 먹고 있으면 먼저 쓸 것은 건드리지 않는다
         qs_busy = False
         qs_done = False
+        ev_want = False                  # ⏱💎 첫째 칸에 이벤트 다이아몬드를 올릴 자리가 있나
         if INV_QS_ON and fams:
             _qa = inv_qs_auto(big)
             _qc = inv_qs_count(big)
@@ -41162,6 +41169,10 @@ class App(tk.Tk):
                       and INV_QS_GEM_DIM_BR[0] <= _lb <= INV_QS_GEM_DIM_BR[1]):
                     _spent.append((_gs, _lg, _lb))
             self._inv_qs_tgt = _spent[0][0] if _spent else 1
+            ev_want = INV_EV_ON and inv_qs_gem_live(big, 1)[0] is False
+            if ev_want:
+                click_log(f"[아이템정리] {tag} ⏱💎 첫째 칸이 다이아몬드가 아니다 — 가방에 **시계 달린 이벤트 다이아몬드**가 "
+                          f"보이면 첫째 칸에 올린다")
             if _live and _spent:
                 click_log(f"[아이템정리] {tag} 💎 아래 빠른 칸 **{_spent[0][0]}번째 다이아몬드를 다 먹었다** "
                           f"(그림 {_spent[0][1]:.2f} · 밝기 {_spent[0][2]:.0f}) — 살아 있는 칸({', '.join(_live)})은 "
@@ -41310,6 +41321,14 @@ class App(tk.Tk):
                 if INV_GEM_EAT and hits:
                     hits = self._inv_gem_small_mark(tag, big, hits, skip, stick)
                 hits = self._inv_clock_only(tag, big, hits)      # ⏱ 다이아몬드는 시계 달린 것만 올린다
+                if ev_want and not self._item_stop:
+                    _ev = [h for h in hits if h[2] == INV_EV_GRP and inv_has_clock(big, h[0], h[1])]
+                    if _ev:
+                        ev_want, qs_done, stick = False, True, None
+                        if self._inv_ev_put(tag, P, anc, _ev[0][1], _ev[0][0]):
+                            done += 1
+                        nap(random.uniform(*INV_GAP))
+                        continue
                 # 🥇 먼저 쓸 것은 한 가지만 — 처음 보일 때 차례가 가장 앞선 것을 고른다
                 deferred = False
                 if pick is None and not capped and not qs_busy and not qs_done:
@@ -41687,6 +41706,11 @@ class App(tk.Tk):
                         big = _b0
                         sdir, since, stick, deferred, moved_any, downs = -1, 0, None, False, True, 0
                         continue
+            if ev_want and qs_busy and INV_GEM_HUNT and done < INV_OPEN_MAX and not self._item_stop:
+                ev_want = False
+                if self._inv_ev_hunt(tag, P, anc, grab, lx, ly, skip):
+                    qs_done = True
+                    done += 1
             if (INV_GEM_HUNT and INV_QS_ON and fams and not qs_busy and not qs_done and pick is None
                     and not capped and not self._item_stop and done < INV_OPEN_MAX):
                 self._inv_gem_hunt_run(tag, P, anc, grab, lx, ly, skip, rank, fam_done, _pos)
@@ -43263,7 +43287,7 @@ class App(tk.Tk):
                 click_log(f"[아이템정리] {tag} ⏱ **시계 없는 다이아몬드**는 빠른 칸에 올리지 않는다 — {', '.join(_no)}")
         return out
 
-    def _inv_gem_hunt_run(self, tag, P, anc, grab, lx, ly, skip, rank, fam_done, pos):
+    def _inv_gem_hunt_run(self, tag, P, anc, grab, lx, ly, skip, rank, fam_done, pos, key=None):
         """💎 빠른 칸이 비었는데 훑는 동안 다이아몬드를 못 봤다 — **위로 한두 칸씩** 올라가며 찾고,
         보이면 차례가 가장 앞선 것을 빠른 칸에 올린다. 맨 위에 닿거나 못 찾으면 그냥 끝낸다.
         올렸으면 self._inv_gem_pick = 그 차례 번호, 아니면 None."""
@@ -43271,7 +43295,7 @@ class App(tk.Tk):
         _none = getattr(self, "_inv_gem_none", None)
         if _none is None:
             _none = self._inv_gem_none = {}
-        if time.time() - _none.get(tag, 0) < INV_GEM_HUNT_RE:
+        if time.time() - _none.get(key or tag, 0) < INV_GEM_HUNT_RE:
             return
         _tc, _cl, _miss = time.time(), 0, 0
         click_log(f"[아이템정리] {tag} 💎 빠른 칸이 비었는데 다이아몬드를 아직 못 봤다 → **위로 올라가며 찾는다**")
@@ -43302,7 +43326,7 @@ class App(tk.Tk):
             big = b2
         if found is None:
             if _miss >= 2:
-                _none[tag] = time.time()            # 맨 위까지 봤는데 없다 — 한동안 다시 안 찾는다
+                _none[key or tag] = time.time()            # 맨 위까지 봤는데 없다 — 한동안 다시 안 찾는다
             click_log(f"[아이템정리] {tag} 💎 위로 {_cl}칸 올라가 봤는데 **다이아몬드가 없다** "
                       f"({time.time() - _tc:.1f}초" + (" · 맨 위에 닿았다 — 6시간 동안 다시 안 찾는다"
                                                       if _miss >= 2 else "") + ")")
@@ -43314,6 +43338,56 @@ class App(tk.Tk):
             return
         if self._inv_qs_place(tag, P, anc, cx, cy, g, slot=getattr(self, "_inv_qs_tgt", 1) or 1):
             self._inv_gem_pick = rank[g]
+
+    def _inv_ev_put(self, tag, P, anc, cx, cy):
+        """⏱💎 시계 달린 이벤트 다이아몬드 → 첫째 칸 + 자동 켬 → 둘째 칸 다이아몬드 자동 끔."""
+        click_log(f"[아이템정리] {tag} ⏱💎 **시계 달린 이벤트 다이아몬드**를 아래 빠른 칸 첫째에 올린다")
+        if not self._inv_qs_place(tag, P, anc, cx, cy, INV_EV_GRP, slot=1):
+            return False
+        return self._inv_ev_after(tag, P, anc)
+
+    def _inv_ev_hunt(self, tag, P, anc, grab, lx, ly, skip):
+        """⏱💎 보이는 곳에 없으면 위로 올라가며 이벤트 다이아몬드만 찾는다."""
+        self._inv_qs_tgt = 1
+        self._inv_gem_hunt_run(tag, P, anc, grab, lx, ly, skip, {INV_EV_GRP: 0}, set(), {0: 0}, key=tag + " 이벤트")
+        if getattr(self, "_inv_gem_pick", None) is None:
+            return False
+        return self._inv_ev_after(tag, P, anc)
+
+    def _inv_ev_after(self, tag, P, anc):
+        """첫째 칸이 정말 다이아몬드가 됐을 때만 둘째 칸 자동을 끈다 (루비 자동 표시에 속지 않게)."""
+        b = grab_window(anc)
+        lv = inv_qs_gem_live(b, 1)[0] if b is not None else None
+        if lv is not True:
+            p = self._inv_shot(b, tag, "qsev") if b is not None else ""
+            click_log(f"[아이템정리] ⚠ {tag} ⏱💎 첫째 칸이 다이아몬드로 안 보인다 — 둘째 칸은 그대로 둔다 · 화면 {p}")
+            return False
+        self._inv_qs_auto_off(tag, P, anc, 2)
+        return True
+
+    def _inv_qs_auto_off(self, tag, P, anc, slot):
+        """빠른 칸 n번째 다이아몬드의 자동 사용을 **켜져 있을 때만** 위로 끌어 끈다."""
+        def read():
+            vals, last = [], None
+            for _ in range(3):                    # 고른 직후의 파란 빛을 피하려고 세 번 보고 가장 낮은 값
+                nap(random.uniform(0.4, 0.6))
+                b = grab_window(anc)
+                if b is not None:
+                    vals.append(inv_qs_auto(b, slot))
+                    last = b
+            return (min(vals) if vals else -1), last
+
+        qa, b = read()
+        if b is None or inv_qs_gem_live(b, slot)[0] is not True or qa < INV_QS_AUTO_MIN:
+            return False
+        self._inv_qs_swipe(tag, P, anc, do_check=False, slot=slot, up=True)
+        qa2, b2 = read()
+        if qa2 < INV_QS_AUTO_MIN:
+            click_log(f"[아이템정리] {tag} 💎 둘째 칸 다이아몬드의 **자동 사용을 껐다** (파란 점 {qa} → {qa2})")
+            return True
+        p = self._inv_shot(b2, tag, "qsoff") if b2 is not None else ""
+        click_log(f"[아이템정리] ⚠ {tag} 💎 둘째 칸 자동이 안 꺼진 것 같다 (파란 점 {qa} → {qa2}) — 다시 끌지 않는다 · 화면 {p}")
+        return False
 
     def _inv_qs_place(self, tag, P, anc, cx, cy, g, slot=1):
         """🧺 가방 칸 한 번 클릭(고름) → 아래 빠른 칸 n번째 클릭(올림) → 그 칸을 아래로 끌기(자동 켬)."""
@@ -43381,7 +43455,7 @@ class App(tk.Tk):
         click_log(f"[아이템정리] ⚠ {tag} 🧺 {g} 를 빠른 칸에 올렸는데 **자동 표시가 안 보인다** (파란 점 {qa}) · 화면 {p}")
         return False
 
-    def _inv_qs_swipe(self, tag, P, anc, do_check=True, slot=1):
+    def _inv_qs_swipe(self, tag, P, anc, do_check=True, slot=1, up=False):
         """빠른 칸 n번째를 아래로 짧게 끈다 (= 자동 사용 켬) → 자동 표시 파란 점 수."""
         if not self._inv_hand_wait(tag):
             return -1
@@ -43393,7 +43467,10 @@ class App(tk.Tk):
             kx = (P((546, 0))[0] - L) / 546.0
             x0 = qx + random.randint(-2, 2)
             y0 = qy + random.randint(-1, 1)
-            y1 = y0 + int(round((INV_QS_SWIPE + random.uniform(-2, 3)) * kx))
+            if up:                                   # 위로 = 자동 끔
+                y1 = y0 - int(round((INV_QS_SWIPE_UP + random.uniform(-4, 6)) * kx))
+            else:
+                y1 = y0 + int(round((INV_QS_SWIPE + random.uniform(-2, 3)) * kx))
             n = random.randint(14, 20)
             pyautogui.moveTo(x0, y0)
             nap(random.uniform(0.06, 0.10))
