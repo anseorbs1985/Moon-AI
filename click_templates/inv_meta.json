@@ -395,6 +395,9 @@
     ],
     "food_xmas": [
       "rec22 1227 #02 크리스마스 꾸러미 (축복 충전)"
+    ],
+    "charge_jd": [
+      "rec23 0010 · #07 잔당 토벌 시간 충전석 — 두 번 눌러 쓴다"
     ]
   },
   "from": "#04 aaoo / #03 고주파 2026-11-19",
@@ -426,7 +429,8 @@
     "box_adur": 0.9,
     "charge_wk": 0.9,
     "charge_sk": 0.9,
-    "x_ralch": 0.82
+    "x_ralch": 0.82,
+    "charge_jd": 0.85
   },
   "first": [
     [
@@ -544,7 +548,8 @@
   },
   "col": {
     "charge_wk": 5.0,
-    "charge_sk": 5.0
+    "charge_sk": 5.0,
+    "charge_jd": 8.0
   },
   "mask": {
     "x_badge": [

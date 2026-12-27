@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 47
+APP_VERSION_N = 48
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -989,7 +989,7 @@ INV_PICK_GAP  = 0.08
 #    📏 메인 기록 — 성수가 '변화 없음 1번째' 뒤 다음 번엔 먹어졌다 (#10 14:13 · #02 16:21). 느린 컴퓨터는 두 번 연달아.
 # 2026-12-02 사용자: *"큰물약은 안먹어지면 안먹어도 된다 먹을만큼 먹어주고 축복의성수는 계속 다 먹어줘야한다"*
 #    → 성수만 6 → 12 (큰물약 = bead_red 는 그 밖 종류처럼 안 먹어지면 넘어간다)
-INV_PATIENT     = {"holy_water": 12, "xmas_water": 12, "food_soup": 12, "gem_eat": 4, "box_purple": 4, "food_xmas": 6}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
+INV_PATIENT     = {"holy_water": 12, "xmas_water": 12, "food_soup": 12, "gem_eat": 4, "box_purple": 4, "food_xmas": 6, "charge_jd": 12}  # 종류 → '변화 없음' 이 몇 번이면 건너뛰나 (그 밖은 2)
 #   📦 box_purple — 2026-12-10 로컬 #04: 다이아몬드를 빠르게 먹은 2초 뒤 두 번 눌러도 창이 안 떠 건너뛰었다
 #      (3초 뒤 시계 상자 2개는 같은 수량 창으로 잘 깠다 → 게임이 잠깐 입력을 안 받은 것) → 쉬었다 4번까지
 #   🍲 food_soup — 2026-12-03 사용자: *"스프처럼 생긴거는 그냥 다 먹어 시간이 좀 걸리는데 그냥 먹어"* ·
@@ -41136,6 +41136,7 @@ class App(tk.Tk):
                 skip.update(_bx)
                 click_log(f"[아이템정리] {tag} 📦 상자는 **맨 나중에** — 먹을 것·카드·나머지를 끝까지 다 쓰고 "
                           f"안 느는 상자({len(_bx - _bg)}종) → 칸이 크게 느는 상자({', '.join(sorted(_bg)) or '없음'}) 순")
+        _hunted = False                  # 🏪 방어전 주화를 위로 찾아보는 것은 한 클라에 한 번
         while True:
             late_n = 0                   # 🕐 늦게 뜬 창을 닫아준 횟수 (끝없이 돌지 않게)
             _last_ok = None              # 덮이지 않은 마지막 화면 (보상 창 밝기 비교용)
@@ -41551,6 +41552,21 @@ class App(tk.Tk):
                           if _tail_rp else "🔁 상자를 깠다 — **아래쪽을 한 번 더 훑는다** ")
                           + f"(끝에서 {_cl}칸 올라갔다 다시 내려간다)")
                 continue
+            # 🏪 살 것이 남았는데 방어전 주화를 못 봤으면 위로 올라가며 찾는다 — 사면 **다시 훑어 충전석까지 먹는다**
+            if INVX_ON and not _hunted and not self._item_stop and not self._inv_season_seen:
+                _hunted = True
+                try:
+                    _sr = self._inv_season_hunt(anc, tag, P, L, T, lx, ly, name, grab, tab_open)
+                except Exception as e:
+                    click_log(f"[아이템정리] ⚠ {tag} 🏪 방어전 주화 찾기 오류 — {type(e).__name__}: {e}")
+                    _sr = "none"
+                if _sr == "ok":
+                    done += 1
+                    _b0 = grab()
+                    if _b0 is not None and tab_open(_b0):
+                        big = _b0
+                        sdir, since, stick, deferred, moved_any, downs = -1, 0, None, False, True, 0
+                        continue
             if (INV_GEM_HUNT and INV_QS_ON and fams and not qs_busy and not qs_done and pick is None
                     and not capped and not self._item_stop and done < INV_OPEN_MAX):
                 self._inv_gem_hunt_run(tag, P, anc, grab, lx, ly, skip, rank, fam_done, _pos)
@@ -41566,15 +41582,6 @@ class App(tk.Tk):
                 io.open(_stp, "w", encoding="utf-8").write(json.dumps(_stt))
             except Exception:
                 pass
-        # 🏪 살 것이 남았는데 방어전 주화를 못 봤으면 위로 올라가며 찾는다
-        if INVX_ON and not self._item_stop and not self._inv_season_seen:
-            try:
-                _sr = self._inv_season_hunt(anc, tag, P, L, T, lx, ly, name, grab, tab_open)
-            except Exception as e:
-                click_log(f"[아이템정리] ⚠ {tag} 🏪 방어전 주화 찾기 오류 — {type(e).__name__}: {e}")
-                _sr = "none"
-            if _sr == "ok":
-                done += 1
         # ③ 다 깠으면 가방 ✕ (사용자: *"전부 다 깠다고 판단되면 x를 한번 눌러줘 그게 마무리"*)
         b = grab()
         if b is not None and tab_open(b) and not self._item_stop:
@@ -42475,11 +42482,20 @@ class App(tk.Tk):
                 ok = True
                 break
         if not ok:
+            # 🔎 알림을 놓쳤어도 **칸이 다 산 것으로 바뀌었으면 산 것** (2026-12-27 #07 — '못 봤다' 고
+            #    적었는데 가방에는 충전석 6개가 들어와 있었다). 왜 놓쳤는지 보게 화면을 남긴다.
+            p = self._inv_shot(b, tag, "season_short_" + key) if b is not None else ""
             if b is not None and invx_find(b, "invx_sh_info")[0] is not None:
                 self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_NO)
                 nap(random.uniform(0.4, 0.7))
+            b = self._season_clear(anc, tag, L, T, kx, ky)
+            fx, fy, fv = invx_find(b, "invx_sh_" + key, thr=SEASON_ICON_MIN)
+            if fx is not None and season_ratio(b, fx, fy, "invx_sh_" + key) < SEASON_SOLD_DIM:
+                season_mark(name, key, season_week() if key == "charge" else True)
+                click_log(f"[아이템정리] {tag} 🏪 ✅ '{nm}' — 알림은 못 봤지만 칸이 다 산 것으로 바뀌었다 · 화면 {p}")
+                return "ok"
             _SEASON_REST[name] = time.time()
-            click_log(f"[아이템정리] {tag} 🏪 '{nm}' — '구매 성공' 알림을 못 봤다 · 주화가 모자란 듯")
+            click_log(f"[아이템정리] {tag} 🏪 '{nm}' — '구매 성공' 알림을 못 봤다 · 주화가 모자란 듯 · 화면 {p}")
             return "short"
         calm_nap((0.4, 0.8))
         b = self._season_clear(anc, tag, L, T, kx, ky)       # 알림 닫기 (덮여 있을 때만 누른다)
