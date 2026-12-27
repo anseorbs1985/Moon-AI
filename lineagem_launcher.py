@@ -91,7 +91,7 @@ UPDATE_SIGNAL_REF = "refs/heads/update-signal"
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 49
+APP_VERSION_N = 50
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1292,6 +1292,13 @@ INV_GEM_TEN_IMG  = "cnt_ten"      # click_templates/cnt_ten.png — 은빛 다�
 # ⚡ **작은 다이아몬드는 빠르게 연달아 먹는다** (2026-12-03 사용자: *"금방 먹은 빨간색 드래곤의 다이아몬드는 그냥
 #    빨리 먹어버려"*). 📏 11:18 #09 — 2개 먹는 데 9초 (두 번 누름 → 창 기다림 1.6초 → '변화 없음' → 참을성 쉼 1.4~2.4초).
 #    시범(사용자)은 그 칸을 계속 따닥따닥 눌렀다 → 창을 기다리지 않고 **두 번 누름 → 짧게 쉼 → 칸만 다시 본다**.
+# 🔋 잔당 토벌 시간 충전석 — 창을 기다리지 않고 연달아 먹는다 (2026-12-27 사용자: *"충전석은 좀 빨리 먹어주라"* —
+#    예전 길은 한 개 4.5초). **누르기 직전마다 그 칸이 충전석인지 본다** — 다 먹으면 옆 상자가 그 자리로 온다.
+INV_JD_GRP   = "charge_jd"
+INV_JD_NAP   = (0.20, 0.36)        # 두 번 누른 뒤 칸을 보기까지
+INV_JD_SEE   = 1.8                 # 먹은 직후 빛나는 동안 다시 보일 때까지 기다리는 시간
+INV_JD_SAME  = 4                   # 이만큼 연달아 아무 변화가 없으면 그만 (충전 한도 등)
+INV_JD_MAX   = 20                  # 한 번에 최대 몇 번
 INV_GEM_FAST_NAP  = (0.16, 0.30)  # 두 번 누른 뒤 칸을 다시 보기까지 (전 0.30~0.55 · 2026-12-10 사용자: 좀 빨리 — 실수 없는 한도의 50~70%)
 INV_GEM_FAST_HUH  = (0.06, (0.25, 0.55))   # 가끔 멈칫 (확률, 초) — 사람처럼 (전 8% · 0.3~0.7)
 INV_GEM_AFTER_NAP = (0.9, 1.6)    # 연달아 먹은 뒤 다음 아이템까지 (2026-12-10 — 바로 다음 상자가 안 열렸다)
@@ -41378,6 +41385,20 @@ class App(tk.Tk):
                             done += 1
                         nap(random.uniform(*INV_GAP))
                         continue
+                    if g == INV_JD_GRP:
+                        # 🔋 충전석 — 창을 기다리지 않고 연달아
+                        _jr = self._inv_jd_eat(anc, tag, P, L, T, cx, cy, big, grab)
+                        if _jr == "stop":
+                            return done
+                        done += _jr[0]
+                        oks[g] = oks.get(g, 0) + _jr[0]
+                        stick = None
+                        fails[g] = 0 if _jr[0] else fails.get(g, 0) + 1
+                        if _jr[1] or fails[g] >= 2:
+                            skip.add(g)
+                            click_log(f"[아이템정리] {tag} ⏭ 충전석이 안 먹어진다 — 이 클라에서 더 누르지 않는다")
+                        nap(random.uniform(*INV_GAP))
+                        continue
                     if g in (INV_GEM_EAT_GRP, INV_GEM_TEEN_EAT):
                         # ⚡ 10개 이하 다이아몬드 · 루비·사파이어(개수 상관없이) — 창을 기다리지 않고 그 칸을 빠르게 연달아 먹는다
                         _fr = self._inv_gem_eat_fast(anc, tag, P, L, T, cx, cy, big, grab,
@@ -42912,6 +42933,65 @@ class App(tk.Tk):
         p = self._inv_shot(b, tag, "noreopen") if b is not None else ""
         click_log(f"[아이템정리] 🚫 {tag} 가방을 다시 못 열었다 — 이 클라는 여기서 끝낸다 · 화면 {p}")
         return False
+
+    def _inv_jd_eat(self, anc, tag, P, L, T, cx, cy, big, grab):
+        """🔋 그 칸의 충전석을 없어질 때까지 연달아 먹는다 → (먹은 수, 안 먹어짐?) · 'stop'."""
+        import numpy as np
+        t0 = time.time()
+        kx = big.shape[1] / float(INV_BASE_W)
+        h = int(14 * kx)
+
+        def here(b):
+            return any(abs(o[1] - cx) < 14 * kx and abs(o[0] - cy) < 14 * kx
+                       for o in (inv_find(b, only={INV_JD_GRP}, near=(cy, cx)) or []))
+
+        def diff(a, b):
+            d = np.abs(a[cy - h:cy + h, cx - h:cx + h].astype(np.float32)
+                       - b[cy - h:cy + h, cx - h:cx + h].astype(np.float32)).mean()
+            n = np.abs(a[cy + int(4 * kx):cy + int(17 * kx), cx - int(3 * kx):cx + int(17 * kx)].astype(np.float32)
+                       - b[cy + int(4 * kx):cy + int(17 * kx), cx - int(3 * kx):cx + int(17 * kx)].astype(np.float32)).mean()
+            return d >= 6.0 or n >= 1.0
+
+        before, n, same, stuck, why = big, 0, 0, False, "다 먹었다"
+        for _i in range(INV_JD_MAX):
+            if self._item_stop:
+                return "stop"
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            self._inv_dbl(L + cx, T + cy)
+            nap(random.uniform(*INV_JD_NAP))
+            if random.random() < INV_GEM_FAST_HUH[0]:
+                nap(random.uniform(*INV_GEM_FAST_HUH[1]))      # 가끔 멈칫 (사람처럼)
+            changed, seen, b, t1 = False, False, None, time.time()
+            while time.time() - t1 < INV_JD_SEE and not self._item_stop:
+                b = grab()
+                if b is None:
+                    break
+                if inv_win_score(b, "inv_open", INV_TAB_BOX) < INV_WIN_MATCH:
+                    self._inv_last_grp, self._inv_multi = INV_JD_GRP, False
+                    r = self._inv_after(anc, tag, P, before, cx, cy)      # 가방 위에 뜬 창 — 늘 하던 대로
+                    if r == "stop":
+                        return "stop"
+                    click_log(f"[아이템정리] {tag} 🔋 충전석을 먹다 창이 떴다 ({r}) — {n}개까지")
+                    return (n, False)
+                changed = changed or diff(before, b)
+                if here(b):
+                    seen = True
+                    changed = changed or diff(before, b)
+                    break
+                nap(random.uniform(0.10, 0.18))                 # 빛나는 중 — 누르지 않고 기다린다
+            if changed:
+                n, same = n + 1, 0
+            else:
+                same += 1
+            if not seen:
+                break                                           # 그 칸에 충전석이 없다 — 더 누르지 않는다
+            if same >= INV_JD_SAME:
+                stuck, why = True, f"{same}번 연달아 안 바뀐다 (충전 한도?)"
+                break
+            before = b
+        click_log(f"[아이템정리] {tag} 🔋 충전석을 **연달아** 먹었다 — {n}번 · {time.time() - t0:.1f}초 · {why}")
+        return (n, stuck)
 
     def _inv_gem_eat_fast(self, anc, tag, P, L, T, cx, cy, big, grab, teen=False):
         """⚡ 다이아몬드 칸(cx,cy) 을 빠르게 연달아 먹는다 → 먹은 수 · 'stop'.
