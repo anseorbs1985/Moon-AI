@@ -77,6 +77,12 @@ def _find_purple_exe():
     return r"C:\Program Files (x86)\NCSOFT\Purple\Purple.exe"
 PURPLE_EXE    = _find_purple_exe()
 BASE          = os.path.dirname(os.path.abspath(__file__))
+# 📦 런처 폴더를 import 경로에 (2026-12-28) — 없으면 `import lineagem_island` 이
+#    실패해 물약감시·마을감시가 30초마다 오류만 내고 멈출 수 있다.
+#    ⚠ 이 파일은 sys 를 **전역으로 import 하지 않는다** → 여기서만 _sys 로 쓴다.
+import sys as _sys
+if BASE not in _sys.path:
+    _sys.path.insert(0, BASE)
 LOGS_DIR      = os.path.join(BASE, "lineagem_logs")
 os.makedirs(LOGS_DIR, exist_ok=True)
 CONFIG_FILE   = os.path.join(BASE, "coords.json")
@@ -92,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 54
+APP_VERSION_N = 55
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -5349,6 +5355,35 @@ def char_ring_px(cx, cy):
 
 
 
+CHAR_BTN_GAP_TOL = 0.10   # 플레이버튼 경로의 간격 허용폭 — 목록 아래 [멀티플레이] 단추를 거른다
+#   🚨 2026-12-28 실측: 진짜 줄 간격 96 · 그 단추는 마지막 줄에서 **79** 아래다 (메인·로컬 6대 기록).
+#      예전 ±20% 는 79 를 통과시켜 캐릭터로 셌다 → 누르면 목록이 닫혔다 (접속 자리 = 멀티플레이 자리).
+#   🚫 다시 넓히지 말 것.
+
+
+def char_rows_order(rows, btns, log=None):
+    """🔢 화면으로 찾은 줄을 **등록 좌표(`char_btns`)와 같은 방향**으로 맞춘다.
+
+    화면에서 찾는 길은 위→아래, 좌표로 떨어지는 길은 등록 순서라서 같은 화면인데도
+    바퀴마다 '캐릭터 #1' 이 맨 위 ↔ 맨 아래로 뒤집혔다. 사용자가 찍어둔 순서로 누른다.
+    ⚠ 등록 좌표가 2개 미만이면 기준이 없으니 그대로 둔다."""
+    try:
+        bys = [c[1] for c in (btns or []) if c]
+        if len(bys) < 2 or len(rows) < 2:
+            return rows
+        want_desc = bys[0] > bys[-1]           # 등록이 아래→위 인가
+        now_desc = rows[0][1] > rows[-1][1]
+        if now_desc != want_desc:
+            rows = list(reversed(rows))
+            if log:
+                log("[접속] 🔢 줄 순서를 등록 좌표와 같게 뒤집었다 ("
+                    + ("아래→위" if want_desc else "위→아래") + ") — y "
+                    + " ".join(str(p[1]) for p in rows))
+    except Exception:
+        pass
+    return rows
+
+
 def char_rows_by_btn(cfg, log=None):
     """🎮 **플레이 버튼(보라 링)으로** 줄을 찾는다 → [(x, y), …] 또는 None.
 
@@ -5396,7 +5431,7 @@ def char_rows_by_btn(cfg, log=None):
             gaps = [out[i + 1] - out[i] for i in range(len(out) - 1)]
             cur = [0]; best = [0]
             for i, gp in enumerate(gaps):
-                if abs(gp - gm) <= gm * CHAR_ROW_GAP_TOL:
+                if abs(gp - gm) <= gm * CHAR_BTN_GAP_TOL:
                     cur.append(i + 1)
                 else:
                     if len(cur) > len(best):
@@ -5466,7 +5501,7 @@ def char_rows_find(cfg, log=None):
     #    이것이 실패할 때만 예전 '아이콘 색' 방식으로 내려간다.
     _bt = char_rows_by_btn(cfg, log)
     if _bt:
-        return _bt
+        return char_rows_order(_bt, btns, log)
     try:
         import numpy as _np
         from PIL import ImageGrab as _IG
@@ -5531,7 +5566,7 @@ def char_rows_find(cfg, log=None):
         if log:
             log(f"[접속] 🎮 멀티 줄 {len(out)}개 — y " +
                 " ".join(str(p[1]) for p in out) + f" (등록 좌표는 {len(btns)}개)")
-        return out
+        return char_rows_order(out, btns, log)
     except Exception as e:
         if log:
             log(f"[접속] 🎮 멀티 줄을 못 셌다 ({type(e).__name__}: {e}) — 등록 좌표를 쓴다")
@@ -12942,7 +12977,7 @@ def _find_one(fkey, j, coord, path, box=None, strict=False):
         # 같은 아이콘도 배경(지형·몹·이펙트)에 따라 0.60~0.96 으로 크게 흔들려서
         # 절대 점수만으로는 자를 수가 없다. 반면 '1등 ÷ 2등' 은 확실히 갈린다:
         #   아이콘 있을 때 2.23배 · 없을 때 1.00~1.20배 (16클라 실측)
-        if (not strict) and mx < thr and mx >= PEAK_MIN:
+        if (not strict) and fkey != LOGIN_FKEY and mx < thr and mx >= PEAK_MIN:
             try:
                 _r2 = res.copy()
                 _y0, _x0 = max(0, ml[1] - th), max(0, ml[0] - tw)
@@ -12968,7 +13003,7 @@ def _find_one(fkey, j, coord, path, box=None, strict=False):
                     res, mx, ml, tw, th = r2, m3, l3, w2, h2
                 if mx >= thr:
                     break
-        if (not strict) and mx < thr:
+        if (not strict) and fkey != LOGIN_FKEY and mx < thr:
             # 색으로 못 찾으면 '흑백(밝기 평준화)'으로 한 번 더 본다 (2026-08-27).
             # 배경이 밝거나 어두워 색 점수가 깎일 때 이쪽이 더 잘 잡힌다
             # (실측: 놓쳤던 화면 색 0.606 → 흑백 0.658).
@@ -12986,7 +13021,7 @@ def _find_one(fkey, j, coord, path, box=None, strict=False):
                         res, mx, ml, thr = _rg, _mg, _pg, _mg   # 흑백 결과로 인정
             except Exception:
                 pass
-        if (not strict) and mx < thr:
+        if (not strict) and fkey != LOGIN_FKEY and mx < thr:
             # 그래도 못 찾으면 '윤곽선(모양)'으로 마지막 한 번 (2026-08-27).
             # 아이콘은 같은데 배경(지형·몹·이펙트)이 달라 점수가 떨어지는 경우 대응.
             try:
@@ -58845,8 +58880,9 @@ class App(tk.Tk):
         if not self._wait(random.uniform(0.8, 1.3)):
             return None
         if not self._lclick("game_start"):
-            click_log(f"[접속] {tag} 🚫 [게임 실행] 을 못 찾았다 — 더 누르지 않는다")
-            return None
+            if getattr(self, "_stop_flag", False):
+                return None
+            click_log(f"[접속] {tag} ⏭ [게임 실행] 을 못 찾았다 — 누르지 않고 멀티플레이로")
         if not self._wait(random.uniform(4.5, 5.5)):
             return None
         if not self._lclick("multiplay"):
@@ -59841,7 +59877,10 @@ class App(tk.Tk):
 
                 self.status.set(f"[{acc_idx+1}/{total}] 게임 실행 클릭...")
                 if not self._lclick("game_start"):
-                    return
+                    # 2026-12-28 — 단추가 그 모습이 아니면 **누르지 않고** 멀티플레이로. 여기서 끝내면
+                    #    멀티 캐릭까지 통째로 안 뜬다. 화면이 틀렸으면 [멀티플레이] 그림이 막는다.
+                    if self._stop_flag: self.status.set("멈춤"); return
+                    click_log("[접속] ⏭ 게임 실행 — 누르지 않고 멀티플레이로 넘어간다")
                 if not self._wait(5): self.status.set("멈춤"); return
 
                 self.status.set(f"[{acc_idx+1}/{total}] 멀티플레이 클릭...")
@@ -61687,10 +61726,18 @@ def _watch_and_restart():
                 continue
             if mt != mtimes.get(f):
                 time.sleep(0.5)  # 저장 완료 대기
-                subprocess.Popen(
-                    [r"C:\Users\user\AppData\Local\Python\bin\pythonw.exe",
-                     os.path.join(BASE, "lineagem_launcher.py")]
-                )
+                # 🚨 2026-12-28 — 예전엔 다른 컴퓨터에 없는 경로를 띄우려다 Popen 이 터져
+                #    os._exit 까지 못 갔다 → 파일을 고쳐도 옛 코드가 계속 돌았다.
+                import sys as _s2
+                _exe = os.path.join(os.path.dirname(_s2.executable), "MoonAI.exe")
+                if not os.path.exists(_exe):
+                    _exe = _s2.executable.replace("python.exe", "pythonw.exe")
+                try:
+                    # 🚫 런처 파일 경로를 빼지 말 것 — 이름만 바꾼 파이썬이면 아무것도 안 뜬 채 꺼진다
+                    subprocess.Popen([_exe, os.path.join(BASE, "lineagem_launcher.py")],
+                                     cwd=BASE, creationflags=0x08000000)
+                except Exception:
+                    continue          # 못 띄웠으면 **끄지 않는다**
                 os._exit(0)
 
 if __name__ == "__main__":
