@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 56
+APP_VERSION_N = 57
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -6964,7 +6964,8 @@ def inv_tpl(name):
 INVX_ON = True
 INVX_GROUPS = {"craft_seal": "craft", "x_coin": "shop", "x_fest": "craft_fest", "x_medal": "collect",
                "x_alch": "craft_alch", "x_gold": "collect_gold", "x_badge": "craft_badge",
-               "x_guard": "collect_guard", "x_ralch": "craft_dia", "x_season": "season"}
+               "x_guard": "collect_guard", "x_ralch": "craft_dia", "x_season": "season",
+               "x_xmas": "craft_xmas"}
 # 🎖 **명예 기사의 증표 → 정해진 순서로 제작 → 남은 것은 구호 증서** (2026-12-13 사용자 #03 녹화 rec15:
 #    *"3번 클라에서 아이템 정리할때 제작을 좀 해야하는데 … 만약 300개 미만이면 패스해주고 이상이면은 제작해주고"* ·
 #    *"이 순서대로 해주고 제작이 되어있는것들은 패스하고 … 각 클라마다 제작이 다 되었으면 구호증서로 전부 제작"* ·
@@ -7006,6 +7007,30 @@ BDG_REST_SEC  = 3 * 3600
 INVX_CW_HEAD_BOX = (430, 2, 500, 34)
 INVX_CW_HEAD_MIN = 0.85
 _BDG_REST = {}                           # 클라 → 아무것도 못 만든 시각
+# 🎄 **크리스마스 증표 → 정해진 순서로 제작** (2026-12-29 사용자 #14 녹화 rec14: *"제작을 순서대로 해줘 제작이 되엇으면
+#    다른거 해주면 되고 또 구매가 다되엇으면 그 코인 수량에 맞춰서 수호석 사면된다"*)
+#    산타의 카드 선물 상자 → 종합 뽑기팩 상자 → 종합 코인 상자 (계정 한정 · [+50] → 한도·증표만큼) → **셋 다 SOLD OUT 인
+#    것을 본 클라만** 남은 증표로 수호석. 'SOLD OUT' 은 줄의 왼쪽 그림 + 빨간 도장으로 **보고** 정한다
+#    (못 보면 '다 안 샀다' 로 쳐서 수호석을 만들지 않는다). 수호석은 오른쪽 이름 화면이 녹화에 없어
+#    오른쪽 **큰 그림**(목록 그림을 1.3배) + 재료 칸이 증표 하나뿐인 것을 보고 만든다.
+#    📏 rec14 — 줄 글자 0.90~1.00 · 도장 0.86~1.00(안 팔린 줄 ≤0.39) · 줄 그림 0.90~1.00(다른 것 ≤0.55) ·
+#       오른쪽 이름 1.00(다른 것 ≤0.71) · 큰 그림 0.92~0.96(다른 것 ≤0.59) · 제작 창(재료 걸림) 1.00
+#    ⏳ 이벤트 끝 2026-12-30 05:00
+XMS_ORDER = (("santa", "산타의 카드 선물 상자"), ("pack", "종합 뽑기팩 상자"), ("coin", "종합 코인 상자"))
+XMS_KEYS      = ("santa", "pack", "coin", "stone")
+XMS_WIN_MIN   = 0.92                     # 제작 창(재료 '크리스마스 증표') 검색칸
+XMS_ICON_BOX  = (112, 75, 152, 268)      # 목록 왼쪽 그림 줄
+XMS_ICON_MIN  = 0.80
+XMS_SOLD_MIN  = 0.70                     # 'SOLD OUT' 빨간 도장
+XMS_PANIC_BOX = (296, 86, 340, 128)      # 오른쪽 큰 그림
+XMS_PANIC_MIN = 0.80
+XMS_MAT_BOX   = (300, 158, 335, 192)     # 첫 재료 칸 (크리스마스 증표)
+XMS_MAT_MIN   = 0.70
+XMS_MAT2_BOX  = (404, 160, 498, 232)     # 재료가 하나면 여기는 빈 바탕 (📏 밝기 흩어짐 6.6~6.9)
+XMS_MAT2_STD  = 15.0
+XMS_STONE_ROUNDS = 8                     # 수호석 — [+50] 으로 다 못 쓰면 더 만든다
+XMS_REST_SEC  = 3600                     # 아무것도 못 만든 클라는 이만큼 증표를 다시 안 연다
+_XMS_REST = {}                           # 클라 → 아무것도 못 만든 시각
 # 🪙 **약탈한 황금 → 아이템 컬렉션 맨 위 줄** (2026-12-09 사용자 #07 녹화 rec9: *"황금색 아이템을 아이템등록을 했고,
 #    그냥 클릭해서 제일 위에 넣어주면 되고"*). 사용자 순서 그대로:
 #    황금 칸 → 정보 창 [등록] → 아이템 컬렉션('약탈한 황금' 으로 걸러져 열린다) → **맨 위 줄 '해적섬의 보물 I'** 의 칸
@@ -7566,6 +7591,50 @@ def bdg_panel(big, key):
     v = bdg_score_at(big, "invx_bdp_" + key, BDG_PANEL_BOX)[0]
     other = max([bdg_score_at(big, "invx_bdp_" + k, BDG_PANEL_BOX)[0] for k, _n in BDG_ORDER if k != key] or [-1.0])
     return (v >= BDG_PAN_MIN and v - other >= BDG_ROW_GAP), v, other
+
+
+def xms_look(big, key):
+    """🎄 지금 보이는 제작 목록에서 그 줄 → ('row'|'sold', x, y, 설명) · 없으면 (None, None, None, 설명)."""
+    ix, iy, iv = invx_find(big, "invx_xi_" + key, box=XMS_ICON_BOX, thr=XMS_ICON_MIN)
+    if ix is not None and key != "stone":
+        _kx, ky = _inv_k(big)
+        yy = iy / ky
+        sv = invx_find(big, "invx_xsold", box=(150, int(yy) - 11, 235, int(yy) + 11), thr=XMS_SOLD_MIN)[2]
+        if sv >= XMS_SOLD_MIN:
+            return "sold", ix, iy, f"SOLD OUT (그림 {iv:.2f} · 도장 {sv:.2f})"
+    v, x, y = bdg_score_at(big, "invx_xd_" + key, BDG_LIST_BOX)
+    if x is None or v < BDG_ROW_MIN:
+        return None, None, None, f"글자 {v:.2f}"
+    _kx, ky = _inv_k(big)
+    yy = y / ky
+    box = (BDG_LIST_BOX[0], max(0, int(yy) - 12), BDG_LIST_BOX[2], int(yy) + 12)
+    other = max([bdg_score_at(big, "invx_xd_" + k, box)[0] for k in XMS_KEYS if k != key] or [-1.0])
+    if v - other < BDG_ROW_GAP:
+        return None, None, None, f"글자 {v:.2f} · 같은 줄 다른 이름 {other:.2f}"
+    return "row", x, y, f"글자 {v:.2f} · 다른 이름 {other:.2f}"
+
+
+def xms_mat_ok(big):
+    """🎄 재료가 **크리스마스 증표 하나뿐**인가 (다른 재화가 들어가는 제작은 하지 않는다)."""
+    import numpy as np
+    if invx_find(big, "invx_xmat", box=XMS_MAT_BOX, thr=XMS_MAT_MIN)[0] is None:
+        return False
+    kx, ky = _inv_k(big)
+    x0, y0, x1, y1 = XMS_MAT2_BOX
+    a = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(np.float32)
+    return bool(a.size) and float(a.std()) <= XMS_MAT2_STD
+
+
+def xms_panel(big, key):
+    """🎄 오른쪽에 고른 것이 그것인가 → (True/False, 점수, 다른 것 최고) — bdg_panel 과 같은 모양."""
+    names = {k: bdg_score_at(big, "invx_xdp_" + k, BDG_PANEL_BOX)[0] for k, _n in XMS_ORDER}
+    if key == "stone":
+        v = invx_find(big, "invx_xpi_stone", box=XMS_PANIC_BOX, thr=XMS_PANIC_MIN)[2]
+        other = max(names.values())
+        return (v >= XMS_PANIC_MIN and other < BDG_PAN_MIN - 0.10 and xms_mat_ok(big)), v, other
+    v = names[key]
+    other = max([s for k, s in names.items() if k != key] or [-1.0])
+    return (v >= BDG_PAN_MIN and v - other >= BDG_ROW_GAP and xms_mat_ok(big)), v, other
 
 
 INVX_HEAD_PX  = 18      # 상품 이름 그림의 앞 글자 폭 — '취향' (546 기준)
@@ -41483,6 +41552,14 @@ class App(tk.Tk):
                                 click_log(f"[아이템정리] {tag} 🎖 명예 기사의 증표 — {int((time.time() - _bw) // 60)}분 전에 "
                                           f"만들 것이 없었다 → 이번엔 열지 않는다")
                                 continue
+                        if INVX_GROUPS[g] == "craft_xmas":
+                            if getattr(self, "_inv_bdg_again", False):
+                                continue        # 🔁 제작 뒤 다시 정리하는 판 — 증표는 방금 썼다
+                            _xw = _XMS_REST.get(tag)
+                            if _xw and time.time() - _xw < XMS_REST_SEC:
+                                click_log(f"[아이템정리] {tag} 🎄 크리스마스 증표 — {int((time.time() - _xw) // 60)}분 전에 "
+                                          f"만들 것이 없었다 → 이번엔 열지 않는다")
+                                continue
                         if INVX_GROUPS[g] == "season":
                             self._inv_season_seen = True
                             if not season_ready(name):
@@ -42086,6 +42163,8 @@ class App(tk.Tk):
                 return self._invx_collect_gold(anc, tag, L, T, cx, cy)
             if kind == "craft_badge":
                 return self._invx_craft_badge(anc, tag, L, T, cx, cy)
+            if kind == "craft_xmas":
+                return self._invx_craft_xmas(anc, tag, L, T, cx, cy)
             if kind in INVX_KINDS:
                 return self._invx_craft(anc, tag, L, T, cx, cy, kind)
             if kind in INVX_COLL:
@@ -42271,9 +42350,125 @@ class App(tk.Tk):
                     pass
         return None, None, f"목록 끝까지 봐도 없다 (최고 {best:.2f} — SOLD OUT 이거나 없음)"
 
-    def _bdg_make(self, anc, tag, L, T, kx, ky, key, nm):
+    def _invx_wait_result(self, anc):
+        """제작 결과 화면을 기다린다 — 제목 '제작 결과' 위에 사냥 알림('아무 몬스터 처치 …')이 겹치면 제목을
+        못 알아본다(2026-12-29 rec14 · 0.66). 아래 [Skip]·[확인] 단추로도 안다(📏 1.00 · 다른 화면 ≤0.39)."""
+        t0 = time.time()
+        best, last = -1.0, None
+        while time.time() - t0 < INVX_CRAFT_MAX and not self._item_stop:
+            b = grab_window(anc)
+            if b is not None:
+                last = b
+                for nm in ("invx_cw_result", "invx_cw_ok", "invx_cw_skip"):
+                    x, y, v = invx_find(b, nm)
+                    if x is not None:
+                        calm_nap(INVX_BUFFER)                    # 버퍼링 — 1~3초 더
+                        b2 = grab_window(anc)
+                        return x, y, v, (b2 if b2 is not None else b)
+                    best = max(best, v)
+            nap(random.uniform(*INVX_POLL))
+        return None, None, best, last
+
+    def _xms_find(self, anc, tag, L, T, kx, ky, key):
+        """🎄 목록에서 그 줄 — 지금 화면 → 아래로 훑기 → 위로 훑기 → (x, y, 설명) · 'SOLD OUT' 이면
+        (None, None, 'SOLD OUT …') · 못 찾으면 (None, None, 설명)."""
+        import numpy as np
+        b = grab_window(anc)
+        if b is None:
+            return None, None, "화면 없음"
+        st, x, y, why = xms_look(b, key)
+        if st == "row":
+            return x, y, why
+        if st == "sold":
+            return None, None, why
+        for drag in (BDG_DRAG_DN, BDG_DRAG_UP):
+            for _i in range(BDG_SWEEP):
+                if self._item_stop:
+                    return None, None, "멈춤"
+                x0, y0, x1, y1 = BDG_LIST_BOX
+                before = b[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(np.int16)
+                (sx, sy), (ex, ey) = drag
+                self._invx_drag(tag, L, T, kx, ky, sx + random.randint(-3, 3), sy + random.randint(-3, 3),
+                                ex + random.randint(-3, 3), ey + random.randint(-3, 3))
+                nap(random.uniform(0.35, 0.6))
+                b = grab_window(anc)
+                if b is None:
+                    return None, None, "화면 없음"
+                st, x, y, why = xms_look(b, key)
+                if st == "row":
+                    return x, y, why
+                if st == "sold":
+                    return None, None, why
+                after = b[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(np.int16)
+                if before.shape == after.shape and float(np.abs(after - before).mean()) < 2.0:
+                    break
+        return None, None, "목록 끝까지 봐도 못 찾았다"
+
+    def _invx_craft_xmas(self, anc, tag, L, T, cx, cy):
+        """🎄 크리스마스 증표 → 한정 세 가지 → (셋 다 SOLD OUT 이면) 수호석 → 'ok' · 'skip' · 'stop'."""
+        x, y, v, b = self._invx_open_info(anc, tag, L, T, cx, cy, "invx_link_bdg")
+        if x is None:
+            return self._invx_info_close(anc, tag, L, T, b)
+        kx, ky = self._invx_k(b)
+        self._invx_tap_px(tag, L, T, x, y)                      # 파란 '제작 재료'
+        x, y, v, b = self._invx_wait(anc, "invx_cl_title", tmax=INVX_SEE_SLOW)
+        if x is None:
+            return self._invx_unknown(tag, b, "제작 가능 아이템 창이 안 떴다", v)
+        self._invx_tap(tag, L, T, kx, ky, BDG_POP_FIRST)       # 첫 줄 → 제작 창
+        x, y, v, b = self._invx_wait(anc, "invx_xmw_title", tmax=INVX_SEE_SLOW, thr=XMS_WIN_MIN)
+        if x is None:
+            return self._invx_unknown(tag, b, "제작 창(재료 '크리스마스 증표')이 안 떴다", v)
+        made, left = [], []
+        for key, nm in XMS_ORDER:
+            if self._item_stop:
+                return "stop"
+            r = self._bdg_make(anc, tag, L, T, kx, ky, key, nm, find=self._xms_find, panel=xms_panel)
+            if r == "stop":
+                return "stop"
+            if r == "lost":
+                return "skip"
+            if r == "ok":
+                made.append(nm)
+            nap(random.uniform(0.6, 1.1))
+            # 다 샀는지는 **SOLD OUT 을 본 것만** 친다
+            _x, _y, why = self._xms_find(anc, tag, L, T, kx, ky, key)
+            if not why.startswith("SOLD OUT"):
+                left.append(nm)
+        if left:
+            click_log(f"[아이템정리] {tag} 🎄 아직 다 안 산 것: {' · '.join(left)} → 수호석은 만들지 않고 증표를 남긴다")
+        else:
+            for _n in range(XMS_STONE_ROUNDS):
+                if self._item_stop:
+                    return "stop"
+                r = self._bdg_make(anc, tag, L, T, kx, ky, "stone", "수호석", find=self._xms_find, panel=xms_panel)
+                if r == "stop":
+                    return "stop"
+                if r == "lost":
+                    return "skip"
+                if r != "ok":
+                    break
+                made.append("수호석")
+                nap(random.uniform(0.5, 1.0))
+        for _t in range(3):                                     # 제작 창 ✕ — 그 창이 보일 때만
+            b = grab_window(anc)
+            if b is None or (invx_find(b, "invx_xmw_title", thr=XMS_WIN_MIN)[0] is None
+                             and invx_find(b, "invx_cw_head", box=INVX_CW_HEAD_BOX, thr=INVX_CW_HEAD_MIN)[0] is None):
+                break
+            self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_X)
+            nap(random.uniform(0.4, 0.7))
+        if not made:
+            _XMS_REST[tag] = time.time()
+            click_log(f"[아이템정리] {tag} 🎄 크리스마스 증표 — 만들 것이 없었다 (증표가 모자람) · "
+                      f"{XMS_REST_SEC // 60}분 동안 다시 열지 않는다")
+            return "skip"
+        click_log(f"[아이템정리] {tag} 🎄 ✅ 증표 제작 끝 — {' · '.join(made)} → 가방을 다시 열어 상자·카드를 깐다")
+        self._inv_bdg_made = True       # 🔁 이 클라가 끝나면 가방 정리를 처음부터 한 번 더
+        return "ok"
+
+    def _bdg_make(self, anc, tag, L, T, kx, ky, key, nm, find=None, panel=None):
         """🎖 한 가지를 [+50] → [제작] → [확인] → 'ok' · 'none'(없음·SOLD OUT) · 'off'([제작] 꺼짐) · 'stop'."""
-        x, y, why = self._bdg_find(anc, tag, L, T, kx, ky, key)
+        x, y, why = (find or self._bdg_find)(anc, tag, L, T, kx, ky, key)
+        panel = panel or bdg_panel
         if x is None:
             click_log(f"[아이템정리] {tag} 🎖 {nm} — {why} → 건너뜀")
             return "none"
@@ -42283,7 +42478,7 @@ class App(tk.Tk):
         while time.time() - t0 < INVX_SEE and not self._item_stop:
             nap(random.uniform(*INVX_POLL))
             b = grab_window(anc)
-            ok, pv, po = bdg_panel(b, key)
+            ok, pv, po = panel(b, key)
             if ok:
                 break
         if not ok:
@@ -42308,11 +42503,11 @@ class App(tk.Tk):
         if n < INVX_BLUE:
             click_log(f"[아이템정리] {tag} 🎖 {nm} — [제작] 이 꺼져 있다 (파란 점 {n} · 다 만들었거나 증표가 모자람) → 건너뜀")
             return "off"
-        if not bdg_panel(b, key)[0]:
+        if not panel(b, key)[0]:
             click_log(f"[아이템정리] {tag} 🎖 {nm} — [제작] 누르기 전에 이름이 달라졌다 → 누르지 않고 건너뜀")
             return "none"
         self._invx_tap(tag, L, T, kx, ky, INVX_CRAFT_GO)       # [제작]
-        x, y, v, b = self._invx_wait(anc, "invx_cw_result", tmax=INVX_CRAFT_MAX)
+        x, y, v, b = self._invx_wait_result(anc)
         if x is None:
             r = self._invx_unknown(tag, b, f"{nm} — {INVX_CRAFT_MAX:.0f}초 안에 제작 결과가 안 떴다", v)
             return "stop" if r == "stop" else "lost"
