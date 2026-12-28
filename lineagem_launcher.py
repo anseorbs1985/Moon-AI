@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 55
+APP_VERSION_N = 56
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1266,6 +1266,10 @@ INV_QS_GEM_DIM_BR = (150, 245)    # 📏 흐린 칸 밝기 178~238 · 쓰는 순
 #    올려 자동을 켜고, 둘째 칸 다이아몬드의 자동은 **위로 끌어** 끈다.
 INV_EV_ON        = True
 INV_EV_GRP       = "gem_silver"
+#   🔂 2026-12-28 사용자: *"처음에만 한번 해줘 시계있는 거를 넣어줘야 해 … 제일 먼저 소진해야 하는 게 시계 있는 것"*.
+#      빠른 칸에서는 시계 표시가 안 보이고 개수도 "2만" 처럼 줄어 적혀 칸만 보고는 못 가린다 →
+#      **클라마다 한 번은 첫째 칸에 무엇이 있든** 올리고 적어 둔다. 다시 하려면 이 파일을 지운다.
+INV_EV_DONE      = "inv_ev_done.json"   # %LOCALAPPDATA%/MoonAI/ — {"창 이름": "올린 때"}
 INV_QS_SWIPE_UP  = 40             # 위로 이만큼 끌면 자동 끔 (시범 48px)
 INV_GEM_HUNT     = True
 INV_GEM_HUNT_MAX = 160              # 휠 이만큼까지 올라가 본다 (맨 위에 닿으면 바로 멈춘다)
@@ -8282,6 +8286,31 @@ def inv_dim(big):
         return float(big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].mean())
     except Exception:
         return -1.0
+
+
+def inv_ev_done_path():
+    return os.path.join(os.environ.get("LOCALAPPDATA", BASE), "MoonAI", INV_EV_DONE)
+
+
+def inv_ev_done():
+    """🔂 시계 다이아몬드를 첫째 칸에 올린 적 있는 클라들 → {창 이름: 때}."""
+    try:
+        with io.open(inv_ev_done_path(), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def inv_ev_mark(key):
+    try:
+        d = inv_ev_done()
+        d[str(key)] = time.strftime("%Y-%m-%d %H:%M")
+        os.makedirs(os.path.dirname(inv_ev_done_path()), exist_ok=True)
+        with io.open(inv_ev_done_path(), "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False, indent=1)
+    except Exception as e:
+        click_log(f"[아이템정리] ⚠ ⏱💎 올린 기록을 못 적었다 — {e}")
 
 
 def inv_qs_xy(slot=1):
@@ -41212,10 +41241,16 @@ class App(tk.Tk):
                       and INV_QS_GEM_DIM_BR[0] <= _lb <= INV_QS_GEM_DIM_BR[1]):
                     _spent.append((_gs, _lg, _lb))
             self._inv_qs_tgt = _spent[0][0] if _spent else 1
-            ev_want = INV_EV_ON and inv_qs_gem_live(big, 1)[0] is False
+            try:
+                self._inv_ev_key = win32gui.GetWindowText(hw) or tag
+            except Exception:
+                self._inv_ev_key = tag
+            _ev_first = INV_EV_ON and self._inv_ev_key not in inv_ev_done()   # 🔂 이 클라는 아직 한 번도
+            ev_want = INV_EV_ON and (_ev_first or inv_qs_gem_live(big, 1)[0] is False)
             if ev_want:
-                click_log(f"[아이템정리] {tag} ⏱💎 첫째 칸이 다이아몬드가 아니다 — 가방에 **시계 달린 이벤트 다이아몬드**가 "
-                          f"보이면 첫째 칸에 올린다")
+                click_log(f"[아이템정리] {tag} ⏱💎 "
+                          + ("이 클라는 처음 — 첫째 칸에 무엇이 있든" if _ev_first else "첫째 칸이 다이아몬드가 아니다 —")
+                          + " 가방의 **시계 달린 이벤트 다이아몬드**를 첫째 칸에 올린다")
             if _live and _spent:
                 click_log(f"[아이템정리] {tag} 💎 아래 빠른 칸 **{_spent[0][0]}번째 다이아몬드를 다 먹었다** "
                           f"(그림 {_spent[0][1]:.2f} · 밝기 {_spent[0][2]:.0f}) — 살아 있는 칸({', '.join(_live)})은 "
@@ -41749,7 +41784,7 @@ class App(tk.Tk):
                         big = _b0
                         sdir, since, stick, deferred, moved_any, downs = -1, 0, None, False, True, 0
                         continue
-            if ev_want and qs_busy and INV_GEM_HUNT and done < INV_OPEN_MAX and not self._item_stop:
+            if ev_want and INV_GEM_HUNT and done < INV_OPEN_MAX and not self._item_stop:
                 ev_want = False
                 if self._inv_ev_hunt(tag, P, anc, grab, lx, ly, skip):
                     qs_done = True
@@ -43385,6 +43420,7 @@ class App(tk.Tk):
     def _inv_ev_put(self, tag, P, anc, cx, cy):
         """⏱💎 시계 달린 이벤트 다이아몬드 → 첫째 칸 + 자동 켬 → 둘째 칸 다이아몬드 자동 끔."""
         click_log(f"[아이템정리] {tag} ⏱💎 **시계 달린 이벤트 다이아몬드**를 아래 빠른 칸 첫째에 올린다")
+        self._inv_shot(grab_window(anc), tag, "qsev0")        # 📸 올리기 전 (바뀌었는지 볼 근거)
         if not self._inv_qs_place(tag, P, anc, cx, cy, INV_EV_GRP, slot=1):
             return False
         return self._inv_ev_after(tag, P, anc)
@@ -43392,6 +43428,7 @@ class App(tk.Tk):
     def _inv_ev_hunt(self, tag, P, anc, grab, lx, ly, skip):
         """⏱💎 보이는 곳에 없으면 위로 올라가며 이벤트 다이아몬드만 찾는다."""
         self._inv_qs_tgt = 1
+        self._inv_shot(grab_window(anc), tag, "qsev0")
         self._inv_gem_hunt_run(tag, P, anc, grab, lx, ly, skip, {INV_EV_GRP: 0}, set(), {0: 0}, key=tag + " 이벤트")
         if getattr(self, "_inv_gem_pick", None) is None:
             return False
@@ -43406,6 +43443,8 @@ class App(tk.Tk):
             click_log(f"[아이템정리] ⚠ {tag} ⏱💎 첫째 칸이 다이아몬드로 안 보인다 — 둘째 칸은 그대로 둔다 · 화면 {p}")
             return False
         self._inv_qs_auto_off(tag, P, anc, 2)
+        inv_ev_mark(getattr(self, "_inv_ev_key", "") or tag)     # 🔂 이 클라는 올렸다
+        self._inv_shot(grab_window(anc), tag, "qsev1")
         return True
 
     def _inv_qs_auto_off(self, tag, P, anc, slot):
