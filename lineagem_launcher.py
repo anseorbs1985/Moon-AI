@@ -92,7 +92,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 53
+APP_VERSION_N = 54
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -30393,8 +30393,16 @@ class App(tk.Tk):
                 _anc = slot_anchor(slot) or coord
                 _dg = dgwin_seen(grab_window(_anc))
                 if _dg is True and fkey in RETRY_TAB_J:
-                    back = RETRY_TAB_J[fkey]
-                    click_log(f"{fkey} [{nm}] 🔄 던전 창은 떠 있는데 카드를 못 찾았다 → 좌표{back+1}(탭)만 다시")
+                    for _k in range(3):
+                        if getattr(self, stop, False):
+                            return None, None, best
+                        self._dcs_clear(_anc, f"[{nm}]", who=fkey)
+                        nap(random.uniform(0.5, 0.9))
+                        if dgwin_seen(grab_window(_anc)) is not True:
+                            break
+                    else:
+                        back = RETRY_TAB_J[fkey]
+                    click_log(f"{fkey} [{nm}] 🔄 던전 창은 떠 있는데 카드를 못 찾았다 → 창을 닫고 좌표{back+1} 부터 다시")
                 else:
                     self._dcs_clear(_anc, f"[{nm}]", first=True, who=fkey)
                     nap(random.uniform(0.4, 0.8))
@@ -30413,7 +30421,7 @@ class App(tk.Tk):
                 if not c:
                     continue
                 self._click_log(fkey, b, c, slot, f"다시({_r+1}/{times})")
-                click_at(*c)
+                (click_hold if fkey in RETRY_CLEAN else click_at)(*c)
                 _did.append(b + 1)
                 nap(random.uniform(*_rgap))
             if not _did:
