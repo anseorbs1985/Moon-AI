@@ -2,7 +2,7 @@
 컴퓨터: DESKTOP-SJN6HKL
 메모(번호): 리니지.no10 / 글루 6서버
 버전: 0.57 (57)
-보고 시각: 2026-12-29 13:19:22
+보고 시각: 2026-12-30 07:59:20
 코드: 3,578,298B · 12-29 08:07:49 · 지문 253b3afd
 업데이트 기록: 12-29 08:08:18    ✔ 새 코드로 떴습니다 (지문 253b3afd)
 업데이트 기록: 12-29 08:08:22 ✔ 업데이트 완료!
@@ -157,16 +157,16 @@
 12-28 20:31:55 [스케줄직전] 😴 절전 1개 깨움 · 15개는 이미 깨어 있었다 (점수 0.51 0.46 0.49 0.51 0.49 0.50 0.52 0.48 0.49 0.47 0.86 0.52 0.54 0.47 0.51 0.50 · 기준 0.76)
 
 — 컴퓨터 상태 —
-CPU 1% · 남은 메모리 58326MB / 65447MB · 켠 지 0시간
-  CPU 상위: CefSharp.BrowserSubprocess#3 318
-  CPU 상위: CefSharp.BrowserSubprocess 104
-  CPU 상위: explorer 63
-  CPU 상위: MsMpEng 28
-  CPU 상위: Purple 23
-  CPU 상위: System 23
-  pythonw.exe 2748 · 13:17:38 시작 · 61MB · CPU 0초 · moonview.py" guard
-  pythonw.exe 7632 · 13:17:39 시작 · 118MB · CPU 3초 · moonview.py" agent
-  pythonw.exe 14356 · 13:17:48 시작 · 59MB · CPU 0초 · moonview.py" inp
-  pythonw.exe 9672 · 13:18:20 시작 · 262MB · CPU 3초 · lineagem_launcher.py
-  pythonw.exe 13472 · 13:18:21 시작 · 16MB · CPU 0초 · precise_click.py --hook
-  pythonw.exe 5840 · 13:19:07 시작 · 99MB · CPU 1초 · lineagem_island.py 0 --warm
+CPU 2% · 남은 메모리 58325MB / 65447MB · 켠 지 0시간
+  CPU 상위: explorer 11
+  CPU 상위: Purple 5
+  CPU 상위: MsMpEng 5
+  CPU 상위: pythonw#5 5
+  CPU 상위: svchost#14 0
+  CPU 상위: svchost#17 0
+  pythonw.exe 2740 · 07:57:36 시작 · 62MB · CPU 0초 · moonview.py" guard
+  pythonw.exe 7388 · 07:57:38 시작 · 105MB · CPU 1초 · moonview.py" agent
+  pythonw.exe 11296 · 07:57:46 시작 · 60MB · CPU 0초 · moonview.py" inp
+  pythonw.exe 7532 · 07:58:18 시작 · 254MB · CPU 3초 · lineagem_launcher.py
+  pythonw.exe 17884 · 07:58:20 시작 · 16MB · CPU 0초 · precise_click.py --hook
+  pythonw.exe 1384 · 07:59:06 시작 · 99MB · CPU 1초 · lineagem_island.py 0 --warm
