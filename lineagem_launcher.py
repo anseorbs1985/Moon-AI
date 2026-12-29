@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 57
+APP_VERSION_N = 58
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -795,6 +795,16 @@ AUTOFILL_MISS      = 3              # 같은 창 수에서 이만큼 안 늘면 
 AUTOFILL_QUIET     = ((3, 30), (7, 30))   # 이 시간에는 안 한다 — 새벽 4시 퍼플 · 아침 [전체 자동실행] 접속
 AUTOFILL_WED_QUIET = ((3, 30), (12, 0))   # 수요일은 점검이 있어 더 길게
 AUTOFILL_STOP_HOLD = 1800           # ■ 를 누르면 이만큼은 쉰다
+# 🕳 [전체 자동실행] 직후에 빈 자리가 있으면 (2026-12-30 사용자: "빈칸이 보이면 빠르게 바로 접속")
+AUTOFILL_AFTER_KEEP  = 1800         # 이 시간 동안은 쉬는 시간을 안 따지고 자주 본다
+AUTOFILL_AFTER_FIRST = (10, 20)     # 끝나고 처음 보기까지
+AUTOFILL_AFTER_EVERY = (60, 100)    # 그 동안 다시 볼 때까지
+AUTOFILL_AFTER_POLL  = (6, 10)      # 그 동안 살피는 간격
+AUTOFILL_AFTER_IDLE  = 20           # 그 동안은 손을 이만큼만 떼면 한다
+# 🎮 [게임 실행] 이 '준비 중..' 일 때 기다리는 최대 (2026-12-30 — 7대 중 6대가 이것 때문에 15/16)
+GAME_START_READY_MAX   = 150.0      # 첫 접속
+GAME_START_READY_AGAIN = 60.0       # 빈 자리 다시 띄울 때 (퍼플이 이미 한참 켜져 있다)
+GAME_START_LOOK        = (2.0, 3.2) # 다시 보는 간격
 ENTER_WAIT_MAX    = 180.0       # 최대 기다림(초) — 못 채워도 여기서 진행
 ENTER_WAIT_TICK   = (2.0, 3.0)  # 몇 초마다 세어보나
 ENTER_WAIT_STABLE = 6           # 개수가 이만큼 연속 그대로면 '다 뜬 것'으로 본다
@@ -56921,6 +56931,42 @@ class App(tk.Tk):
             return True, f"[{title or cls}]"
         return False, f"[{title or '제목없음'}] 클래스 {cls}"
 
+    def _wait_game_start(self, tag, limit):
+        """🎮 [게임 실행] 그림이 보일 때까지 기다린다 (누르지는 않는다). ■ 면 False.
+
+        2026-12-30 실측: 퍼플을 켠 직후 이 단추가 **'준비 중..'** 이라 5번(6초) 보고 건너뛰었다
+        → 대표 캐릭터가 안 떠 15/16 (그날 7대 중 6대). 켜질 때까지 기다린다.
+        끝까지 안 보여도 True — 부르는 쪽의 `_lclick` 이 예전처럼 판정한다."""
+        j = LOGIN_IDX["game_start"]
+        if not has_img(LOGIN_FKEY, j):
+            return True
+        c = self.cfg.get("game_start")
+        base = tuple(c) if c else (pyautogui.size()[0] // 2, pyautogui.size()[1] // 2)
+        t0, n, v = time.time(), 0, 0.0
+        while True:
+            if getattr(self, "_stop_flag", False):
+                return False
+            x, _y, v = find_image(LOGIN_FKEY, j, base)
+            sec = time.time() - t0
+            if x is not None:
+                if n:
+                    click_log(f"[접속] {tag} ✔ [게임 실행] 이 {sec:.0f}초 뒤 켜졌다 (일치도 {v:.2f})")
+                return True
+            if sec >= limit:
+                click_log(f"[접속] {tag} ⚠ [게임 실행] 이 {limit:.0f}초를 기다려도 안 보인다 (일치도 {v:.2f})")
+                return True
+            if not n:
+                click_log(f"[접속] {tag} ⏳ [게임 실행] 이 아직 안 보인다 (일치도 {v:.2f}) — "
+                          f"'준비 중' 일 수 있어 최대 {limit:.0f}초 기다린다")
+            n += 1
+            self.status.set(f"⏳ [게임 실행] 이 켜지기를 기다리는 중... {sec:.0f}초")
+            if n % 5 == 0:
+                self._purple_front_once(tag)        # 퍼플이 뒤로 갔을 수 있다
+            if self._clear_blocking_popup(base[0], base[1], "게임 실행"):
+                nap(0.35)
+            elif not self._wait(random.uniform(*GAME_START_LOOK)):
+                return False
+
     def _lclick(self, key, hover=False, move_only=False):
         """접속 단계 하나를 누른다. 실패하면 **False** (부르는 쪽이 멈춘다)."""
         p = self._lpoint(key)
@@ -58804,6 +58850,8 @@ class App(tk.Tk):
         🚫 다시 띄우기는 **한 번만** (안 늘어나면 진단만 올리고 끝 — 무한 반복 금지)."""
         tag = "[빈자리]"
         short = dict(getattr(self, "_acc_short", {}) or {})
+        for k in set(getattr(self, "_gs_miss", ()) or ()):
+            short[k] = short.get(k, 0) + 1      # 🎮 [게임 실행] 을 못 눌렀던 계정 = 대표 캐릭터가 빠졌다
         cur = total - 1
         got = self._login_refill_acc(tag + "[지금 계정]")
         if got is None or self._stop_flag:
@@ -58811,9 +58859,10 @@ class App(tk.Tk):
             return
         nap(random.uniform(1.0, 2.0))
         n = self._game_win_count()
-        if (n < ENTER_WAIT_N and LOGIN_REFILL_SWITCH and total == 2
-                and any(v > 0 for k, v in short.items() if k != cur)):
-            click_log(f"{'[접속]'} {tag} 🔄 아직 {n}/{ENTER_WAIT_N} — 앞 계정이 모자랐다 {short} → 계정을 바꿔 한 번 더")
+        # 2026-12-30 — 어느 계정에서 빠졌는지 기록이 틀릴 수 있다 (15/16 인데 {0: 0} 이라 안 바꾸고 끝났다).
+        #    계정이 2개면 아직 모자랄 때 **늘 다른 계정도 본다**.
+        if n < ENTER_WAIT_N and LOGIN_REFILL_SWITCH and total == 2:
+            click_log(f"[접속] {tag} 🔄 아직 {n}/{ENTER_WAIT_N} — 다른 계정도 본다 (계정별 모자람 {short}) → 계정을 바꿔 한 번 더")
             self._want_wins = n          # 바꾸기 전 '다 떴나' 기다림은 지금 수 그대로
             if self._profile_switch_once(tag):
                 if not self._wait(random.uniform(6.5, 8.0)):
@@ -58864,7 +58913,8 @@ class App(tk.Tk):
             click_log(f"[빈자리] ⚠ 확인 오류 {e!r}")
         finally:
             try:
-                self.after(int(random.uniform(*AUTOFILL_POLL) * 1000), self._autofill_tick)
+                self.after(int(random.uniform(*(AUTOFILL_AFTER_POLL if self._autofill_fresh()
+                                                else AUTOFILL_POLL)) * 1000), self._autofill_tick)
             except Exception:
                 pass
 
@@ -58887,8 +58937,27 @@ class App(tk.Tk):
             pass
         return out
 
+    def _autofill_fresh(self):
+        """[전체 자동실행] 직후인가 (빈 자리를 빨리 채우는 동안)."""
+        return time.time() < getattr(self, "_autofill_after", 0)
+
     def _autofill_next(self, soon=False):
-        self._autofill_due = time.time() + random.uniform(*(AUTOFILL_SOON if soon else AUTOFILL_EVERY))
+        if self._autofill_fresh():
+            rng = AUTOFILL_AFTER_FIRST if soon else AUTOFILL_AFTER_EVERY
+        else:
+            rng = AUTOFILL_SOON if soon else AUTOFILL_EVERY
+        self._autofill_due = time.time() + random.uniform(*rng)
+
+    def _autofill_after_run(self):
+        """🕳 [전체 자동실행] 이 끝났는데 빈 자리가 있으면 **곧바로** 다시 접속하게 걸어둔다."""
+        n = self._game_win_count()
+        if n >= ENTER_WAIT_N:
+            return
+        self._autofill_after = time.time() + AUTOFILL_AFTER_KEEP
+        self._autofill_miss = {}
+        self._autofill_hold = 0
+        self._autofill_due = time.time() + random.uniform(*AUTOFILL_AFTER_FIRST)
+        click_log(f"[빈자리] 🕳 전체 자동실행이 끝났는데 {n}/{ENTER_WAIT_N} — 곧바로 다시 접속한다")
 
     def _autofill_note(self, n, why, force=False):
         """🕳 **왜 채웠나 / 왜 안 채웠나** 를 남긴다 (2026-12-23 사용자: *"접속을 안하는데 ?"* — 기록이 없어 못 봤다).
@@ -58944,12 +59013,13 @@ class App(tk.Tk):
                 self._autofill_next()
                 self._autofill_note(n, "다 찼다 (창 개수 기준)")
                 return
-            if n <= 0:
+            fresh = self._autofill_fresh()
+            if n <= 0 and not fresh:
                 self._autofill_miss = {}
                 self._autofill_next(soon=True)
                 self._autofill_note(n, "게임 창이 하나도 없다 — 클라를 안 켠 것으로 보고 손대지 않는다")
                 return
-            q = self._autofill_quiet_now()
+            q = "" if fresh else self._autofill_quiet_now()
             if q:
                 self._autofill_next()
                 self._autofill_note(n, q)
@@ -58972,9 +59042,10 @@ class App(tk.Tk):
                 self._autofill_next(soon=True)
                 self._autofill_note(n, "퍼플 창이 없다 — 퍼플을 켜 둬야 채운다")
                 return
-            if self._system_idle_seconds() < AUTOFILL_IDLE:
+            idle = AUTOFILL_AFTER_IDLE if fresh else AUTOFILL_IDLE
+            if self._system_idle_seconds() < idle:
                 self._autofill_next(soon=True)
-                self._autofill_note(n, f"마우스·키보드를 쓰는 중 — {AUTOFILL_IDLE}초 손을 떼면 한다")
+                self._autofill_note(n, f"마우스·키보드를 쓰는 중 — {idle}초 손을 떼면 한다")
                 return
             self._autofill_note(n, f"{AUTOFILL_WARN}초 뒤 퍼플에서 빈자리를 채운다")
             for k in range(AUTOFILL_WARN):
@@ -59113,7 +59184,10 @@ class App(tk.Tk):
         except Exception: pass
         if not self._wait(random.uniform(0.8, 1.3)):
             return None
-        if not self._lclick("game_start"):
+        if not self._wait_game_start(tag, GAME_START_READY_AGAIN):
+            return None
+        gs_pressed = self._lclick("game_start")
+        if not gs_pressed:
             if getattr(self, "_stop_flag", False):
                 return None
             click_log(f"[접속] {tag} ⏭ [게임 실행] 을 못 찾았다 — 누르지 않고 멀티플레이로")
@@ -59166,6 +59240,8 @@ class App(tk.Tk):
                 pass
         if clicked:
             self._purple_wait_settle(tag, want=min(ENTER_WAIT_N, before + clicked))
+        elif gs_pressed and before < ENTER_WAIT_N:
+            self._purple_wait_settle(tag, want=before + 1)   # 🎮 대표 캐릭터만 새로 뜰 수 있다
         click_log(f"[접속] {tag} 다시 누른 버튼 {clicked}개 · 창 {before} → {self._game_win_count()}")
         return clicked
 
@@ -59198,6 +59274,7 @@ class App(tk.Tk):
         for _t2 in range(PROFILE_SWITCH_TRIES):
             if getattr(self, "_stop_flag", False):
                 return False
+            self._switch_last = _t2 >= PROFILE_SWITCH_TRIES - 1
             if self._profile_switch_try(tag):
                 return True
             if _t2 >= PROFILE_SWITCH_TRIES - 1:
@@ -59216,6 +59293,32 @@ class App(tk.Tk):
                 pass
             nap(random.uniform(*PROFILE_SWITCH_GAP))
         return False
+    def _hover_again(self):
+        """마우스를 지금 자리에서 몇 px 만 다시 움직인다 (목록이 뜨게)."""
+        try:
+            p = pyautogui.position()
+            pyautogui.moveTo(p[0] + random.randint(-3, 3), p[1] + random.randint(-2, 2),
+                             duration=random.uniform(0.08, 0.2))
+        except Exception:
+            pass
+
+    def _switch_popup_ok(self, tag=""):
+        """🟣 계정 목록(작은 팝업 창)이 떠 있나 — 안 떠 있으면 False → 처음부터 다시.
+
+        마지막 시도에서는 예전처럼 그냥 누른다 (팝업 창을 못 알아보는 컴퓨터가 통째로 막히지 않게)."""
+        c = self.cfg.get("google_acc")
+        if not c or purple_popup_box(tuple(c)):
+            return True
+        if not self._wait(random.uniform(1.0, 1.6)):
+            return False
+        if purple_popup_box(tuple(c)):
+            return True
+        if getattr(self, "_switch_last", False):
+            click_log(f"[접속] {tag} ⚠ 계정 목록 창이 안 보인다 — 마지막 시도라 그대로 누른다")
+            return True
+        click_log(f"[접속] {tag} 🚫 계정 목록 창이 안 떴다 — 누르지 않고 처음부터 다시 한다")
+        return False
+
     def _profile_switch_try(self, tag=""):
         """🔁 프로필(구글 계정) **전환 한 번** — 프로필 → (마우스 올림) → 구글 계정 → 확인.
 
@@ -59240,7 +59343,11 @@ class App(tk.Tk):
                 return False
             if not self._wait(1):
                 return False
-            self._lclick("confirm_hover", move_only=True)
+            # 2026-12-30 — 그림을 **다시 찾지 않는다**: 마우스를 올린 뒤에는 모양이 바뀌어 0.45 가 되고,
+            #    5번 찾는 6초 사이에 계정 목록이 닫혔다 (로컬 DH2FG11 → 8/16). 살짝만 다시 움직인다.
+            self._hover_again()
+        if not self._switch_popup_ok(tag):
+            return False
         self.status.set(f"{tag} 구글 계정 클릭...")
         if not self._lclick("google_acc", hover=True):
             return False
@@ -59707,6 +59814,7 @@ class App(tk.Tk):
             pass
         self._stop_flag      = True
         self._autofill_hold  = time.time() + AUTOFILL_STOP_HOLD   # 🕳 빈자리 자동 채우기도 30분 쉰다
+        self._autofill_after = 0
         self._bg_stop        = True          # 🟥 자동으로 누르던 일(깨우기 등)도
         self._past_stop      = True
         self._sched_stop     = True
@@ -60073,6 +60181,7 @@ class App(tk.Tk):
             if not self._wait(1): self.status.set("멈춤"); return
 
             self._acc_short = {}        # 🕳 계정 번호 → 안 뜬 창 수 (`_login_refill` 이 본다)
+            self._gs_miss = set()       # 🎮 [게임 실행] 을 못 누른 계정 = 대표 캐릭터가 빠진 계정
             for acc_idx in range(total):
                 if self._stop_flag: self.status.set("멈춤"); return
                 try: win.activate()
@@ -60109,12 +60218,15 @@ class App(tk.Tk):
                 except: pass
                 if not self._wait(1): self.status.set("멈춤"); return
 
+                if not self._wait_game_start(f"[{acc_idx+1}/{total}]", GAME_START_READY_MAX):
+                    self.status.set("멈춤"); return
                 self.status.set(f"[{acc_idx+1}/{total}] 게임 실행 클릭...")
                 if not self._lclick("game_start"):
                     # 2026-12-28 — 단추가 그 모습이 아니면 **누르지 않고** 멀티플레이로. 여기서 끝내면
                     #    멀티 캐릭까지 통째로 안 뜬다. 화면이 틀렸으면 [멀티플레이] 그림이 막는다.
                     if self._stop_flag: self.status.set("멈춤"); return
                     click_log("[접속] ⏭ 게임 실행 — 누르지 않고 멀티플레이로 넘어간다")
+                    self._gs_miss.add(acc_idx)
                 if not self._wait(5): self.status.set("멈춤"); return
 
                 self.status.set(f"[{acc_idx+1}/{total}] 멀티플레이 클릭...")
@@ -60536,6 +60648,11 @@ class App(tk.Tk):
         finally:
             self._running = False
             self._clear_busy("전체자동실행")
+            try:
+                if not self._stop_flag:
+                    self._autofill_after_run()
+            except Exception as _e4:
+                click_log(f"[빈자리] ⚠ 오류 {_e4!r}")
             self.btn_start.config(state="normal")
             self.btn_stop.config(state="normal")   # 항상 누를 수 있게 — 색으로만 상태 표시
             self._stop_flag = False
