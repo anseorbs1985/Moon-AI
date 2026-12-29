@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 58
+APP_VERSION_N = 59
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -793,7 +793,10 @@ AUTOFILL_IDLE      = 60             # 사람이 이만큼 손을 뗐을 때만 (
 AUTOFILL_WARN      = 10             # 예고 (그 사이 마우스·키보드를 만지면 취소)
 AUTOFILL_MISS      = 3              # 같은 창 수에서 이만큼 안 늘면 그 수에서는 그만 (창 수가 바뀌면 다시 본다)
 AUTOFILL_QUIET     = ((3, 30), (7, 30))   # 이 시간에는 안 한다 — 새벽 4시 퍼플 · 아침 [전체 자동실행] 접속
-AUTOFILL_WED_QUIET = ((3, 30), (12, 0))   # 수요일은 점검이 있어 더 길게
+# 2026-12-30 사용자: "수요일에 점검을 하니까 바로 채워주는게 맞아" — 수요일만 12시까지 쉬던 것을 없앴다.
+AUTOFILL_WED_AGAIN = ((7, 30), (13, 0))    # 수요일 이 시간에는 3번 실패해도 (점검 중이라) 아래 시간 뒤 다시 해 본다
+AUTOFILL_WED_AGAIN_GAP = 1200              # 초
+AUTOFILL_FULL        = (60, 120)           # 다 차 있을 때 다시 세 보기까지 (빈 자리를 빨리 알아채게)
 AUTOFILL_STOP_HOLD = 1800           # ■ 를 누르면 이만큼은 쉰다
 # 🕳 [전체 자동실행] 직후에 빈 자리가 있으면 (2026-12-30 사용자: "빈칸이 보이면 빠르게 바로 접속")
 AUTOFILL_AFTER_KEEP  = 1800         # 이 시간 동안은 쉬는 시간을 안 따지고 자주 본다
@@ -58895,7 +58898,7 @@ class App(tk.Tk):
         """안 하는 시간이면 그 이유(글) · 해도 되면 ""."""
         import datetime as _dt
         now = _dt.datetime.now()
-        (h0, m0), (h1, m1) = AUTOFILL_WED_QUIET if now.weekday() == 2 else AUTOFILL_QUIET
+        (h0, m0), (h1, m1) = AUTOFILL_QUIET
         t = now.hour * 60 + now.minute
         if h0 * 60 + m0 <= t < h1 * 60 + m1:
             return "쉬는 시간 %02d:%02d~%02d:%02d" % (h0, m0, h1, m1)
@@ -58940,6 +58943,15 @@ class App(tk.Tk):
     def _autofill_fresh(self):
         """[전체 자동실행] 직후인가 (빈 자리를 빨리 채우는 동안)."""
         return time.time() < getattr(self, "_autofill_after", 0)
+
+    def _autofill_wed_again(self):
+        """수요일 점검 시간대에, 마지막 실패에서 한참 지났나 (다시 해 볼 때)."""
+        import datetime as _dt
+        now = _dt.datetime.now()
+        (h0, m0), (h1, m1) = AUTOFILL_WED_AGAIN
+        if now.weekday() != 2 or not h0 * 60 + m0 <= now.hour * 60 + now.minute < h1 * 60 + m1:
+            return False
+        return time.time() - getattr(self, "_autofill_miss_at", 0) >= AUTOFILL_WED_AGAIN_GAP
 
     def _autofill_next(self, soon=False):
         if self._autofill_fresh():
@@ -59010,7 +59022,7 @@ class App(tk.Tk):
             n = self._game_win_count()
             if n >= ENTER_WAIT_N:
                 self._autofill_miss = {}
-                self._autofill_next()
+                self._autofill_due = time.time() + random.uniform(*AUTOFILL_FULL)
                 self._autofill_note(n, "다 찼다 (창 개수 기준)")
                 return
             fresh = self._autofill_fresh()
@@ -59025,6 +59037,9 @@ class App(tk.Tk):
                 self._autofill_note(n, q)
                 return
             miss = dict(getattr(self, "_autofill_miss", {}) or {})
+            if miss.get(n, 0) >= AUTOFILL_MISS and self._autofill_wed_again():
+                miss.pop(n, None)
+                self._autofill_miss = miss
             if miss.get(n, 0) >= AUTOFILL_MISS:
                 self._autofill_next()
                 self._autofill_note(n, f"이 수에서 {AUTOFILL_MISS}번 다시 띄워도 안 늘었다 → 창 수가 바뀔 때까지 안 한다")
@@ -59099,6 +59114,7 @@ class App(tk.Tk):
         if n1 <= n0:
             miss[n0] = miss.get(n0, 0) + 1
             self._autofill_miss = miss
+            self._autofill_miss_at = time.time()
             click_log(f"[빈자리] 🕳 안 늘었다 — {n0} → {n1} ({miss[n0]}/{AUTOFILL_MISS}번째)")
             self.status.set(f"🕳 빈자리 채우기 — 안 늘었습니다 ({n1}/{ENTER_WAIT_N})")
             return
