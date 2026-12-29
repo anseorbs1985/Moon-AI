@@ -2,7 +2,7 @@
 컴퓨터: DESKTOP-VI00C47
 메모(번호): 리니지.no16 / 글루 3,8서버
 버전: 0.57 (57)
-보고 시각: 2026-12-29 08:07:04
+보고 시각: 2026-12-29 18:03:14
 코드: 3,578,298B · 12-29 08:04:50 · 지문 253b3afd
 업데이트 기록: 12-29 08:05:21    🔐 좌표 잠금: 허락한 것 외에는 바뀐 게 없음 ✔
 업데이트 기록: 12-29 08:05:25 ✔ 업데이트 완료!
@@ -157,17 +157,16 @@
 12-28 20:30:26 [스케줄직전] 😴 절전 0개 깨움 · 16개는 이미 깨어 있었다 (점수 0.52 0.50 0.49 0.48 0.47 0.49 0.49 0.48 0.51 0.48 0.53 0.50 0.55 0.49 0.54 0.53 · 기준 0.76)
 
 — 컴퓨터 상태 —
-CPU 62% · 남은 메모리 27935MB / 65443MB · 켠 지 13시간
-  CPU 상위: LineageM#14 93
-  CPU 상위: LineageM#12 93
-  CPU 상위: LineageM 78
-  CPU 상위: LineageM#2 78
-  CPU 상위: LineageM#11 72
-  CPU 상위: LineageM#8 62
-  pythonw.exe 2976 · 19:14:12 시작 · 8MB · CPU 8초 · moonview.py" guard
-  pythonw.exe 8008 · 19:14:14 시작 · 126MB · CPU 1332초 · moonview.py" agent
-  pythonw.exe 15740 · 19:14:24 시작 · 2MB · CPU 4초 · moonview.py" inp
-  pythonw.exe 20312 · 19:14:58 시작 · 1MB · CPU 3초 · precise_click.py --hook
-  pythonw.exe 38300 · 08:05:15 시작 · 265MB · CPU 15초 · lineagem_launcher.py
-  pythonw.exe 13664 · 08:06:04 시작 · 100MB · CPU 2초 · lineagem_island.py 0 --warm
-  pythonw.exe 36320 · 08:07:04 시작 · 98MB · CPU 2초 · lineagem_island.py 1 --warm
+CPU 9% · 남은 메모리 58148MB / 65443MB · 켠 지 0시간
+  CPU 상위: WmiPrvSE#2 5
+  CPU 상위: svchost#20 0
+  CPU 상위: svchost#19 0
+  CPU 상위: svchost#23 0
+  CPU 상위: svchost#22 0
+  CPU 상위: svchost#21 0
+  pythonw.exe 2876 · 18:00:55 시작 · 49MB · CPU 0초 · moonview.py" guard
+  pythonw.exe 8500 · 18:00:56 시작 · 59MB · CPU 1초 · moonview.py" agent
+  pythonw.exe 15332 · 18:01:06 시작 · 46MB · CPU 0초 · moonview.py" inp
+  pythonw.exe 20280 · 18:01:37 시작 · 248MB · CPU 3초 · lineagem_launcher.py
+  pythonw.exe 20452 · 18:01:38 시작 · 15MB · CPU 0초 · precise_click.py --hook
+  pythonw.exe 16056 · 18:02:25 시작 · 94MB · CPU 1초 · lineagem_island.py 0 --warm
