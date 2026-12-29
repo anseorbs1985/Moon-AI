@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 59
+APP_VERSION_N = 60
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -757,6 +757,8 @@ PURPLE_FRONT_WAIT = 0.8
 # 창 가로/세로 대비 **비율** — 창 크기가 달라도 맞는다 (546x307 에서 실측).
 ENTER_TOP_CHAR = (127 / 546.0, 59 / 307.0)   # 맨 위 캐릭 줄 가운데
 ENTER_MATCH    = 0.70        # '입장하기' 글자 일치 기준
+ENTER_LOAD_MAX  = 100.0      # 로딩 중인 클라(게임 화면이 아직 안 보임)를 기다리는 최대(초)
+ENTER_LOAD_LOOK = (3.0, 4.5) # 그 동안 다시 보는 간격
 ENTER_PASSES   = 6           # 몇 바퀴 볼까 — 단계별 일괄이라 한 바퀴가 20초쯤이다.
 #    🚫 줄이지 말 것 — 3바퀴면 로그인→캐릭선택→입장 을 다 못 돈다(실측 4개 남았다)
 ENTER_PASS_GAP = (2.5, 4.0)  # 바퀴 사이
@@ -56283,11 +56285,13 @@ class App(tk.Tk):
         (재접속, 캐릭선택, 로그인화면, 전체수).  각 항목 = (번호, 이름, hwnd, rect, 찾은자리)"""
         (tp, bw, th), (rt, rb, rth), (st, sb, sth) = T
         relo, chrs, logi, n = [], [], [], 0
+        self._enter_unknown, self._enter_sure = [], 0   # 로딩 중(아직 모름) · 게임 안 확실
         for i, x in enumerate(self._get_purple_hwnds()):
             hw = x[0]
             n += 1
             big, r = self._enter_grab(hw)
             if big is None:
+                self._enter_unknown.append((i + 1, "?", hw, None))
                 continue
             ww = r[2] - r[0]
             nm = (win32gui.GetWindowText(hw) or "").replace("리니지M l ", "")
@@ -56299,8 +56303,41 @@ class App(tk.Tk):
                 chrs.append((i + 1, nm, hw, r, _e)); continue
             _s = self._enter_match(big, ww, st, sb, sth)
             if _s[0] is not None:
-                logi.append((i + 1, nm, hw, r, _s))
+                logi.append((i + 1, nm, hw, r, _s)); continue
+            if self._enter_ingame(big, r):
+                self._enter_sure += 1
+            else:
+                self._enter_unknown.append((i + 1, nm, hw, r))
         return relo, chrs, logi, n
+
+    def _enter_ingame(self, big, r):
+        """🎮 **게임 안이라고 확실한가** — 오른쪽 위 단추 줄이 보이거나 절전 화면이면 True.
+
+        2026-12-30: '로그인·캐릭터 선택 그림이 아니면 게임 안' 으로 쳐서, 로딩 중인 창에 사냥 클릭이 갔다
+        → 캐릭터 선택이 뜨자 사냥 3번째 클릭이 **두 번째 캐릭터 줄**을 눌러 그 캐릭으로 들어갔다."""
+        try:
+            if dcs_hud_seen(big) is True:
+                return True
+            x, _y, _v = find_sleep_img("fix", (r[0] + (r[2] - r[0]) // 2, r[1] + (r[3] - r[1]) // 2))
+            return x is not None
+        except Exception:
+            return False
+
+    def _hunt_wrong_screen(self, anc):
+        """사냥 클릭을 보내면 안 되는 화면이면 그 이름, 아니면 ""."""
+        if not anc:
+            return ""
+        try:
+            big = grab_window(anc)
+            if big is None:
+                return ""
+            for name, key in (("캐릭터 선택", "login_enter"), ("재접속", "login_relogin"), ("로그인", "login_server")):
+                t, bw, thr = self._enter_tpl(key)
+                if t is not None and self._enter_match(big, big.shape[1], t, bw, thr)[0] is not None:
+                    return name
+        except Exception:
+            pass
+        return ""
 
     def _enter_front(self, hw):
         """🎮 그 클라를 맨 앞으로 — **정말 맨 앞이 됐나** 돌려준다 (2026-12-02).
@@ -56350,17 +56387,30 @@ class App(tk.Tk):
         self._purple_min(tag)                      # 🟣 퍼플을 내린다
         nap(random.uniform(0.5, 0.9))
         done, t0 = 0, time.time()
-        for _p in range(ENTER_PASSES):
+        _p, _load0 = 0, None
+        while _p < ENTER_PASSES:
             if getattr(self, "_stop_flag", False):
                 break
             relo, chrs, logi, ntot = self._enter_scan(T)
-            inside = ntot - len(relo) - len(chrs) - len(logi)
+            unk = list(getattr(self, "_enter_unknown", []))
+            inside = ntot - len(relo) - len(chrs) - len(logi) - len(unk)
             click_log("[입장] %s [%d바퀴 %.0f초] 재접속 %d · 캐릭선택 %d · "
-                      "로그인 %d · 게임안 %d (클라 %d)"
+                      "로그인 %d · 게임안 %d · 로딩 중 %d (클라 %d)"
                       % (tag, _p + 1, time.time() - t0, len(relo), len(chrs),
-                         len(logi), inside, ntot))
+                         len(logi), inside, len(unk), ntot))
             if not relo and not chrs and not logi:
-                break
+                if not unk:
+                    break
+                _load0 = _load0 or time.time()
+                if time.time() - _load0 >= ENTER_LOAD_MAX:
+                    click_log("[입장] %s ⚠ %.0f초를 기다려도 게임 화면이 안 보인다: %s"
+                              % (tag, ENTER_LOAD_MAX, " ".join("#%02d %s" % (u[0], u[1]) for u in unk)))
+                    break
+                if not self._wait(random.uniform(*ENTER_LOAD_LOOK)):
+                    break
+                continue
+            _load0 = None
+            _p += 1
             # ── 🔁 재접속 팝업을 **전부** 치운다 ──
             for i, nm, hw, r, rr in relo:
                 if getattr(self, "_stop_flag", False):
@@ -59147,6 +59197,8 @@ class App(tk.Tk):
             _T = (self._enter_tpl("login_enter"), self._enter_tpl("login_relogin"), self._enter_tpl("login_server"))
             _re, _ch, _lo, _nn = self._enter_scan(_T)
             bad = {x[2] for x in (_re + _ch + _lo)}
+            if getattr(self, "_enter_sure", 0):          # 판정이 되는 컴퓨터면 로딩 중인 창에도 안 보낸다
+                bad |= {u[2] for u in getattr(self, "_enter_unknown", [])}
         except Exception as e:
             click_log(f"[빈자리] ⚠ 게임 안인지 못 봤다 — {e!r} → 사냥은 보내지 않는다")
             slots = []
@@ -60077,6 +60129,10 @@ class App(tk.Tk):
                     if self._hunt_stop: self.status.set("사냥 멈춤"); return
                     if not self._wait_mouse_idle("_hunt_stop"):
                         self.status.set("사냥 멈춤"); return
+                    _scr = self._hunt_wrong_screen(self._hunt_anchor(i, h) or coord)
+                    if _scr:
+                        click_log(f"[사냥] ⛔ #{i+1:02d} {name} — {_scr} 화면이라 누르지 않는다 (클릭 {j+1})")
+                        break
                     self.status.set(f"[{name}] 클릭 {j+1}/{HUNT_CLICKS}...")
                     pyautogui.moveTo(*coord)
                     nap(random.uniform(0.1, 0.3))
