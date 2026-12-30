@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 63
+APP_VERSION_N = 64
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -16126,10 +16126,18 @@ class App(tk.Tk):
         # 💊 **알약(타원) 모양 · 1.3배** (2026-11-04 사용자: *"멈춤 버튼처럼
         #    타원형으로 … 지금 크기의 1.3배로 다른 거랑 약간 차별화되게"*).
         #    🚫 `tk.Button` 으로 되돌리지 말 것 — Tk 버튼은 사각형만 된다.
+        # 🎟 오른쪽 1/4 = **[TJ쿠폰]** (2026-12-30 사용자: *"전체 자동실행 옆에 TJ쿠폰 이렇게 해서 빼자 …
+        #    칸 위아래 크기 움직이면 안 돼 그냥 1/4 크기로 빼줘 오른쪽에"*) — 줄 높이는 33 그대로.
+        _ar = tk.Frame(_k2, height=33)
+        _ar.pack(side="top", fill="x", pady=(3, 0))
         self._auto_pill = self._pill_btn(
-            _k2, "▶ 전체 자동실행", "#f1c40f", "#1a1a1a", self._start,
+            _ar, "▶ 전체 자동실행", "#f1c40f", "#1a1a1a", self._start,
             h=33, act="#d4ac0d")
-        self._auto_pill.pack(side="top", fill="x", pady=(3, 0))
+        self._auto_pill.place(x=0, y=0, relwidth=0.74, height=33)
+        self._tjq_btn = tk.Button(_ar, text="TJ쿠폰", font=("맑은 고딕", 7, "bold"),
+                  bg="#ad1457", fg="white", activebackground="#6d0f38",
+                  padx=0, pady=0, bd=1, command=self._start_tj)
+        self._tjq_btn.place(relx=0.75, y=0, relwidth=0.25, height=33)
         # 🎹 **마우스/키 녹화하기** — 좌표복구 밑 (2026-11-04 사용자 지시:
         #    *"좌표복구 밑에 [마우스/키 녹화하기] 에 이렇게 넣어줄 수 있냐.
         #      위에 건 키보드고 아래는 마우스키 녹화설정이야"*).
