@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 60
+APP_VERSION_N = 61
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -8187,6 +8187,145 @@ def inv_locked(big, cy, cx):
         return (v >= INV_LOCK_MATCH and red >= INV_LOCK_RED), v, red
     except Exception:
         return False, -1.0, 0
+
+
+# 🎟 **TJ 쿠폰 열기** (2026-12-30 사용자 #01 녹화: *"tj쿠폰 … 변신 인형 성물 < 이렇게 세개만 열거야 … 이미지는 같아"* ·
+#    *"지금 tj성공 < 이버튼을 누르면은 할수잇게해줘"* · *"절전되어잇으면은 절전해제하고"*)
+#    [TJ성공!!] ▶실행 → 클라마다 (절전 해제 →) 가방 → TJ 쿠폰 두 번 → **화면 글자로 종류 확인** → 켜진 카드 →
+#    [확인] → [모두 열기] → ✕ → 다음 쿠폰
+#    🚫 **변신·인형·성물 글자를 알아본 것만 쓴다.** 다른 종류·모르는 화면은 카드를 누르지 않고 ✕ 로 닫는다
+#       (쿠폰은 쓰면 사라져 되돌릴 수 없다). 종류 글자 그림 `tj_kind_<종류>.png` 가 없으면 그 종류는 못 알아본다.
+#    🚫 [카드교체 바로가기] 는 누르지 않는다.
+#    📏 녹화 rec_tj — 켜진 카드 이름 밝은 점 0.18 · 꺼진 카드 0.00
+TJC_ON        = True
+TJC_KINDS     = (("morph", "변신"), ("doll", "인형"), ("relic", "성물"))
+TJC_NEED      = ("tj_bag", "tj_title", "tj_ask", "tj_ok", "tj_result", "tj_openall")
+TJC_BAG_MIN   = 0.80                    # 가방 칸의 쿠폰 그림
+TJC_BAG_COL   = 22.0                    # 그 자리 평균 색 차이 한도
+TJC_OFF       = (11, 7)                 # 그림 왼쪽 위 → 칸 가운데 (546x307 창 기준)
+TJC_TXT_MIN   = 0.85                    # 창 제목·확인창 글자
+TJC_KIND_MIN  = 0.90                    # 종류 글자 (1등) · 2등과 TJC_KIND_GAP 이상 벌어져야 한다
+TJC_KIND_GAP  = 0.05
+TJC_COL_MAX   = 30.0                    # 파란 [확인]·[모두 열기] 가 켜졌나 (평균 색 차이)
+TJC_TITLE_BOX = (430, 4, 496, 30)
+TJC_KIND_BOX  = (20, 226, 150, 250)
+TJC_ASK_BOX   = (170, 192, 300, 220)
+TJC_OK_BOX    = (280, 236, 362, 270)
+TJC_RES_BOX   = (226, 20, 320, 50)
+TJC_OPEN_BOX  = (400, 258, 510, 294)
+TJC_CARD_X    = (131, 225, 319, 411)    # 희귀·영웅·전설·신화 카드 가운데
+TJC_CARD_Y    = 145
+TJC_LABEL_Y   = (77, 90)
+TJC_LIT_MIN   = 0.05                    # 켜진 카드 이름의 밝은 점 비율 · 2등의 3배 이상
+TJC_X         = (523, 16)
+TJC_SEE       = 8.0
+TJC_SEE_RES   = 25.0                    # 합성 연출이 끝나 결과 창이 뜨기까지
+TJC_MAX       = 30                      # 한 클라에서 쓰는 쿠폰 한도
+TJC_SKIP_MAX  = 6                       # 열 수 없는 쿠폰이 이만큼이면 그 클라는 끝
+TJC_SCAN_MAX  = 80                      # 가방을 내려 보는 횟수 한도
+
+
+def tjc_bag_find(big):
+    """보이는 가방 칸의 TJ 쿠폰 → [(cy, cx, 점수, 색차)] 위·왼쪽부터 (창 안 픽셀 · 칸 가운데)."""
+    import cv2
+    import numpy as np
+    out = []
+    try:
+        t0 = inv_tpl("tj_bag")
+        if big is None or t0 is None:
+            return out
+        kx, ky = _inv_k(big)
+        t = _inv_fit(t0, kx, ky)
+        x0, y0, x1, y1 = INV_LIST
+        X0, Y0, X1, Y1 = int(x0 * kx), int(y0 * ky), int(x1 * kx), int(y1 * ky)
+        a = big[Y0:Y1, X0:X1]
+        if a.shape[0] < t.shape[0] or a.shape[1] < t.shape[1]:
+            return out
+        r = cv2.matchTemplate(a, t, cv2.TM_CCOEFF_NORMED)
+        ys, xs = np.where(r >= TJC_BAG_MIN)
+        tm = t.astype(np.float32).mean((0, 1))
+        for y, x in sorted(zip(ys.tolist(), xs.tolist()), key=lambda p: -r[p[0], p[1]]):
+            cx, cy = X0 + x + int(TJC_OFF[0] * kx), Y0 + y + int(TJC_OFF[1] * ky)
+            if any(abs(cx - o[1]) < 14 * kx and abs(cy - o[0]) < 14 * ky for o in out):
+                continue
+            if cy - 10 * ky < Y0 or cy + 11 * ky > Y1:
+                continue                # 반쯤 잘린 칸은 다음 화면에서
+            col = float(np.abs(a[y:y + t.shape[0], x:x + t.shape[1]].astype(np.float32).mean((0, 1)) - tm).max())
+            if col > TJC_BAG_COL:
+                continue
+            out.append((cy, cx, float(r[y, x]), col))
+    except Exception:
+        pass
+    return sorted(out, key=lambda o: (o[0], o[1]))
+
+
+def tjc_row_sig(big, cy):
+    """🔖 열지 않고 닫은 쿠폰을 다시 안 고르려고 남기는 그 줄 그림 (흑백)."""
+    import cv2
+    kx, ky = _inv_k(big)
+    x0, _y0, x1, _y1 = INV_LIST
+    a = big[max(0, int(cy - 13 * ky)):int(cy + 13 * ky), int(x0 * kx):int(x1 * kx)]
+    return cv2.cvtColor(a, cv2.COLOR_BGR2GRAY)
+
+
+def tjc_skipped(big, cy, cx, skipped):
+    """그 칸이 이미 '열지 않기' 로 한 쿠폰인가 (같은 열 · 같은 줄 그림)."""
+    import cv2
+    kx, ky = _inv_k(big)
+    for sx, sig in skipped:
+        if abs(cx - sx) >= 14 * kx:
+            continue
+        row = tjc_row_sig(big, cy)
+        h, w = sig.shape[:2]
+        if row.shape[0] < h - 2 or row.shape[1] < w - 2:
+            continue
+        r = cv2.matchTemplate(row, sig[1:h - 1, 1:w - 1], cv2.TM_CCOEFF_NORMED)
+        if float(r.max()) >= 0.90:
+            return True
+    return False
+
+
+def tjc_kind(big):
+    """TJ 화면 아래 안내 글의 첫 낱말 → (종류 | None, {종류: 점수})."""
+    sc = {}
+    for k, _nm in TJC_KINDS:
+        if inv_tpl("tj_kind_" + k) is not None:
+            sc[k] = invx_find(big, "tj_kind_" + k, TJC_KIND_BOX, 0.0)[2]
+    if not sc:
+        return None, sc
+    rank = sorted(sc.items(), key=lambda p: -p[1])
+    if rank[0][1] < TJC_KIND_MIN or (len(rank) > 1 and rank[0][1] - rank[1][1] < TJC_KIND_GAP):
+        return None, sc
+    return rank[0][0], sc
+
+
+def tjc_card(big):
+    """켜진(이름이 밝은) 카드 0~3 → (번호 | None, 밝은 점 비율들)."""
+    import cv2
+    kx, ky = _inv_k(big)
+    vals = []
+    for x in TJC_CARD_X:
+        a = big[int(TJC_LABEL_Y[0] * ky):int(TJC_LABEL_Y[1] * ky), int((x - 25) * kx):int((x + 25) * kx)]
+        vals.append(float((cv2.cvtColor(a, cv2.COLOR_BGR2HSV)[:, :, 2] > 170).mean()) if a.size else 0.0)
+    order = sorted(range(4), key=lambda i: -vals[i])
+    if vals[order[0]] < TJC_LIT_MIN or vals[order[0]] < 3 * vals[order[1]]:
+        return None, vals
+    return order[0], vals
+
+
+def tjc_button(big, name, box):
+    """그림이 맞고 **색도 켜져 있는** 버튼 → (x, y) | None."""
+    x, y, _v = invx_find(big, name, box, TJC_TXT_MIN)
+    if x is None:
+        return None
+    kx, ky = _inv_k(big)
+    t = _inv_fit(inv_tpl(name), kx, ky)
+    h, w = t.shape[:2]
+    a = big[y - h // 2:y - h // 2 + h, x - w // 2:x - w // 2 + w]
+    if a.shape[:2] != (h, w):
+        return None
+    d = float(abs(a.astype("float32").mean((0, 1)) - t.astype("float32").mean((0, 1))).max())
+    return (x, y) if d <= TJC_COL_MAX else None
 
 
 def inv_find(big, skip=(), only=None, near=None):
@@ -24479,8 +24618,7 @@ class App(tk.Tk):
         self._open_section_win("_tj_win", "⭕ TJ성공!!", self._build_tj, w=470, h=600)
 
     def _build_tj(self, parent):
-        tk.Label(parent, text="TJ성공!!  (슬롯 순서 랜덤 / 좌표1~4 순서대로, "
-                              "마지막 칸은 40~60초 뒤에 '닫기')",
+        tk.Label(parent, text="TJ성공!!  (가방의 TJ 쿠폰을 찾아 변신·인형·성물만 연다 · 좌표는 안 씀)",
                  font=("맑은 고딕", 9, "bold"), fg="#ad1457").pack(anchor="w", padx=4, pady=(4,2))
         pr = tk.Frame(parent); pr.pack(pady=3)
         self._tj_stop = False
@@ -24517,7 +24655,7 @@ class App(tk.Tk):
     def _test_tj(self, idx):
         if self._is_busy():
             return self._test_go("TJ성공", None, None)
-        self._minimize_all()
+        self._send_behind_only()
         self._test_go(f"TJ성공 #{idx + 1:02d}", "_tj_stop", self._run_tj, idx)
 
     def _del_tj(self, idx):
@@ -24552,62 +24690,291 @@ class App(tk.Tk):
         self._tj_stop = False
         self._set_btn("btn_tj_run", state="disabled")
         self._set_btn("btn_tj_stop", state="normal")
-        self._minimize_all()
+        self._send_behind_only()          # 화면을 보고 누른다 — 최소화하지 않는다
         self.after(60, lambda: threading.Thread(
             target=self._run_task, args=("TJ성공", self._run_tj), daemon=True).start())
 
     def _run_tj(self, slot_idx=None):
+        """🎟 TJ성공!! — 가방의 TJ 쿠폰을 **화면을 보고** 연다 (2026-12-30 · 좌표는 쓰지 않는다)."""
         self._start_pause()
         try:
-            slots = self.cfg.get("tj_slots", [])
-            if slot_idx is not None:
-                # 단일 슬롯 테스트 — 좌표 1→2→3 순서대로
-                s = slots[slot_idx] if slot_idx < len(slots) else None
-                if s and any(s.get("coords", [])):
-                    name = s.get("name", f"#{slot_idx+1}")
-                    nap(random.uniform(DOLL_LEAD_MIN, DOLL_LEAD_MAX))
-                    for j, c in enumerate(s.get("coords", [])):
-                        if not c: continue
-                        if getattr(self, "_tj_stop", False): break
-                        self.status.set(f"⭕ [{name}] 좌표{j+1}...")
-                        pyautogui.click(*c)
-                        nap(random.uniform(TJ_MIN, TJ_MAX))
+            if not TJC_ON:
                 return
-            # 전체 실행 — 웨이브 방식: 좌표1을 전 슬롯에 쫙 → 좌표2 웨이브는 30% 앞당겨
-            # → 좌표3은 더 빠르게 (점점 몰아치는 템포, 웨이브마다 슬롯 순서 랜덤)
-            targets = [(i, s) for i, s in enumerate(slots)
-                       if any(s.get("coords", []))]
-            if not targets:
-                self.status.set("TJ성공!!: 등록된 좌표가 없습니다"); return
-            nap(random.uniform(DOLL_LEAD_MIN, DOLL_LEAD_MAX))
-            speed = 1.0
-            for phase in range(TJ_CLICKS):
-                if getattr(self, "_tj_stop", False): break
-                if phase == TJ_CLICKS - 1:
-                    # 좌표3(닫기)은 좌표2 웨이브를 전부 누른 뒤 40초~1분 후에
-                    wait_end = time.time() + random.uniform(40, 60)
-                    while time.time() < wait_end:
-                        if getattr(self, "_tj_stop", False): break
-                        self.status.set(f"⭕ 닫기(좌표3)까지 {int(wait_end - time.time())}초 대기...")
-                        nap(0.5)
-                    if getattr(self, "_tj_stop", False): break
-                wave = [(i, s) for i, s in targets
-                        if s.get("coords", [None]*TJ_CLICKS)[phase]]
-                random.shuffle(wave)   # 웨이브마다 슬롯 순서 랜덤
-                for k, (si, s) in enumerate(wave):
-                    if getattr(self, "_tj_stop", False): break
-                    name = s.get("name", f"#{si+1}")
-                    self.status.set(f"⭕ 좌표{phase+1} 웨이브 [{name}] ({k+1}/{len(wave)})...")
-                    pyautogui.click(*s["coords"][phase])
-                    nap(random.uniform(TJ_MIN, TJ_MAX) * speed)
-                speed *= 0.7   # 다음 웨이브는 30% 앞당김
-            self.status.set("✔ TJ성공!! 완료!" if not getattr(self, "_tj_stop", False) else "TJ성공!! 멈춤")
+            need = [n for n in TJC_NEED if inv_tpl(n) is None]
+            kinds = [nm for k, nm in TJC_KINDS if inv_tpl("tj_kind_" + k) is not None]
+            if need or not kinds:
+                click_log(f"[TJ성공] 🚫 그림이 없다 {need or '(종류 글자)'} — 아무것도 누르지 않는다 (🔄 업데이트)")
+                self.status.set("🚫 TJ성공!! — 그림이 없습니다. 🔄 업데이트를 눌러 받으세요")
+                return
+            targets = [slot_idx] if slot_idx is not None else random.sample(range(SCHED_SLOTS), SCHED_SLOTS)
+            miss_k = [nm for k, nm in TJC_KINDS if nm not in kinds]
+            click_log(f"[TJ성공] 🎟 시작 — 클라 {[t + 1 for t in targets]} · 여는 종류 {'·'.join(kinds)}"
+                      + (f" · 아직 화면 글자가 없어 못 여는 종류 {'·'.join(miss_k)}" if miss_k else ""))
+            tot = 0
+            for n, si in enumerate(targets):
+                if self._tj_stop:
+                    break
+                try:
+                    tot += self._tjc_slot(si)
+                except Exception as e:
+                    click_log(f"[TJ성공] ⚠ #{si + 1:02d} 오류 — {type(e).__name__}: {e} (이 클라는 넘어간다)")
+                finally:
+                    self._inv_anc = None
+                try:
+                    self._finish_clean(si, "TJ성공", "_tj_stop")
+                except Exception as e:
+                    click_log(f"[TJ성공] ⚠ #{si + 1:02d} 🧽 마무리 확인 오류 — {type(e).__name__}: {e}")
+                if n < len(targets) - 1 and not self._tj_stop:
+                    nap(random.uniform(2.0, 6.0))
+            click_log(f"[TJ성공] 🎟 끝 — 쿠폰 {tot}장 썼다" + (" (■ 멈춤)" if self._tj_stop else ""))
+            self.status.set(f"✔ TJ성공!! 끝 — 쿠폰 {tot}장" if not self._tj_stop else f"TJ성공!! 멈춤 — 쿠폰 {tot}장")
         except Exception as e:
+            click_log(f"[TJ성공] ⚠ 오류 — {type(e).__name__}: {e}")
             self.status.set(f"TJ성공!! 오류: {e}")
         finally:
             self._set_btn("btn_tj_run", state="normal")
             self._set_btn("btn_tj_stop", state="disabled")
             self.after(0, self._restore_back)
+
+    def _tjc_nap(self, lo, hi):
+        nap(random.uniform(lo, hi))
+        if random.random() < 0.08:
+            nap(random.uniform(0.4, 1.2))           # 🧍 가끔 멈칫
+
+    def _tjc_see(self, anc, what, tmax=TJC_SEE):
+        """`what(화면)` 이 참이 될 때까지 → (그 값, 화면) · 못 보면 (None, 마지막 화면)."""
+        t0, big = time.time(), None
+        while time.time() - t0 < tmax and not self._tj_stop:
+            b = grab_window(anc)
+            if b is not None:
+                big = b
+                r = what(b)
+                if r is not None:
+                    return r, b
+            nap(random.uniform(0.25, 0.45))
+        return None, big
+
+    def _tjc_click(self, tag, L, T, x, y):
+        """창 안 픽셀 자리를 누른다 → 멈춤이면 False."""
+        if not self._inv_hand_wait(tag, "_tj_stop"):
+            return False
+        click_at(L + int(x) + random.randint(-2, 2), T + int(y) + random.randint(-1, 1))
+        return True
+
+    def _tjc_up(self, big):
+        """지금 화면이 TJ 창(제목)인가 결과 창인가 → True."""
+        return (invx_find(big, "tj_title", TJC_TITLE_BOX, TJC_TXT_MIN)[0] is not None
+                or invx_find(big, "tj_result", TJC_RES_BOX, TJC_TXT_MIN)[0] is not None)
+
+    def _tjc_close(self, anc, tag, L, T):
+        """TJ 창·결과 창의 ✕ — **그 창이 보일 때만** → 닫혔으면 True."""
+        for _t in range(3):
+            b = grab_window(anc)
+            if b is None:
+                return False
+            if not self._tjc_up(b):
+                return True
+            kx, ky = _inv_k(b)
+            if not self._tjc_click(tag, L, T, TJC_X[0] * kx, TJC_X[1] * ky):
+                return False
+            self._tjc_nap(1.2, 2.2)
+        return False
+
+    def _tjc_bag(self, anc, tag, L, T):
+        """가방을 연다 (열려 있으면 그대로) → True."""
+        def opened(b):
+            return True if inv_win_score(b, "inv_open", INV_TAB_BOX) >= INV_WIN_MATCH else None
+        for _t in range(2):
+            b = grab_window(anc)
+            if b is None:
+                return False
+            if opened(b):
+                return True
+            if self._tjc_up(b) and not self._tjc_close(anc, tag, L, T):
+                return False
+            kx, ky = _inv_k(b)
+            if not self._tjc_click(tag, L, T, INV_BAG[0] * kx, INV_BAG[1] * ky):
+                return False
+            if self._tjc_see(anc, opened, 4.0)[0]:
+                return True
+        b = grab_window(anc)
+        p = self._inv_shot(b, tag, "tj_nobag") if b is not None else ""
+        click_log(f"[TJ성공] 🚫 {tag} 가방 창이 안 보인다 — 이 클라는 넘어간다 · 화면 {p}")
+        return False
+
+    def _tjc_wheel(self, anc, tag, lx, ly, big, notches, count):
+        """휠을 `count` 칸 → (목록이 움직였나, 새 화면)."""
+        if not self._inv_hand_wait(tag, "_tj_stop"):
+            return False, big
+        before = inv_list(big)
+        for i in range(count):
+            if i:
+                nap(random.uniform(*INV_BURST_GAP))
+            wheel_at(lx, ly, notches)
+        nap(random.uniform(*INV_WHEEL_GAP))
+        b = grab_window(anc)
+        if b is None:
+            return False, big
+        return inv_moved(before, inv_list(b)), b
+
+    def _tjc_slot(self, si):
+        """한 클라 → 쓴 쿠폰 수."""
+        tag = f"#{si + 1:02d}"
+        try:
+            hw = (self._client_hwnds_by_slot() or [])[si][4]
+        except Exception:
+            hw = None
+        if not hw:
+            return 0
+        if self._win_odd_skip(si, "TJ성공"):
+            return 0
+        L, T, R, B = win32gui.GetWindowRect(hw)
+        W, H = R - L, B - T
+        anc = (L + W // 2, T + H // 2)
+        self._inv_anc = anc
+        name = win32gui.GetWindowText(hw) or tag
+        self.status.set(f"🎟 {tag} {name} TJ 쿠폰 보는 중...")
+        click_log(f"[TJ성공] ▶ {tag} [{name}]")
+        if not self._inv_hand_wait(tag, "_tj_stop"):
+            return 0
+        self._wake_hard("item", anc, name, si + 1, icon="🎟")
+        try:
+            self._focus_client_at(anc)
+        except Exception:
+            pass
+        self._tjc_nap(0.3, 0.6)
+        if not self._tjc_bag(anc, tag, L, T):
+            return 0
+        big = grab_window(anc)
+        if big is None:
+            return 0
+        kx, ky = W / float(INV_BASE_W), H / float(INV_BASE_H)
+        lx = L + int((INV_LIST[0] + INV_LIST[2]) / 2.0 * kx)
+        ly = T + int((INV_LIST[1] + INV_LIST[3]) / 2.0 * ky)
+        # ⬆ 맨 위까지 올라간 뒤 아래로 한 번 훑는다
+        miss, used_n = 0, 0
+        while used_n < INV_CLIMB_MAX and not self._tj_stop:
+            k = random.choice(INV_CLIMB_BURST)
+            moved, big = self._tjc_wheel(anc, tag, lx, ly, big, 1, k)
+            used_n += k
+            miss = 0 if moved else miss + 1
+            if miss >= 2:
+                break
+        done, miss, skipped = 0, 0, []
+        for _s in range(TJC_SCAN_MAX):
+            if self._tj_stop:
+                break
+            nb = grab_window(anc)
+            if nb is None:
+                break
+            big = nb
+            if inv_win_score(big, "inv_open", INV_TAB_BOX) < INV_WIN_MATCH:
+                click_log(f"[TJ성공] ⚠ {tag} 가방이 안 보인다 — 이 클라는 그만")
+                break
+            hits = [h for h in tjc_bag_find(big) if not tjc_skipped(big, h[0], h[1], skipped)]
+            if hits:
+                cy, cx, v, col = hits[0]
+                sig = tjc_row_sig(big, cy)
+                click_log(f"[TJ성공] {tag} 🎟 쿠폰을 두 번 누른다 (일치도 {v:.2f} · 색차 {col:.1f} · 창안 {cx},{cy})")
+                r = self._tjc_use(anc, tag, L, T, cx, cy)
+                if r == "stop":
+                    break
+                if r == "used":
+                    done += 1
+                elif r == "skip":
+                    skipped.append((cx, sig))
+                else:
+                    if r == "used_end":
+                        done += 1
+                    break
+                if done >= TJC_MAX or len(skipped) >= TJC_SKIP_MAX:
+                    break
+                if not self._tjc_bag(anc, tag, L, T):
+                    break
+                miss = 0
+                continue
+            moved, big = self._tjc_wheel(anc, tag, lx, ly, big, -1, random.choice((1, 2, 2)))
+            miss = 0 if moved else miss + 1
+            if miss >= 2:
+                break
+        click_log(f"[TJ성공] ◀ {tag} 쿠폰 {done}장" + (f" · 열지 않고 둔 것 {len(skipped)}" if skipped else ""))
+        return done
+
+    def _tjc_use(self, anc, tag, L, T, cx, cy):
+        """쿠폰 한 장 → 'used' · 'skip'(안 쓰고 닫음) · 'fail'(이 클라 그만) · 'used_end'(썼지만 이 클라 그만) · 'stop'."""
+        def title(b):
+            return True if invx_find(b, "tj_title", TJC_TITLE_BOX, TJC_TXT_MIN)[0] is not None else None
+        big = None
+        for _t in range(2):
+            if not self._inv_hand_wait(tag, "_tj_stop"):
+                return "stop"
+            self._inv_dbl(L + cx, T + cy)
+            ok, big = self._tjc_see(anc, title, TJC_SEE / 2)
+            if ok:
+                break
+            if big is None or inv_win_score(big, "inv_open", INV_TAB_BOX) < INV_WIN_MATCH:
+                break                       # 가방이 아닌 모르는 화면 — 더 누르지 않는다
+        else:
+            ok = None
+        if self._tj_stop:
+            return "stop"
+        if not ok:
+            p = self._inv_shot(big, tag, "tj_noopen") if big is not None else ""
+            click_log(f"[TJ성공] 🚫 {tag} TJ 쿠폰 창이 안 떴다 — 이 클라는 그만 · 화면 {p}")
+            return "fail"
+        self._tjc_nap(1.2, 2.2)             # ⏳ 카드 연출
+        kind, big = self._tjc_see(anc, lambda b: tjc_kind(b)[0], 5.0)
+        lit = None
+        if kind:
+            lit, big = self._tjc_see(anc, lambda b: tjc_card(b)[0], 5.0)
+        if not kind or lit is None:
+            if self._tj_stop:
+                return "stop"
+            p = self._inv_shot(big, tag, "tj_kind") if big is not None else ""
+            why = ("변신·인형·성물 글자를 못 알아봤다 " + str({k: round(v, 2) for k, v in tjc_kind(big)[1].items()})
+                   if not kind else "켜진 카드를 못 가렸다") if big is not None else "화면을 못 찍었다"
+            click_log(f"[TJ성공] ⏭ {tag} {why} → **쓰지 않고 닫는다** · 화면 {p}")
+            return "skip" if self._tjc_close(anc, tag, L, T) else "fail"
+        knm = dict(TJC_KINDS).get(kind, kind)
+        grade = ("희귀", "영웅", "전설", "신화")[lit]
+        kx, ky = _inv_k(big)
+        self._tjc_nap(0.4, 0.9)
+        if not self._tjc_click(tag, L, T, TJC_CARD_X[lit] * kx, TJC_CARD_Y * ky):
+            return "stop"
+        ask, big = self._tjc_see(anc, lambda b: (True if invx_find(b, "tj_ask", TJC_ASK_BOX, TJC_TXT_MIN)[0] is not None
+                                                  else None), TJC_SEE)
+        ok = None
+        if ask:
+            self._tjc_nap(0.5, 1.0)
+            ok, big = self._tjc_see(anc, lambda b: tjc_button(b, "tj_ok", TJC_OK_BOX), 4.0)
+        if not ok:
+            if self._tj_stop:
+                return "stop"
+            p = self._inv_shot(big, tag, "tj_noask") if big is not None else ""
+            click_log(f"[TJ성공] 🚫 {tag} {grade} {knm} — 확인 창을 못 알아봤다 — 누르지 않고 이 클라는 그만 · 화면 {p}")
+            return "fail"
+        if not self._tjc_click(tag, L, T, ok[0], ok[1]):
+            return "stop"
+        click_log(f"[TJ성공] {tag} ✅ **{grade} {knm}** 다시 합성 — 확인을 눌렀다")
+        res, big = self._tjc_see(anc, lambda b: (True if invx_find(b, "tj_result", TJC_RES_BOX, TJC_TXT_MIN)[0]
+                                                  is not None else None), TJC_SEE_RES)
+        if not res:
+            p = self._inv_shot(big, tag, "tj_nores") if big is not None else ""
+            click_log(f"[TJ성공] ⚠ {tag} 합성 결과 창이 안 보인다 — 이 클라는 그만 · 화면 {p}")
+            return "used_end"
+        self._tjc_nap(0.8, 1.6)
+        btn, big = self._tjc_see(anc, lambda b: tjc_button(b, "tj_openall", TJC_OPEN_BOX), 8.0)
+        if btn:
+            if not self._tjc_click(tag, L, T, btn[0], btn[1]):
+                return "stop"
+            self._tjc_nap(3.0, 5.0)         # 카드가 뒤집히는 것을 본다
+        else:
+            click_log(f"[TJ성공] {tag} [모두 열기] 를 못 찾았다 — 닫는다")
+        if big is not None:
+            b = grab_window(anc)
+            if b is not None:
+                self._inv_shot(b, tag, "tj_result")     # 🗂 무엇이 나왔는지 남긴다
+        return "used" if self._tjc_close(anc, tag, L, T) else "used_end"
 
     # ── 인형확인용/성물확인용 (변신확인용 복제 — 동일 실행 로직) ────────
     def _dgn2_info(self, fkey):
