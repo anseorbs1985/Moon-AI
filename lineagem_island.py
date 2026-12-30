@@ -901,6 +901,49 @@ AUTO_SAFE_BLUE = 0.12
 RASTA_TP_MATCH = 0.85
 RASTA_TP_OK    = (320, 252)           # '이동하시겠습니까?' [확인] (546x307)
 MENU_TPL     = "xreg_menu"
+
+# 🧍 **'NPC 즉시 이동' 목록에 이벤트 줄이 끼면 아래 줄이 밀린다** (2026-12-30 사용자: *"이벤트 하는 게 두 개여서
+#    잡화상점이 밀렸네"*). 맨 위에 '이벤트 버프 동상 A·B' 가 생겨 오만 10번(4번째 줄)이 잡화상인 대신 버프 상인을
+#    눌렀고, 지배석 창까지 못 갔다. 좌표는 그대로 두고 **'이벤트' 줄 수만큼 내려서** 누른다 — 이벤트가 끝나면 저절로 0.
+NPC_EV_FIX   = True
+NPC_EV_TPLS  = ("npc_event", "npc_event2")   # 줄의 '이벤트' 글자 (546x307) — 줄마다 흐림이 달라 두 장
+NPC_EV_MATCH = 0.85
+NPC_ROW_H    = 24.75                    # 줄 간격
+NPC_LIST     = (10, 60, 165, 258)       # 줄을 누르는 자리
+NPC_BTN      = (415, 88, 460, 122)      # 오른쪽 'NPC' 버튼 (이 뒤 칸이면 창이 뜨기를 기다린다)
+
+
+def npc_event_rows(big):
+    """'NPC 즉시 이동' 목록의 '이벤트 …' 줄 가운데 y 들(546x307) · 목록 창이 없으면 None."""
+    try:
+        if big is None or rasta_tp_score(big, "npc_panel", (0, 30, 120, 70))[0] < RASTA_TP_MATCH:
+            return None
+        import cv2, numpy as np
+        b = big if big.shape[:2] == (307, 546) else cv2.resize(big, (546, 307))
+        res = None
+        for nm in NPC_EV_TPLS:
+            t = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, nm + ".png"), np.uint8), cv2.IMREAD_COLOR)
+            r = cv2.matchTemplate(b[55:265, 25:110], t, cv2.TM_CCOEFF_NORMED).max(axis=1)
+            res = r if res is None else np.maximum(res, r)
+        rows = []
+        for i in np.argsort(-res):
+            if res[i] < NPC_EV_MATCH:
+                break
+            y = 55 + int(i) + t.shape[0] / 2.0
+            if all(abs(y - r) > 12 for r in rows):
+                rows.append(y)
+        return sorted(rows)
+    except Exception:
+        return None
+
+
+def npc_shifted_y(ry, rows):
+    """목록에 끼어든 줄(rows)을 건너뛴 y — 그 자리나 위에 있는 줄만 센다."""
+    y = ry
+    for ey in sorted(rows or []):
+        if ey <= y + 12:
+            y += NPC_ROW_H
+    return y
 MENU_BOX     = (394, 16, 462, 82)     # 546x307 창 안 — 저울 아이콘 둘레
 MENU_BTN     = (525, 18)              # ≡ (메뉴가 열리면 같은 자리가 ✕)
 MENU_MATCH   = 0.85
@@ -11121,7 +11164,8 @@ class IslandApp(tk.Tk):
             if vp >= RASTA_TP_MATCH:
                 if not row_c:
                     break
-                click_at(int(row_c[0] + random.uniform(-5, 5)), int(row_c[1] + random.uniform(-1, 1)))
+                _rc = self._npc_fix(key, si, j - 1, row_c, coords)     # 🧍 이벤트 줄 보정
+                click_at(int(_rc[0] + random.uniform(-5, 5)), int(_rc[1] + random.uniform(-1, 1)))
                 did.append(f"'NPC 즉시 이동' {j - 1}번 줄 ({vp:.2f})")
                 wait_for("rasta_tp_ask", (200, 150, 350, 210), 3.0)
                 continue
@@ -11198,6 +11242,42 @@ class IslandApp(tk.Tk):
                 return True, d
         return False, best
 
+    def _npc_fix(self, key, si, j, c, coords):
+        """🧍 'NPC 즉시 이동' 줄 클릭이면 이벤트 줄 수만큼 내린 좌표 · 아니면 그대로."""
+        try:
+            if not NPC_EV_FIX or not c:
+                return c
+            sh = self._menu_shot(c)
+            if not sh:
+                return c
+            big, kx, ky, org = sh
+            rx, ry = (c[0] - org[0]) / kx, (c[1] - org[1]) / ky
+            if not (NPC_LIST[0] <= rx <= NPC_LIST[2] and NPC_LIST[1] <= ry <= NPC_LIST[3]):
+                return c
+            rows = npc_event_rows(big)
+            if rows is None:
+                prev = next((p for p in reversed(list(coords[:j])) if p), None)
+                if prev:
+                    px, py = (prev[0] - org[0]) / kx, (prev[1] - org[1]) / ky
+                    if NPC_BTN[0] <= px <= NPC_BTN[2] and NPC_BTN[1] <= py <= NPC_BTN[3]:
+                        t0 = time.time()
+                        while rows is None and time.time() - t0 < 4.0 and not self._stop_flag:
+                            time.sleep(random.uniform(0.3, 0.5))
+                            sh = self._menu_shot(c)
+                            rows = npc_event_rows(sh[0]) if sh else None
+            if not rows:
+                return c
+            ny = npc_shifted_y(ry, rows)
+            if ny == ry:
+                return c
+            nc = (c[0], int(round(org[1] + ny * ky + random.uniform(-2, 2))))
+            self._rlog(f"[클릭] {key} #{si+1:02d} {j+1}번 🧍 NPC 목록에 이벤트 줄 {len(rows)}개 → "
+                       f"{c[1]} 대신 {nc[1]} 을 누른다")
+            return nc
+        except Exception as e:
+            self._rlog(f"[클릭] {key} #{si+1:02d} {j+1}번 🧍 NPC 줄 보정 오류 — {e} · 등록 좌표 그대로")
+            return c
+
     def _step_click(self, key, si, slot, j, c, coords):
         """👣 좌표 칸 하나 — 가라앉기 기다림 → 누름 → 바뀌었나. False = 그 슬롯 중단."""
         if not hasattr(self, "_step_note"):
@@ -11205,6 +11285,7 @@ class IslandApp(tk.Tk):
         self._step_note.pop(si, None)
         if not c:
             return True
+        c = self._npc_fix(key, si, j, c, coords)      # 🧍 이벤트 줄만큼 내려 누른다 (2026-12-30)
         if not STEP_GUARD or key not in STEP_KEYS or j < 1:
             click_at(*c)
             return True
