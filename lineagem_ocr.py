@@ -46,6 +46,142 @@ SLOTS      = 16
 DRAGON_OFF_FEE = 100
 
 
+# 🔢 **게임 숫자 견본으로 읽기** (2026-12-31 사용자: *"글씨를 잘 오타를 내는데 좀 확실히 인식률 높일수는없을까"*
+#    · *"확실히 조금 더 보안을 해주면 좋겟어"*) — 다야 숫자는 글꼴이 하나라 모양을 그대로 견준다.
+#    · 숫자 간격이 늘 같다(자리 0.6 · 쉼표 건너 0.98 × 글자 높이) → 한 글자라도 빠지면 알 수 있다.
+#    · 숫자 옆·위에 채팅 글씨가 겹치면 **읽지 않는다** (틀린 수를 적느니 '-' 로 둔다).
+#    📏 저장 캡처 16장: 안 가려진 14장 전부 맞음 · 가려진 2장은 '못 읽음' (t71.py)
+DAYA_WHITE    = 250     # 숫자는 새하얗다 (전처리에서 대비 2.5)
+DAYA_HIT      = 0.80    # 견본과 이만큼 닮아야 숫자
+DAYA_GAP      = 0.04    # 1등 − 2등
+DAYA_PITCH    = 0.60    # 이웃 숫자 가운데 사이 (× 글자 높이)
+DAYA_PITCH_C  = 0.98    # 쉼표를 건넌 사이
+DAYA_PITCH_TOL = 0.12
+DAYA_TRIES    = 8       # 가려져 있으면 확대한 채 이만큼까지 다시 찍는다
+_daya_tpl = {}
+
+
+def daya_templates():
+    """click_templates/daya_d0~9.png (흰 숫자 · 검은 바탕 · 둘레 2px)."""
+    if not _daya_tpl:
+        import cv2
+        import numpy as np
+        for d in "0123456789":
+            p = os.path.join(BASE, "click_templates", "daya_d%s.png" % d)
+            try:
+                a = cv2.imdecode(np.fromfile(p, np.uint8), 0)
+            except Exception:
+                a = None
+            if a is not None:
+                _daya_tpl[d] = a
+    return _daya_tpl
+
+
+def daya_read(gray):
+    """전처리한 회색 캡처 → (수, 상태). 상태 = 'ok' · 'bad'(가려짐·불확실 — 짐작하지 않는다) ·
+    'none'(숫자 모양이 하나도 안 맞음 — 그림이 안 맞는 컴퓨터는 예전 방식으로 읽는다)."""
+    import cv2
+    import numpy as np
+    tpl = daya_templates()
+    if gray is None or len(tpl) < 10:
+        return 0, "none"
+    mask = (gray >= DAYA_WHITE).astype(np.uint8)
+    n, _lab, st, _c = cv2.connectedComponentsWithStats(mask, 8)
+    comps = [tuple(int(v) for v in st[k][:5]) for k in range(1, n)]     # x, y, w, h, 점 수
+    cand = [c for c in comps if c[3] >= 20 and 0.2 <= c[2] / c[3] <= 0.75 and c[4] >= 0.25 * c[2] * c[3]]
+    if not cand:
+        return 0, "none"
+    rows = []                                                            # 높이·위치가 같은 것끼리
+    for c in cand:
+        row = [d for d in cand if abs(d[3] - c[3]) <= 0.08 * c[3] + 1 and abs(d[1] - c[1]) <= 0.10 * c[3] + 1]
+        rows.append((len(row), c[3], row))
+    rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+
+    def scan(row):
+        """그 줄에서 견본을 훑는다 → (찾은 숫자들, 글자 높이, 줄 위)."""
+        hs = sorted(d[3] for d in row)
+        H = hs[len(hs) // 2]
+        ys = sorted(d[1] for d in row)
+        Y = ys[len(ys) // 2]
+        s = H / 53.0
+        pad = int(round(5 * s)) + 2
+        y0 = max(0, Y - pad)
+        strip = (mask[y0:Y + H + pad].astype(np.float32)) * 255.0
+        maps = {}
+        for d, t in tpl.items():
+            tt = cv2.resize(t, (max(3, int(round(t.shape[1] * s))), max(3, int(round(t.shape[0] * s)))),
+                            interpolation=cv2.INTER_AREA).astype(np.float32)
+            if tt.shape[0] > strip.shape[0] or tt.shape[1] > strip.shape[1]:
+                return [], H, Y
+            maps[d] = (cv2.matchTemplate(strip, tt, cv2.TM_CCOEFF_NORMED), tt.shape[1])
+        hits = []
+        for d, (r, tw) in maps.items():
+            col = r.max(axis=0)
+            for x in np.where(col >= DAYA_HIT)[0].tolist():
+                hits.append((float(col[x]), x + tw / 2.0, tw, d))
+        hits.sort(reverse=True)
+        got = []
+        for sc, cx, tw, d in hits:
+            if all(abs(cx - g[1]) >= 0.42 * H for g in got):
+                got.append((sc, cx, tw, d))
+        got.sort(key=lambda g: g[1])
+        out = []
+        for sc, cx, tw, d in got:
+            second = max([h[0] for h in hits if h[3] != d and abs(h[1] - cx) <= 0.12 * H] or [0.0])
+            out.append((d, sc, sc - second, cx, tw))
+        return out, H, Y
+
+    best = None
+    for _n, _h, row in rows[:4]:
+        got, H, Y = scan(row)
+        if got and (best is None or len(got) > len(best[0])):
+            best = (got, H, Y)
+    if best is None:
+        return 0, "none"
+    got, H, Y = best
+    if any(g[2] < DAYA_GAP for g in got):
+        return 0, "bad"                                                  # 두 숫자가 비슷하게 닮았다
+    k = len(got)
+    if k > 9 or (k > 1 and got[0][0] == "0"):
+        return 0, "bad"
+    for i in range(k - 1):                                               # 자리 간격 — 빠진 글자가 없는가
+        want = DAYA_PITCH_C if (k - 1 - i) % 3 == 0 else DAYA_PITCH
+        if abs((got[i + 1][3] - got[i][3]) / H - want) > DAYA_PITCH_TOL:
+            return 0, "bad"
+    left = got[0][3] - got[0][4] / 2.0
+    right = got[-1][3] + got[-1][4] / 2.0
+    inside = lambda x, w: any(x >= g[3] - g[4] / 2.0 - 0.2 * H and x + w <= g[3] + g[4] / 2.0 + 0.2 * H for g in got)
+    for x, y, w, h, _a in comps:
+        if h < 0.4 * H or y + h <= Y + 0.15 * H or y >= Y + 0.85 * H:
+            continue                                                     # 작은 점 · 숫자 줄과 안 겹침
+        if x + w <= left - 1.0 * H or x >= right + 1.0 * H or inside(x, w):
+            continue
+        return 0, "bad"                                                  # 다른 글씨가 겹쳐 있다
+    for x, y, w, h, _a in comps:                                         # 첫 숫자 앞의 쉼표 = 앞자리가 가려졌다
+        if (0.3 * H <= h <= 0.5 * H and w < h and abs(y - (Y + 0.87 * H)) <= 0.12 * H   # 쉼표 모양·높이
+                and left - 0.6 * H <= x and x + w <= left + 1):
+            return 0, "bad"
+    return int("".join(g[0] for g in got)), "ok"
+
+
+def daya_doubt(new, old):
+    """직전 수에 견줘 **앞자리가 가려진 것** 같은가 → 적지 않는다 ('-' · 사진 보고 손으로 적는다).
+    자리 수가 둘 넘게 줄었거나, 줄면서 직전 수의 뒷부분과 똑같다 (5,233 → 233)."""
+    if not old or new >= old:
+        return False
+    a, b = str(new), str(old)
+    return len(b) - len(a) >= 2 or (len(a) < len(b) and b.endswith(a))
+
+
+def daya_prev(counts, idx, off=False):
+    """그 슬롯에 마지막으로 적힌 수(0 이 아닌 것) → 화면에 보였을 수."""
+    for day in sorted(counts or {}, reverse=True):
+        v = (counts[day] or {}).get(str(idx))
+        if v:
+            return v + (DRAGON_OFF_FEE if off else 0)
+    return 0
+
+
 def dragon_off(idx, path=None):
     """그 슬롯의 용던고고가 꺼져 있나 (못 읽으면 False — 빼지 않는다)."""
     try:
@@ -779,22 +915,37 @@ class OCRApp(tk.Tk):
             pyautogui.click(*zi)
             time.sleep(zoom_wait)
 
-        # 3. 캡처
-        img = ImageGrab.grab(bbox=(x, y, x+w, y+h), all_screens=True)
+        # 3. 캡처 — 확대한 채 **같은 수가 두 번** 나올 때까지 찍는다 (채팅 글씨는 잠깐이면 사라진다)
+        import numpy as np
+        import cv2
+        from PIL import ImageFilter, ImageEnhance
+
+        def _grab():
+            g = ImageGrab.grab(bbox=(x, y, x+w, y+h), all_screens=True)
+            g = g.resize((g.width*2, g.height*2), Image.LANCZOS)
+            g = g.convert("L")  # 그레이스케일
+            g = ImageEnhance.Contrast(g).enhance(2.5)
+            return ImageEnhance.Sharpness(g).enhance(2.0)
+
+        fit = os.path.join(LOCAL_DATA, "daya_tpl_ok.txt")   # 이 컴퓨터에서 견본이 한 번이라도 맞았다
+        img, sure, prev, seen = None, None, None, set()
+        for _k in range(DAYA_TRIES):
+            img = _grab()
+            val, state = daya_read(np.array(img))
+            seen.add(state)
+            if state == "ok" and val == prev:
+                sure = val
+                break
+            prev = val if state == "ok" else None
+            if seen == {"none"} and _k >= 2 and not os.path.exists(fit):
+                break                                    # 견본이 안 맞는 컴퓨터 — 오래 안 기다린다
+            time.sleep(0.35 if state == "ok" else 1.0)
 
         # 4. 축소
         if zo:
             pyautogui.click(*zo)
             time.sleep(zoomout_wait)
 
-        # 이미지 전처리
-        import numpy as np
-        import cv2
-        from PIL import ImageFilter, ImageEnhance
-        img = img.resize((img.width*2, img.height*2), Image.LANCZOS)
-        img = img.convert("L")  # 그레이스케일
-        img = ImageEnhance.Contrast(img).enhance(2.5)
-        img = ImageEnhance.Sharpness(img).enhance(2.0)
         # 슬롯별 캡처(전처리) 이미지 저장 — 메인런처에서 눈으로 숫자 확인용
         if slot_idx is not None:
             try:
@@ -803,6 +954,21 @@ class OCRApp(tk.Tk):
                 img.convert("RGB").save(os.path.join(_cd, f"slot_{slot_idx}.png"))
             except Exception:
                 pass
+        if sure is not None:
+            if save_debug:
+                img.save(os.path.join(BASE, "ocr_debug.png"))
+            try:
+                if not os.path.exists(fit):
+                    open(fit, "w").write(today())
+            except Exception:
+                pass
+            if slot_idx is not None:
+                c, off = load_counts(), dragon_off(slot_idx)
+                if any(daya_doubt(sure, daya_prev(c, slot_idx, f)) for f in {False, off}):
+                    return 0                             # 앞자리가 가려진 듯 — 짐작하지 않는다
+            return sure
+        if seen != {"none"} or os.path.exists(fit):
+            return 0                                     # 확실하지 않다 → 틀린 수를 적느니 '-'
         gray_keep = img.copy()                 # 2차 판독용 (이진화 전 회색조)
         img_np = np.array(img)
         # 이진화 (숫자 배경 분리)
