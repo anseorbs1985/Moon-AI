@@ -40,6 +40,28 @@ COUNT_FILE = os.path.join(LOCAL_DATA, "daya_counts.json")
 OCR_FILE   = os.path.join(LOCAL_DATA, "daya_regions.json")   # 좌표/영역 — git pull 무관 고정
 SLOTS      = 16
 
+# 💎 **용던고고가 꺼진(OFF) 슬롯**은 던전에 다야를 써서 들어가야 한다 → 그만큼 빼고 적는다
+#    (2026-12-31 사용자: *"용던고고가 off 되어있으면 100다야씩 깍아서 적어줬으면 … 사진에 1000다야면 900다야로"*)
+#    사진(캡처)은 그대로고 적는 수만 줄인다. 손으로 고친 수는 손대지 않는다. ON/OFF 는 컴퓨터마다 다르다(coords.json).
+DRAGON_OFF_FEE = 100
+
+
+def dragon_off(idx, path=None):
+    """그 슬롯의 용던고고가 꺼져 있나 (못 읽으면 False — 빼지 않는다)."""
+    try:
+        with open(path or os.path.join(BASE, "coords.json"), encoding="utf-8") as f:
+            s = (json.load(f).get("dragon_slots") or [])[idx]
+        return s.get("enabled", True) is False
+    except Exception:
+        return False
+
+
+def daya_after_fee(idx, val, path=None):
+    """읽은 수 → 적을 수. 못 읽은 것(0·None)은 그대로."""
+    if isinstance(val, int) and val > 0 and dragon_off(idx, path):
+        return max(0, val - DRAGON_OFF_FEE)
+    return val
+
 _reader = None
 def get_reader():
     global _reader
@@ -850,7 +872,7 @@ class OCRApp(tk.Tk):
         self.withdraw()
         def _run():
             try:
-                val = self._ocr_with_retry(r, idx, save_debug=True)
+                val = daya_after_fee(idx, self._ocr_with_retry(r, idx, save_debug=True))
                 self._result_vars[idx].set(str(val) if val else "?")
                 self._save_count(idx, val)
                 self.after(0, lambda: self._status.set(
@@ -895,7 +917,7 @@ class OCRApp(tk.Tk):
                     counts[day] = {}
                 for i in range(SLOTS):
                     try:
-                        val = self._ocr_with_retry(r, i)
+                        val = daya_after_fee(i, self._ocr_with_retry(r, i))
                         self._result_vars[i].set(str(val) if val else "?")
                         counts[day][str(i)] = val
                     except Exception as e:
@@ -949,7 +971,7 @@ class OCRApp(tk.Tk):
         _minimize_claude()
         def _run():
             try:
-                val = self._ocr_with_retry(r, idx)
+                val = daya_after_fee(idx, self._ocr_with_retry(r, idx))
                 self._save_count(idx, val)
             except Exception:
                 pass
