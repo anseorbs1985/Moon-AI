@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 66
+APP_VERSION_N = 67
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1127,6 +1127,7 @@ INV_BOX_LAST_PAD = (1, 2)               # 상자 훑기 — 처음 내려온 칸
 #       box_coin(2번)·box_crystal·box_elixir·box_gold2 −1
 #    → 안 느는 상자를 먼저 다 깐 뒤, 위 셋만 따로 한 번 더 훑는다. 아직 못 잰 종류는 '안 느는 쪽' 에 둔다.
 INV_BOX_GROW     = ("box_trophy", "chest_blue", "chest_gold5")
+INV_QTY_MAX      = ("box_lucky",)      # 수량 창에서 [Max] 를 먼저 누르는 상자 (2026-12-31 사용자: *"항상 맥스로"*)
 INV_QTY_CANCEL_DX = -74                  # [취소] = [모두 확인] 가운데에서 왼쪽으로 (📏 #12 확인 304 · 취소 213~251)
 INV_AUTO_ON      = True
 INV_AUTO_BTN_BOX = (400, 258, 506, 296)  # 결과 창 오른쪽 아래 단추 (모두 확인 · 재사용 · 자동 사용 · 중지)
@@ -2173,6 +2174,7 @@ XREG_LOOK_N     = 4               # 처음에 하나도 못 찾으면 이만큼 
 XREG_LOOK_GAP   = (0.5, 0.8)
 XREG_ONE_ROWMAX = 2               # '1' 은 한 줄에 점 2개까지 ('4' 는 가로획이 4~5개 — 2026-11-25)
 XREG_NO10       = True            # 🚫 최저가가 10.00 이면 등록하지 않는다 (2026-11-22 사용자)
+XREG_TEN_OK     = ("일본도",)       # 이것만은 최저가 10다야여도 올린다 (2026-12-31 사용자: *"일본도는 그냥 10다야에 올려줘 일본도만"*)
 XREG_MIN_ROWBOX = (226, 145, 264, 160)  # '최저 거래 단가' 줄 (숫자 · '.00' 을 찾는 자리)
 XREG_PRICE_SPAN = 16             # '최저 거래 단가' 숫자 폭(px) — 74.00 은 18~19 · 9.00 이하 ≈14
 XREG_TOTAL_BOX  = (200, 182, 263, 198)  # '총 판매 금액' 노란 숫자
@@ -2548,7 +2550,7 @@ def xreg_strict(nm):
     return any(nm.startswith(k) for k in XREG_STRICT)
 
 
-def xreg_price(big):
+def xreg_price(big, ten_ok=False):
     """'판매 수량 / 금액 입력' 창의 최저가 → (ok, 기록).
     ok = **최저 거래 단가가 10 이상**이고 **총 판매 금액이 두 자리 이상**일 때만 True.
     📏 74.00 → 숫자 폭 18 · 총 74 → 두 덩어리 / 9.00·0.00 은 폭 ≈14 → 취소 (10 미만은 등록도 안 된다)."""
@@ -2565,6 +2567,8 @@ def xreg_price(big):
         span = int(round((mg[-1][1] - mg[0][0]) / kx)) if mg else 0
         ok = len(tg) >= 2 and span >= XREG_PRICE_SPAN
         t10, w10 = xreg_min_is10(big)
+        if t10 and ten_ok and len(tg) >= 2:
+            return True, f"최저가 10다야 — 이 아이템은 10다야에 올린다 ({w10})"
         if ok and t10 and XREG_NO10:
             return False, f"🚫 최저가가 **10다야**다 — 등록하지 않는다 ({w10})"
         return ok, f"최저가 숫자폭 {span}(기준 {XREG_PRICE_SPAN}) · 총액 자리 {len(tg)} · 10다야? {t10} ({w10})"
@@ -7428,14 +7432,19 @@ INVX_INFO_X = (523, 48)           # 아이템 정보 ✕
 #    · 사기만 한다 (충전석 쓰기·휘장 상자 까기는 사용자가) · 값은 **방어전 주화 그림**일 때만 [확인] (다야 아님)
 #    📏 상품 그림 있으면 0.87~1.00 · 없으면 ≤0.75 · 다 산 칸 밝기 0.47~0.51 (살 수 있으면 1.00) · 상품 창 제목·주화 1.00
 SEASON_TAB       = (186, 63)     # '일반'
-SEASON_ITEMS     = (("charge", "잔당 토벌 시간 충전석"), ("badge", "휘장 선택 상자"))
+# 2026-12-31 사용자: 충전석·휘장은 이제 없다 → *"성수 첫번째 그다음 수호석 그다음 상급축복가루 그다음 수련의선택상자 순으로
+#    코인이 있으면 다 구매해줘"* · *"10개 미만이면 더이상 눌러서 들어가지말고 패스"*
+SEASON_ITEMS     = (("holy", "축복의 성수(대)"), ("guard", "수호석"),
+                    ("powder", "상급 축복의 가루"), ("book", "수련의 서 선택 상자"))
+SEASON_HAVE_BOX  = (322, 194, 364, 207)   # 상품 창 '보유 재화' 숫자 — **빨강이면 하나도 못 산다**
+SEASON_POOR_PX   = 12            # 빨간 점이 이만큼이면 빨강
 SEASON_ICON_MIN  = 0.82
 SEASON_POP_MIN   = 0.90
 SEASON_SOLD_DIM  = 0.75          # 칸 밝기가 그림의 이보다 어두우면 다 산 것
 SEASON_SCROLLS   = 10            # 옆으로 몇 번까지 미나
 SEASON_DONE_TAP  = (385, 210)    # 구매 성공 알림이 안 닫히면 누르는 빈 자리 (사용자 384,205)
 SEASON_WEEK_HOUR = 11            # 새 주차 = 수요일 정기점검 뒤
-SEASON_REST_SEC  = 3 * 3600      # 주화가 모자라 덜 산 클라는 이만큼 뒤에 다시
+SEASON_REST_SEC  = 600           # 주화가 모자라 덜 산 클라는 이만큼 뒤에 다시
 _SEASON_REST = {}                # 캐릭터 → 덜 산 시각
 
 
@@ -7471,14 +7480,21 @@ def season_mark(name, key, val):
 
 
 def season_need(name, now=None):
-    """아직 살 것 — 'charge'(이번 주차 충전석) · 'badge'(휘장, 한 번)."""
+    """아직 살 것 (사는 순서대로) — 다 산 것은 그 주차 동안 다시 보지 않는다."""
     st = season_load().get(name) or {}
-    need = []
-    if st.get("charge") != season_week(now):
-        need.append("charge")
-    if not st.get("badge"):
-        need.append("badge")
-    return need
+    week = season_week(now)
+    return [k for k, _n in SEASON_ITEMS if st.get(k) != week]
+
+
+def season_poor(big):
+    """상품 창의 '보유 재화' 숫자가 빨간색인가 = 주화가 모자라 하나도 못 산다."""
+    if big is None:
+        return False
+    kx, ky = _inv_k(big)
+    x0, y0, x1, y1 = SEASON_HAVE_BOX
+    a = big[int(y0 * ky):int(y1 * ky), int(x0 * kx):int(x1 * kx)].astype(int)
+    R, G, B = a[:, :, 2], a[:, :, 1], a[:, :, 0]
+    return int(((R > 150) & (G < 90) & (B < 90)).sum()) >= SEASON_POOR_PX
 
 
 def season_ready(name):
@@ -41303,7 +41319,8 @@ class App(tk.Tk):
                 #    '5' 가 다른 창으로 갔고, 가격이 기본값 10 그대로 남았다. 그래서 세 겹으로 막는다:
                 #    ① 사람이 마우스를 놓을 때까지 기다린다 ② 누르기 **바로 직전**에 맨 앞 창을 확인한다
                 #    ③ 누른 뒤 '총 판매 금액' 이 **실제로 바뀌었나** 본다 (안 바뀌면 키가 안 먹은 것 → 취소)
-                pf = xreg_price
+                ten_ok = nm in XREG_TEN_OK
+                pf = (lambda im: xreg_price(im, True)) if ten_ok else xreg_price
                 tot0 = xreg_total_crop(b)
                 key_ok = self._xreg_key5(tag, hw, anc)
                 if not key_ok:
@@ -41331,7 +41348,7 @@ class App(tk.Tk):
                 prev = inf
                 nap(random.uniform(0.2, 0.3))
             b = g()
-            if ok and not stack:
+            if ok and not stack and not (ten_ok and xreg_min_is10(b)[0]):
                 # ③ '5' 를 누른 뒤 총 판매 금액이 그대로면(기본값 10) 키가 안 먹은 것이다 — 한 번 더, 그래도면 취소
                 for _k in range(2):
                     dif = xreg_total_diff(tot0, b)
@@ -42019,6 +42036,15 @@ class App(tk.Tk):
                             self._inv_season_seen = True
                             if not season_ready(name):
                                 click_log(f"[아이템정리] {tag} 🏪 방어전 주화 — 살 것은 이미 샀다(또는 방금 모자랐다) → 열지 않는다")
+                                continue
+                            _s2 = inv_cnt_digits2(big, cx, cy)
+                            if _s2 is False:
+                                nap(random.uniform(0.3, 0.5))           # 툴팁 등이 덮었을 수 있다 — 한 번 더 본다
+                                _b2 = grab()
+                                if _b2 is not None:
+                                    _s2 = inv_cnt_digits2(_b2, cx, cy)
+                            if _s2 is False:
+                                click_log(f"[아이템정리] {tag} 🏪 방어전 주화가 **10개 미만**이다 — 상점에 안 들어간다")
                                 continue
                         if INVX_GROUPS[g] == "collect_gold":
                             _k4 = inv_gold_thousand(big, cx, cy)
@@ -43286,25 +43312,28 @@ class App(tk.Tk):
         return b
 
     def _season_find(self, anc, tag, L, T, kx, ky, key):
-        """상품 그림을 찾을 때까지 목록을 왼쪽으로 민다 → (x, y, 점수, 화면)."""
+        """상품 그림을 찾을 때까지 목록을 민다 (왼쪽 → 끝까지 없으면 되감으며) → (x, y, 점수, 화면)."""
         import numpy as np
-        prev, best, b = None, -1.0, None
-        for n in range(SEASON_SCROLLS + 1):
-            b = grab_window(anc)
-            if b is None or self._item_stop:
-                break
-            x, y, v = invx_find(b, "invx_sh_" + key, thr=SEASON_ICON_MIN)
-            if x is not None:
-                return x, y, v, b
-            best = max(best, v)
-            cur = b[int(70 * ky):int(270 * ky), int(90 * kx):].astype(np.int16)
-            if (prev is not None and prev.shape == cur.shape and float(np.abs(cur - prev).mean()) < 2.0) or n == SEASON_SCROLLS:
-                break                                            # 끝까지 왔다
-            prev = cur
-            (sx, sy), (ex, ey) = INVX_SHOP_DRAG
-            self._invx_drag(tag, L, T, kx, ky, sx + random.uniform(-4, 4), sy + random.uniform(-3, 3),
-                            ex + random.uniform(-4, 4), ey + random.uniform(-3, 3))
-            nap(random.uniform(0.4, 0.8))                       # 목록이 멈추기를
+        best, b = -1.0, None
+        (sx, sy), (ex, ey) = INVX_SHOP_DRAG
+        for back in (False, True):
+            prev = None
+            for n in range(SEASON_SCROLLS + 1):
+                b = grab_window(anc)
+                if b is None or self._item_stop:
+                    return None, None, best, b
+                x, y, v = invx_find(b, "invx_sh_" + key, thr=SEASON_ICON_MIN)
+                if x is not None:
+                    return x, y, v, b
+                best = max(best, v)
+                cur = b[int(70 * ky):int(270 * ky), int(90 * kx):].astype(np.int16)
+                if (prev is not None and prev.shape == cur.shape and float(np.abs(cur - prev).mean()) < 2.0) or n == SEASON_SCROLLS:
+                    break                                        # 끝까지 왔다
+                prev = cur
+                p0, p1 = ((ex, ey), (sx, sy)) if back else ((sx, sy), (ex, ey))
+                self._invx_drag(tag, L, T, kx, ky, p0[0] + random.uniform(-4, 4), p0[1] + random.uniform(-3, 3),
+                                p1[0] + random.uniform(-4, 4), p1[1] + random.uniform(-3, 3))
+                nap(random.uniform(0.4, 0.8))                   # 목록이 멈추기를
         return None, None, best, b
 
     def _season_buy(self, anc, tag, L, T, kx, ky, key, nm, name):
@@ -43316,7 +43345,7 @@ class App(tk.Tk):
             return "none"
         dim = season_ratio(b, x, y, "invx_sh_" + key)
         if dim < SEASON_SOLD_DIM:
-            season_mark(name, key, season_week() if key == "charge" else True)
+            season_mark(name, key, season_week())
             click_log(f"[아이템정리] {tag} 🏪 '{nm}' 는 이미 다 샀다 (칸 밝기 {dim:.2f}) — 기억해 둔다")
             return "sold"
         self._invx_tap_px(tag, L, T, x + random.randint(-4, 4), y + random.randint(-3, 3))
@@ -43337,13 +43366,24 @@ class App(tk.Tk):
             nap(random.uniform(0.4, 0.7))
             return "none"
 
+        def poor():
+            self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_NO)
+            nap(random.uniform(0.4, 0.7))
+            _SEASON_REST[name] = time.time()
+            click_log(f"[아이템정리] {tag} 🏪 '{nm}' — 주화가 모자란다 (보유 재화가 빨강) → [취소]")
+            return "short"
+
         if not right(b):
             return cancel(f"상품 창이 '{nm}'(방어전 주화) 가 아니다", b)
+        if season_poor(b):
+            return poor()
         self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_MAX)       # MAX
         calm_nap((0.3, 0.6))
         b = grab_window(anc)
         if not right(b):
             return cancel(f"MAX 뒤 상품 창이 '{nm}' 로 안 보인다", b)
+        if season_poor(b):
+            return poor()
         self._invx_tap(tag, L, T, kx, ky, INVX_SHOP_OK)        # 확인
         ok, t0 = False, time.time()
         while time.time() - t0 < INVX_SEE_SLOW and not self._item_stop:
@@ -43363,7 +43403,7 @@ class App(tk.Tk):
             b = self._season_clear(anc, tag, L, T, kx, ky)
             fx, fy, fv = invx_find(b, "invx_sh_" + key, thr=SEASON_ICON_MIN)
             if fx is not None and season_ratio(b, fx, fy, "invx_sh_" + key) < SEASON_SOLD_DIM:
-                season_mark(name, key, season_week() if key == "charge" else True)
+                season_mark(name, key, season_week())
                 click_log(f"[아이템정리] {tag} 🏪 ✅ '{nm}' — 알림은 못 봤지만 칸이 다 산 것으로 바뀌었다 · 화면 {p}")
                 return "ok"
             _SEASON_REST[name] = time.time()
@@ -43376,7 +43416,7 @@ class App(tk.Tk):
             _SEASON_REST[name] = time.time()                   # 덜 샀다(주화 모자람) — 다 산 것으로 적지 않는다
             click_log(f"[아이템정리] {tag} 🏪 '{nm}' 를 샀는데 더 살 수 있다 (주화가 모자란 듯) — 다음에 마저 산다")
         else:
-            season_mark(name, key, season_week() if key == "charge" else True)
+            season_mark(name, key, season_week())
         click_log(f"[아이템정리] {tag} 🏪 ✅ 방어전 주화 → **{nm}** (MAX)")
         self.status.set(f"🎴 {tag} {nm} 구매")
         return "ok"
@@ -43418,6 +43458,9 @@ class App(tk.Tk):
             click_log(f"[아이템정리] {tag} 🏪 맨 위까지 봐도 방어전 주화가 없다 — 이번 주는 다시 찾으러 올라가지 않는다")
             return "none"
         cy, cx = hit[0], hit[1]
+        if inv_cnt_digits2(b, cx, cy) is False:
+            click_log(f"[아이템정리] {tag} 🏪 방어전 주화가 **10개 미만**이다 — 상점에 안 들어간다")
+            return "none"
         click_log(f"[아이템정리] {tag} 🛠 x_season 를 꾹 누른다 (일치도 {hit[3]:.2f} · 창안 {cx},{cy})")
         r = self._invx_run("season", anc, tag, L, T, cx, cy)
         if r == "stop" or not self._invx_reopen(anc, tag, P, tab_open):
@@ -44817,6 +44860,16 @@ class App(tk.Tk):
             if seen == "qty":
                 kind = kind or "qty"
                 x, y, v = inv_ok_find(b)
+                if x is not None and qty_n == 0 and getattr(self, "_inv_last_grp", None) in INV_QTY_MAX:
+                    nap(random.uniform(0.25, 0.45))
+                    if not self._inv_hand_wait(tag):
+                        return "stop"
+                    click_at(*P(INV_CHOICE_MAX))                    # [Max] — 같은 자리
+                    nap(random.uniform(0.30, 0.50))
+                    b2 = grab_window(anc)
+                    if b2 is not None:
+                        b = b2
+                        x, y, v = inv_ok_find(b)
                 if x is not None and qty_n >= INV_QTY_FULL_N:
                     # 🎒 [모두 확인] 을 눌렀는데 수량 창이 안 닫힌다 = **가방이 꽉 찼다** ('인벤토리 슬롯이 없습니다')
                     #    (2026-11-30 23:17 #12 — 트로피 상자 35개 · 그 창을 '모르는 창' 으로 보고 멈췄다)
