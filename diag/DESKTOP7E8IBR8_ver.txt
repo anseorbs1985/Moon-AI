@@ -1,38 +1,38 @@
 === 버전 보고 ===
 컴퓨터: DESKTOP-7E8IBR8
 메모(번호): 리니지.no6 / 말섬 7서버
-버전: 0.67 (67)
-보고 시각: 2026-12-31 18:26:04
-코드: 3,615,078B · 12-31 18:23:51 · 지문 5f81e869
-업데이트 기록: 12-31 18:24:20    ✔ 새 코드로 떴습니다 (지문 5f81e869)
-업데이트 기록: 12-31 18:24:24 ✔ 업데이트 완료!
-업데이트 기록: 12-31 18:24:24 ✔ 메인런처 실행 확인 (뒤에서 띄움 — 작업표시줄에서 꺼내세요)
+버전: 0.71 (71)
+보고 시각: 2026-12-31 19:36:42
+코드: 3,616,949B · 12-31 19:35:08 · 지문 525f960b
+업데이트 기록: 12-31 19:35:35    🔐 좌표 잠금: 허락한 것 외에는 바뀐 게 없음 ✔
+업데이트 기록: 12-31 19:35:39 ✔ 업데이트 완료!
+업데이트 기록: 12-31 19:35:39 ✔ 메인런처 실행 확인 (뒤에서 띄움 — 작업표시줄에서 꺼내세요)
 
 — 업데이트 단계 —
-12-31 18:23:56    데이터 갱신: click_templates/invx_pop_guard.png
-12-31 18:23:56    데이터 갱신: click_templates/invx_pop_holy.png
-12-31 18:23:56    데이터 갱신: click_templates/invx_pop_powder.png
-12-31 18:23:56    데이터 갱신: click_templates/invx_sh_book.png
-12-31 18:23:56    데이터 갱신: click_templates/invx_sh_guard.png
-12-31 18:23:56    데이터 갱신: click_templates/invx_sh_holy.png
-12-31 18:23:56    데이터 갱신: click_templates/invx_sh_powder.png
-12-31 18:23:56    데이터 갱신: click_templates/inv_box_lucky_1.png
-12-31 18:23:56    데이터 갱신: click_templates/inv_meta.json
-12-31 18:23:57    프리셋: 받을 것 없음 (허락 목록에 적힌 것만 받습니다)
-12-31 18:23:57    coords.json: 로컬 좌표 정상 — 그대로 유지
-12-31 18:23:57    island_coords.json: 로컬 좌표 정상 — 그대로 유지
-12-31 18:23:57    복사 42개 완료
-12-31 18:23:57    업데이트 누적 322회
-12-31 18:23:57 5) 런처 재시작...
-12-31 18:23:57    옛 런처를 내리고 새로 띄웁니다 (빠른 재시작)
-12-31 18:24:00    파이썬 캐시(__pycache__) 1곳을 지웠습니다
-12-31 18:24:15    워치독으로 안 떴습니다 → 런처 직접 실행
-12-31 18:24:20    ✔ 새 코드로 떴습니다 (지문 5f81e869)
-12-31 18:24:20    🔐 좌표 잠금: 허락하지 않은 1개를 되돌림 — night_tab
-12-31 18:24:24
-12-31 18:24:24 ✔ 업데이트 완료!
-12-31 18:24:24 ✔ 메인런처 실행 확인 (뒤에서 띄움 — 작업표시줄에서 꺼내세요)
-12-31 18:24:24 이 창은 5초 후에 꺼집니다
+12-31 19:35:12    데이터 갱신: click_templates/daya_d1.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d2.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d3.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d4.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d5.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d6.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d7.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d8.png
+12-31 19:35:12    데이터 갱신: click_templates/daya_d9.png
+12-31 19:35:12    프리셋: 받을 것 없음 (허락 목록에 적힌 것만 받습니다)
+12-31 19:35:12    coords.json: 로컬 좌표 정상 — 그대로 유지
+12-31 19:35:12    island_coords.json: 로컬 좌표 정상 — 그대로 유지
+12-31 19:35:12    복사 41개 완료
+12-31 19:35:12    업데이트 누적 324회
+12-31 19:35:12 5) 런처 재시작...
+12-31 19:35:12    옛 런처를 내리고 새로 띄웁니다 (빠른 재시작)
+12-31 19:35:16    파이썬 캐시(__pycache__) 1곳을 지웠습니다
+12-31 19:35:31    워치독으로 안 떴습니다 → 런처 직접 실행
+12-31 19:35:35    ✔ 새 코드로 떴습니다 (지문 525f960b)
+12-31 19:35:35    🔐 좌표 잠금: 허락한 것 외에는 바뀐 게 없음 ✔
+12-31 19:35:39
+12-31 19:35:39 ✔ 업데이트 완료!
+12-31 19:35:39 ✔ 메인런처 실행 확인 (뒤에서 띄움 — 작업표시줄에서 꺼내세요)
+12-31 19:35:39 이 창은 5초 후에 꺼집니다
 
 — 지난 스케줄 · 입력지연 · 멈춤 —
 12-27 12:52:46 [멈춤] 🟥 누르던 일 0개를 막았다 · 바로 끈 실행기 5개
@@ -91,17 +91,16 @@
 12-30 21:00:31 [스케줄다시] 😴 절전 0개 깨움 · 2개는 이미 깨어 있었다 (점수 0.54 0.50 · 기준 0.76)
 
 — 컴퓨터 상태 —
-CPU 59% · 남은 메모리 32677MB / 65436MB · 켠 지 22시간
-  CPU 상위: LineageM#7 114
-  CPU 상위: LineageM#12 103
-  CPU 상위: LineageM#5 87
-  CPU 상위: LineageM#1 71
-  CPU 상위: LineageM#15 60
-  CPU 상위: LineageM#9 54
-  pythonw.exe 3012 · 20:17:37 시작 · 7MB · CPU 11초 · moonview.py" guard
-  pythonw.exe 8232 · 20:17:38 시작 · 54MB · CPU 2112초 · moonview.py" agent
-  pythonw.exe 10760 · 20:17:47 시작 · 1MB · CPU 10초 · moonview.py" inp
-  pythonw.exe 8120 · 20:18:20 시작 · 1MB · CPU 6초 · precise_click.py --hook
-  pythonw.exe 5060 · 18:24:15 시작 · 270MB · CPU 9초 · lineagem_launcher.py
-  pythonw.exe 32728 · 18:25:04 시작 · 102MB · CPU 2초 · lineagem_island.py 0 --warm
-  pythonw.exe 22312 · 18:26:04 시작 · 101MB · CPU 1초 · lineagem_island.py 1 --warm
+CPU 38% · 남은 메모리 31545MB / 65436MB · 켠 지 23시간
+  CPU 상위: LineageM#4 120
+  CPU 상위: LineageM#12 109
+  CPU 상위: LineageM#1 98
+  CPU 상위: LineageM#14 93
+  CPU 상위: LineageM#7 87
+  CPU 상위: LineageM#8 60
+  pythonw.exe 3012 · 20:17:37 시작 · 8MB · CPU 12초 · moonview.py" guard
+  pythonw.exe 8232 · 20:17:38 시작 · 68MB · CPU 2164초 · moonview.py" agent
+  pythonw.exe 10760 · 20:17:47 시작 · 1MB · CPU 11초 · moonview.py" inp
+  pythonw.exe 8120 · 20:18:20 시작 · 1MB · CPU 7초 · precise_click.py --hook
+  pythonw.exe 26852 · 19:35:31 시작 · 264MB · CPU 7초 · lineagem_launcher.py
+  pythonw.exe 21448 · 19:36:18 시작 · 102MB · CPU 2초 · lineagem_island.py 0 --warm
