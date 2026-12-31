@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 69
+APP_VERSION_N = 70
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1127,9 +1127,7 @@ INV_BOX_LAST_PAD = (1, 2)               # 상자 훑기 — 처음 내려온 칸
 #       box_coin(2번)·box_crystal·box_elixir·box_gold2 −1
 #    → 안 느는 상자를 먼저 다 깐 뒤, 위 셋만 따로 한 번 더 훑는다. 아직 못 잰 종류는 '안 느는 쪽' 에 둔다.
 INV_BOX_GROW     = ("box_trophy", "chest_blue", "chest_gold5")
-DAYA_OFF_BG      = "#ffe3b8"       # 💎 다야 판 — 용던고고가 꺼진 칸 바탕
-DAYA_OFF_NUM     = "#e00000"       #    · 수량 숫자 (2026-12-31 사용자: *"숫자를 빨간색으로"*)
-DAYA_OFF_EDGE    = "#e67e22"       #    · 테두리
+DAYA_OFF_NUM     = "#ff4d4d"       # 💎 다야 판 — 용던고고가 꺼진 칸의 수량 숫자 (2026-12-31 사용자: *"숫자를 빨간색으로"*)
 INV_QTY_MAX      = ("box_lucky",)      # 수량 창에서 [Max] 를 먼저 누르는 상자 (2026-12-31 사용자: *"항상 맥스로"*)
 INV_QTY_CANCEL_DX = -74                  # [취소] = [모두 확인] 가운데에서 왼쪽으로 (📏 #12 확인 304 · 취소 213~251)
 INV_AUTO_ON      = True
@@ -21659,8 +21657,7 @@ class App(tk.Tk):
         for c in range(4):
             for r in range(4):
                 idx = c * 4 + r
-                # 테두리는 늘 2 — 켜짐/꺼짐이 바뀌어도 칸 크기가 안 변하게 색만 바꾼다
-                cell = tk.Frame(grid, bd=0, highlightthickness=2)
+                cell = tk.Frame(grid, bd=1, relief="groove")
                 cell.grid(row=r, column=c, padx=1, pady=1, sticky="n")
                 head = tk.Frame(cell); head.pack()
                 tk.Label(head, text=f"{idx+1:02d}", font=("맑은 고딕", 7), fg="#aaa").pack(side="left")
@@ -21668,7 +21665,7 @@ class App(tk.Tk):
                          font=("맑은 고딕", 11, "bold"), fg="#2980b9", cursor="hand2")
                 cntlbl.pack(side="left", padx=(2,0))
                 cntlbl.bind("<Button-1>", lambda e, x=idx: self._edit_daya_count(x))
-                _cells[idx] = (cell, head, list(head.winfo_children()), cell.cget("bg"))
+                _cells[idx] = cntlbl
                 imbox = tk.Frame(cell, width=93, height=33, bg="#f4f4f4")
                 imbox.pack()
                 imbox.pack_propagate(False)
@@ -21689,7 +21686,7 @@ class App(tk.Tk):
         self._cnt_img_sets = _sets
         self._cnt_img_labels = _labels      # 옛 코드 호환
         self._cnt_cell_sets = [x for x in (getattr(self, "_cnt_cell_sets", None) or [])
-                               if x and self._alive(x[0][0])] + [_cells]
+                               if x and self._alive(x[0])] + [_cells]
         self._paint_daya_off()
         if with_coord:
             # ⌖ **좌표 입력** — 다 해놨으니 평소엔 안 보이는 이 안쪽에 둔다
@@ -21701,24 +21698,24 @@ class App(tk.Tk):
         self._load_daya_thumbs()
         return daya_inner
     def _paint_daya_off(self):
-        """🟧 용던고고가 꺼진(OFF) 칸은 주변을 주황으로 — 그 칸 다야는 100 을 빼고 적힌다
-        (2026-12-31 사용자: *\"용던고고에 꺼져잇는것들은 주변 색상을 좀 다르게\"*)."""
+        """🔴 용던고고가 꺼진(OFF) 칸은 **수량 숫자만 빨강** — 그 칸 다야는 100 을 빼고 적힌다.
+        🚫 바탕·테두리는 건드리지 말 것 — 어두운 화면에서 칸이 전부 하얗게 됐었다
+        (2026-12-31 사용자: *\"하얗게 안햇으면 좋겟는데 바탕을 … 글씨랑도 빨간색으로 해놧으니까\"*)."""
         try:
             slots = self.cfg.get("dragon_slots") or []
             for cells in getattr(self, "_cnt_cell_sets", None) or []:
-                for i, item in enumerate(cells):
-                    if item is None or not self._alive(item[0]):
+                for i, lbl in enumerate(cells):
+                    if lbl is None or not self._alive(lbl):
                         continue
-                    cell, head, labels, base = item
                     s_ = slots[i] if i < len(slots) else None
-                    off = isinstance(s_, dict) and s_.get("enabled", True) is False
-                    bg = DAYA_OFF_BG if off else base
-                    cell.config(bg=bg, highlightbackground=DAYA_OFF_EDGE if off else "#c8c8c8",
-                                highlightcolor=DAYA_OFF_EDGE if off else "#c8c8c8")
-                    head.config(bg=bg)
-                    for w in labels:
-                        w.config(bg=bg)
-                    labels[-1].config(fg=DAYA_OFF_NUM if off else "#2980b9")      # 수량 숫자
+                    if isinstance(s_, dict) and s_.get("enabled", True) is False:
+                        if not getattr(lbl, "_off_red", False):
+                            lbl._fg0, lbl._off_red = lbl.cget("fg"), True
+                        lbl._keep_fg = True            # 어두운 화면이 흐린 글씨로 덮지 않게
+                        lbl.config(fg=DAYA_OFF_NUM)
+                    elif getattr(lbl, "_off_red", False):
+                        lbl._off_red = lbl._keep_fg = False
+                        lbl.config(fg=lbl._fg0)
         except Exception:
             pass
 
