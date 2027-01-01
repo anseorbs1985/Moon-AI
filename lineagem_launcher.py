@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 75
+APP_VERSION_N = 76
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -2617,11 +2617,52 @@ BAG_FULL_ON    = True
 BAG_FULL_IMG   = "bag_full_msg"
 BAG_FULL_BOX   = (178, 0, 368, 50)    # 546x307 창의 글 자리
 BAG_FULL_MATCH = 0.75
-BAG_FULL_TICK  = (35.0, 55.0)         # 이 간격으로 16클라를 찍어 본다 (누르지 않는다)
+BAG_FULL_TICK  = (15.0, 25.0)         # 본 것이 있으면 시작할 수 있나 보는 간격 (화면 스레드 · 가벼운 일만)
+BAG_FULL_EACH  = (4.5, 6.5)           # 🪶 **한 번에 한 클라만** 이 간격으로 찍는다 — 한 바퀴 약 90초 (코어 하나의 1% 밑)
+#    🌙 **절전 화면**에는 빨간 글이 없다 (2027-01-02 사용자: *"자동전투중 이게 떠잇지만 그아래에 경험치나 아데나가
+#       안올라 사냥하는 시간이 지나도"* · *"이거에 대한 부하가 걸리면안된다"*) → 아데나·경험치 자리의 점이
+#       그대로인데 시간만 흐르면 멈춘 것. 📏 사냥 중인 15클라는 3분 사이 전부 바뀌었다 (아데나 29점·경험치 6점 이상).
+BAG_STALL_SEC  = 8 * 60               # 이만큼 그대로면 멈춘 것
+BAG_STALL_TICKS = 3                   # 그동안 시간 표시가 이만큼은 바뀌어야 (화면이 살아 있다)
+BAG_STALL_MANY = 4                    # 이만큼 넘게 한꺼번에 멈추면 가방이 아니다 (점검·끊김) → 안 돌린다
+BAG_STALL_AUTO = 25                   # 주황 '자동 전투 중' 글 점 (깜박인다 — 한 번이라도 보이면)
+BAG_STALL_HOLD = 150                  # 멈춘 것을 알아낸 뒤 이만큼 더 본다 (다른 클라도 같이 멈췄나)
 BAG_FULL_KEEP  = 300                  # 본 지 이만큼 지난 것은 버린다 (다시 보면 또 적힌다)
 BAG_FULL_GAP   = 2 * 3600             # 같은 슬롯은 아무리 빨라도 이만큼 지나야 또 한다
 BAG_FULL_CLEAR = 600                  # 정리 뒤 글이 이만큼 안 보여야 '풀렸다' → 다음에 차면 또 한 번
 BAG_FULL_FILE  = os.path.join(LOCAL_DATA, "bag_full.json")
+
+
+_BAG_TPL = {}
+
+
+def _bag_tpl(name, gray=False):
+    """가방 감시 그림 — 한 번만 읽는다 (파일이 바뀌면 다시)."""
+    import cv2
+    import numpy as np
+    p = os.path.join(IMG_DIR, name + ".png")
+    try:
+        mt = os.path.getmtime(p)
+    except OSError:
+        return None
+    got = _BAG_TPL.get(p)
+    if got is None or got[0] != mt:
+        got = _BAG_TPL[p] = (mt, cv2.imdecode(np.fromfile(p, np.uint8),
+                                              cv2.IMREAD_GRAYSCALE if gray else cv2.IMREAD_COLOR))
+    return got[1]
+
+
+def _bag_546(big):
+    """546x307 로 맞춘 화면 (비율이 다르면 None)."""
+    import cv2
+    if big is None:
+        return None
+    H, W = big.shape[:2]
+    if (W, H) == (546, 307):
+        return big
+    if abs(W / float(H) - 546 / 307.0) > 0.05:
+        return None
+    return cv2.resize(big, (546, 307), interpolation=cv2.INTER_AREA)
 
 
 def bag_full_score(big):
@@ -2629,23 +2670,39 @@ def bag_full_score(big):
     try:
         import cv2
         import numpy as np
-        t = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, BAG_FULL_IMG + ".png"), np.uint8),
-                         cv2.IMREAD_GRAYSCALE)
+        t = _bag_tpl(BAG_FULL_IMG, gray=True)
+        big = _bag_546(big)
         if t is None or big is None:
             return -1.0
-        H, W = big.shape[:2]
-        if (W, H) != (546, 307):
-            if abs(W / float(H) - 546 / 307.0) > 0.05:
-                return -1.0
-            big = cv2.resize(big, (546, 307), interpolation=cv2.INTER_AREA)
         x0, y0, x1, y1 = BAG_FULL_BOX
-        a = big[y0:y1, x0:x1].astype(int)
-        m = ((a[..., 2] >= 140) & (a[..., 1] <= 60) & (a[..., 0] <= 60)).astype(np.uint8) * 255
-        if int((m > 0).sum()) < 60:
+        a = big[y0:y1, x0:x1]
+        m = (a[..., 2] >= 140) & (a[..., 1] <= 60) & (a[..., 0] <= 60)
+        if int(m.sum()) < 60:
             return 0.0
-        return float(cv2.matchTemplate(m, t, cv2.TM_CCOEFF_NORMED).max())
+        return float(cv2.matchTemplate(m.astype(np.uint8) * 255, t, cv2.TM_CCOEFF_NORMED).max())
     except Exception:
         return -1.0
+
+
+def bag_sleep_look(big):
+    """🌙 절전 화면의 사냥 기록 → (아데나 점, 경험치 점, 시간 점, '자동 전투 중' 점 수) · 절전 화면이 아니면 None."""
+    try:
+        import cv2
+        t = _bag_tpl("fix_sleep")
+        big = _bag_546(big)
+        if t is None or big is None:
+            return None
+        t = cv2.resize(t, (int(t.shape[1] * 546 / 494), int(t.shape[0] * 546 / 494)))
+        if float(cv2.matchTemplate(big[70:145, 410:546], t, cv2.TM_CCOEFF_NORMED).max()) < 0.68:
+            return None
+        a = big[52:64, 24:82].astype(int)
+        blue = (a[..., 0] >= 150) & (a[..., 0] - a[..., 2] >= 40)
+        o = big[34:48, 20:76].astype(int)
+        B, G, R = o[..., 0], o[..., 1], o[..., 2]
+        orange = int(((R >= 110) & (G >= 45) & (G <= 170) & (B <= 70) & (R - G >= 30)).sum())
+        return (big[79:92, 24:78].min(axis=2) >= 110, big[93:105, 24:78].min(axis=2) >= 110, blue, orange)
+    except Exception:
+        return None
 
 
 def xreg_cell_multi(big, cx, cy):
@@ -58439,62 +58496,110 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def _bagfull_on(self):
+        return BAG_FULL_ON and self.cfg.get("bag_full_on", True)
+
     def _bagfull_tick(self):
-        """🎒 가방 칸이 꽉 찬 클라를 찾아 **그 슬롯만** 아이템정리 한 번. 보는 것은 스레드, 시작은 여기서."""
+        """🎒 가방이 꽉 찬 클라를 찾아 **그 슬롯만** 아이템정리 한 번. 보는 것은 스레드, 시작은 여기서."""
         try:
-            if BAG_FULL_ON and self.cfg.get("bag_full_on", True):
+            if getattr(self, "_bagfull_thread", None) is None:
+                self._bagfull_thread = threading.Thread(target=self._bagfull_loop, daemon=True)
+                self._bagfull_thread.start()
+            if self._bagfull_on():
                 self._bagfull_act()
-                if not getattr(self, "_bagfull_scanning", False):
-                    self._bagfull_scanning = True
-                    threading.Thread(target=self._bagfull_scan, daemon=True).start()
         except Exception as e:
             click_log(f"[가방가득] ⚠ {e!r}")
         finally:
             self.after(int(random.uniform(*BAG_FULL_TICK) * 1000), self._bagfull_tick)
 
-    def _bagfull_scan(self):
-        """16클라를 찍어 빨간 글이 있나 본다 (누르지 않는다)."""
-        try:
-            hit = getattr(self, "_bagfull_hit", None)
-            if hit is None:
-                hit = self._bagfull_hit = {}
-            st = self._bagfull_state()
-            dirty = False
-            for si, w in enumerate(self._client_hwnds_by_slot() or []):
-                if not w:
-                    continue
-                L, T, R, B = w[0], w[1], w[2], w[3]
-                v = bag_full_score(grab_window((L + (R - L) // 2, T + (B - T) // 2)))
-                if v < 0:
-                    continue
-                now = time.time()
-                e = st.get(str(si))
-                if v >= BAG_FULL_MATCH:
-                    if si not in hit:
-                        click_log(f"[가방가득] #{si + 1:02d} 🎒 '소지품이 가득 차서' 가 보인다 (일치 {v:.2f})")
-                    hit[si] = now
-                    if e:
-                        e["seen"] = now
-                        dirty = True
-                elif e and not e.get("armed") \
-                        and now - max(e.get("seen", 0), e.get("ran", 0)) >= BAG_FULL_CLEAR:
-                    e["armed"] = True
-                    hit.pop(si, None)
-                    dirty = True
-            if dirty:
+    def _bagfull_loop(self):
+        """🪶 한 번에 **한 클라만** 찍어 본다 (누르지 않는다). 작업이 도는 동안·꺼 두면 아무것도 안 찍는다."""
+        si = 0
+        while True:
+            time.sleep(random.uniform(*BAG_FULL_EACH))
+            try:
+                if self._bagfull_on() and not self._press_busy():
+                    self._bagfull_look(si)
+                    si = (si + 1) % SCHED_SLOTS
+            except Exception as e:
+                if time.time() - getattr(self, "_bagfull_err", 0) > 600:
+                    self._bagfull_err = time.time()
+                    click_log(f"[가방가득] ⚠ 확인 실패 {e!r}")
+
+    def _bagfull_look(self, si):
+        wins = self._client_hwnds_by_slot() or []
+        if si >= len(wins) or not wins[si]:
+            return
+        L, T, R, B = wins[si][0], wins[si][1], wins[si][2], wins[si][3]
+        big = grab_window((L + (R - L) // 2, T + (B - T) // 2))
+        if big is None:
+            return
+        hit = getattr(self, "_bagfull_hit", None)
+        if hit is None:
+            hit = self._bagfull_hit = {}
+        trk = getattr(self, "_bagfull_trk", None)
+        if trk is None:
+            trk = self._bagfull_trk = {}
+        now = time.time()
+        full, why, stall, ok = False, "", False, False
+        v = bag_full_score(big)
+        if v >= BAG_FULL_MATCH:
+            full, why = True, f"'소지품이 가득 차서' 가 보인다 (일치 {v:.2f})"
+        else:
+            s = bag_sleep_look(big)
+            if s is None:
+                trk.pop(si, None)
+                ok = v >= 0                          # 깨어 있는데 빨간 글이 없다
+            else:
+                a, x, tm, orange = s
+                t = trk.get(si)
+                if t is None or int((t["a"] ^ a).sum()) > 3 or int((t["e"] ^ x).sum()) > 3:
+                    ok = t is not None               # 아데나·경험치가 올랐다
+                    trk[si] = {"a": a, "e": x, "tm": tm, "since": now, "ticks": 0,
+                               "auto": orange >= BAG_STALL_AUTO}
+                else:
+                    if int((t["tm"] ^ tm).sum()) > 2:
+                        t["ticks"] += 1
+                    t["tm"] = tm
+                    t["auto"] = t["auto"] or orange >= BAG_STALL_AUTO
+                    if now - t["since"] >= BAG_STALL_SEC and t["ticks"] >= BAG_STALL_TICKS and t["auto"]:
+                        full, stall = True, True
+                        why = (f"절전 '자동 전투 중' 인데 {(now - t['since']) / 60:.0f}분째 "
+                               f"아데나·경험치가 그대로다")
+        st = self._bagfull_state()
+        e = st.get(str(si))
+        if full:
+            if si not in hit:
+                click_log(f"[가방가득] #{si + 1:02d} 🎒 {why}")
+            hit[si] = (now, stall, hit[si][2] if si in hit else now)
+            if e:
+                e["seen"] = now
                 self._bagfull_save()
-        except Exception as e:
-            click_log(f"[가방가득] ⚠ 확인 실패 {e!r}")
-        finally:
-            self._bagfull_scanning = False
+        elif ok:
+            hit.pop(si, None)
+            if e and not e.get("armed") and now - max(e.get("seen", 0), e.get("ran", 0)) >= BAG_FULL_CLEAR:
+                e["armed"] = True
+                self._bagfull_save()
 
     def _bagfull_act(self):
         """본 것이 있고 한가하면 그 슬롯 아이템정리를 시작한다 (■ 켜짐 · 화면 스레드에서)."""
         hit = getattr(self, "_bagfull_hit", None) or {}
         now = time.time()
-        for si in sorted(hit):
-            if now - hit.get(si, 0) > BAG_FULL_KEEP:
+        for si, h in list(hit.items()):
+            if now - h[0] > BAG_FULL_KEEP:
                 hit.pop(si, None)
+        # 한꺼번에 멈췄나 — 아직 8분이 안 된 것(6분 넘게 그대로)까지 같이 센다
+        trk = getattr(self, "_bagfull_trk", None) or {}
+        stuck = {si for si, t in list(trk.items()) if t["auto"] and now - t["since"] >= BAG_STALL_SEC - 120}
+        stuck |= {si for si, h in list(hit.items()) if h[1]}
+        many = len(stuck) >= BAG_STALL_MANY
+        if many and now - getattr(self, "_bagfull_many", 0) > 3600:
+            self._bagfull_many = now
+            click_log(f"[가방가득] ⚠ {BAG_STALL_MANY}클라 넘게 한꺼번에 사냥이 멈췄다 — 가방 때문이 아닌 것 같아 "
+                      f"돌리지 않는다")
+        for si in sorted(hit):
+            stall = hit[si][1]
+            if stall and (many or now - hit[si][2] < BAG_STALL_HOLD):
                 continue
             st = self._bagfull_state()
             e = st.get(str(si))
@@ -58502,22 +58607,24 @@ class App(tk.Tk):
                 if now - e.get("told", 0) > 3600:
                     e["told"] = now
                     self._bagfull_save()
-                    click_log(f"[가방가득] #{si + 1:02d} 이미 한 번 정리했는데 아직 가득이다 — 또 돌리지 않는다 "
-                              f"(손으로 비워 주세요)")
-                    self.status.set(f"🎒 #{si + 1:02d} 가방이 아직 가득입니다 — 아이템정리로 안 비워져 손으로 비워야 합니다")
+                    click_log(f"[가방가득] #{si + 1:02d} 이미 한 번 정리했는데 아직 그대로다 — 또 돌리지 않는다 "
+                              f"(손으로 확인해 주세요)")
+                    self.status.set(f"🎒 #{si + 1:02d} 아직 그대로입니다 — 아이템정리로 안 풀려 손으로 봐야 합니다")
                 continue
             if self._press_busy() or self._human_busy():
                 return                          # 다음 차례에
             if self._subc_holds(si):
                 continue
-            click_log(f"[가방가득] #{si + 1:02d} ▶ 가방이 가득 — **이 슬롯만 아이템정리를 한 번** 한다")
+            click_log(f"[가방가득] #{si + 1:02d} ▶ {'사냥이 멈췄다' if stall else '가방이 가득'} — "
+                      f"**이 슬롯만 아이템정리를 한 번** 한다")
             self._send_behind_only()
             if not self._test_go(f"아이템정리 #{si + 1:02d}", "_item_stop", self._run_item, si):
                 return
             st[str(si)] = {"ran": now, "seen": now, "armed": False}
             self._bagfull_save()
             hit.pop(si, None)
-            self.status.set(f"🎒 #{si + 1:02d} 가방이 가득 차서 아이템정리를 합니다 — ■ 멈춤으로 멈춥니다")
+            (getattr(self, "_bagfull_trk", None) or {}).pop(si, None)
+            self.status.set(f"🎒 #{si + 1:02d} 가방 정리를 합니다 — ■ 멈춤으로 멈춥니다")
             return
 
     def _human_busy(self, sec=None):
