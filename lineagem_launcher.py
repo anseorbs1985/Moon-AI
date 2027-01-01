@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 72
+APP_VERSION_N = 73
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1361,6 +1361,15 @@ INV_GEM_GLOW_NAP  = (0.80, 1.15)  # 먹은 칸이 빛나서 그림이 안 맞을
 #      누르기 전에도 그 칸이 아직 그 다이아몬드인지 본다 (늦게 밀려 들어온 다른 물건을 두 번 누르지 않게)
 INV_GEM_FAST_SAME = 4             # 칸이 이만큼 연달아 안 바뀌면 그만 (재사용 대기 등)
 INV_GEM_FAST_MAX  = 14            # 한 칸에 최대 몇 번 (10개 + 여유)
+# 💗 **시계 달린 분홍 다이아몬드는 개수와 상관없이 다 먹는다** (2027-01-02 사용자: *"응 전부 먹게 해줘"* ·
+#    #02 녹화 rec_c2 에서 20개 묶음을 손으로 먹었다). 축복 충전이 최대면 안 먹어진다 → **숫자가 안 줄면** 그만
+#    (누를 때마다 칸이 빛나서 '칸이 바뀌었나' 로는 못 가른다).
+INV_GEM_ALL_GRP  = ("gem_pink2", "gem_pink")
+INV_GEM_ALL_EAT  = "gem_eat3"
+INV_GEM_ALL_SEE  = 2.2            # 누른 뒤 빛이 걷혀 다시 알아볼 때까지 기다리는 시간
+INV_GEM_ALL_DIFF = 4              # 숫자 점이 이보다 많이 달라지면 먹은 것
+INV_GEM_ALL_SAME = 3              # 연달아 이만큼 숫자가 그대로면 그만 (충전 한도)
+INV_GEM_ALL_MAX  = 60             # 한 번에 최대 몇 번
 # 🔴🔵 **드래곤의 루비 · 드래곤의 사파이어** (2026-12-09 사용자 #07 녹화 rec9: *"드래곤의 루비, 드래곤의 사파이어는,
 #    그 주황색 드래곤의다이아몬드 처럼 15개인가 10개인가 이하면 그냥 다 먹어주고 안먹어지면 패스하고"* —
 #    시범에서 루비 12개 · 사파이어 15개를 그 칸을 따닥따닥 눌러 다 먹었다)
@@ -42201,6 +42210,20 @@ class App(tk.Tk):
                             click_log(f"[아이템정리] {tag} ⏭ {g} 가 안 먹어진다 — 이 클라에서 더 누르지 않는다")
                         nap(random.uniform(*INV_GAP))
                         continue
+                    if g == INV_GEM_ALL_EAT:
+                        # 💗 시계 분홍 다이아 — 다 먹는다 (안 먹어지면 남은 것은 예전처럼 빠른 칸 차례)
+                        _fr = self._inv_gem_eat_all(anc, tag, P, L, T, cx, cy, big, grab, skip)
+                        if _fr == "stop":
+                            return done
+                        stick = None
+                        if _fr > 0:
+                            done += _fr
+                            oks[g] = oks.get(g, 0) + _fr
+                            nap(random.uniform(*INV_GEM_AFTER_NAP))
+                        else:
+                            skip.add(g)
+                        nap(random.uniform(*INV_GAP))
+                        continue
                     if g in (INV_GEM_EAT_GRP, INV_GEM_TEEN_EAT):
                         # ⚡ 10개 이하 다이아몬드 · 루비·사파이어(개수 상관없이) — 창을 기다리지 않고 그 칸을 빠르게 연달아 먹는다
                         _fr = self._inv_gem_eat_fast(anc, tag, P, L, T, cx, cy, big, grab,
@@ -44052,6 +44075,83 @@ class App(tk.Tk):
                   f"{time.time() - t0:.1f}초 · {why}")
         return n
 
+    def _inv_gem_eat_all(self, anc, tag, P, L, T, cx, cy, big, grab, skip):
+        """💗 시계 분홍 다이아몬드 칸(cx,cy) 을 **숫자가 줄어드는 동안** 계속 먹는다 → 먹은 수 · 'stop'.
+        누른 뒤 빛이 걷혀 그 칸을 다시 알아볼 때까지 보고, 개수 숫자가 바뀌었나로 센다."""
+        t0 = time.time()
+        kx, ky = _inv_k(big)
+
+        def num(img):
+            return _inv_ymask(img[cy + int(round(3 * ky)):cy + int(round(13 * ky)),
+                                  cx - int(round(8 * kx)):cx + int(round(18 * kx))])
+
+        def see(img):
+            return [x for x in (inv_find(img, only=INV_GEM_ALL_GRP, near=(cy, cx)) or [])
+                    if abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx and inv_has_clock(img, x[0], x[1])]
+
+        n, same = 0, 0
+        last = num(big)
+        why = "한 번에 누르는 한도"
+        # 🛡 지난번과 같은 칸에 같은 숫자로 두 번 더 돌아오면 안 먹어지는 것이다 (끝없이 누르지 않게)
+        prev = getattr(self, "_inv_all_prev", None)
+        again = 0
+        if prev is not None and prev[0] == (tag, cx // 10, cy // 10) and last.any() \
+                and int((prev[1] ^ last).sum()) <= INV_GEM_ALL_DIFF:
+            again = prev[2] + 1
+        self._inv_all_prev = ((tag, cx // 10, cy // 10), last, again)
+        if again >= 2:
+            skip.add(INV_GEM_ALL_EAT)
+            click_log(f"[아이템정리] {tag} 💗 시계 분홍 다이아 — 눌러도 숫자가 그대로다 → 그만")
+            return 0
+        for _i in range(INV_GEM_ALL_MAX):
+            if self._item_stop or not self._inv_hand_wait(tag):
+                return "stop"
+            self._inv_dbl(L + cx, T + cy)
+            nap(random.uniform(*INV_GEM_FAST_NAP))
+            if random.random() < INV_GEM_FAST_HUH[0]:
+                nap(random.uniform(*INV_GEM_FAST_HUH[1]))
+            b, hit, t1, win = None, [], time.time(), False
+            while not self._item_stop:
+                b = grab()
+                if b is None:
+                    break
+                win = inv_win_score(b, "inv_open", INV_TAB_BOX) < INV_WIN_MATCH
+                if win:
+                    break
+                hit = see(b)
+                if hit or time.time() - t1 > INV_GEM_ALL_SEE:
+                    break
+                nap(random.uniform(*INV_GEM_GLOW_POLL))
+            if self._item_stop:
+                return "stop"
+            if b is None:
+                why = "화면을 못 찍었다"
+                break
+            if win:
+                self._inv_last_grp = INV_GEM_ALL_EAT
+                self._inv_multi = False
+                r = self._inv_after(anc, tag, P, big, cx, cy)
+                if r == "stop":
+                    return "stop"
+                why = f"가방 위로 창이 떴다 ({r})"
+                break
+            if not hit:
+                n += 1                      # 마지막 하나 — 칸이 비었거나 옆 아이템이 들어왔다
+                why = "그 칸에 시계 분홍 다이아가 안 보인다 (다 먹었다)"
+                break
+            cur = num(b)
+            if int((cur ^ last).sum()) <= INV_GEM_ALL_DIFF:
+                same += 1
+                if same >= INV_GEM_ALL_SAME:
+                    skip.add(INV_GEM_ALL_EAT)
+                    why = f"{same}번 눌러도 숫자가 그대로다 (축복 충전 한도?) — 남은 것은 그대로"
+                    break
+                continue
+            same, last = 0, cur
+            n += 1
+        click_log(f"[아이템정리] {tag} 💗 시계 분홍 다이아를 먹었다 — {n}개 · {time.time() - t0:.1f}초 · {why}")
+        return n
+
     def _inv_gem_small_mark(self, tag, big, hits, skip, stick):
         """💎 다이아몬드 칸 중 **10개 이하**는 이름을 INV_GEM_EAT_GRP 로 바꿔 돌려준다 (두 번 눌러 먹는다).
         숫자가 안 보이는 칸은 **그 칸을 먹던 중일 때만** (stick) — 덮여서 숫자가 안 보인 큰 묶음을 먹지 않게."""
@@ -44087,6 +44187,11 @@ class App(tk.Tk):
                     click_log(f"[아이템정리] {tag} 🔴🔵 {h[2]} 칸 개수 — {why} → **개수와 상관없이 다 먹는다**")
                 out.append((h[0], h[1], INV_GEM_TEEN_EAT, h[3], h[4]))
                 continue
+            if h[2] in INV_GEM_ALL_GRP and INV_GEM_ALL_EAT not in skip and inv_has_clock(big, h[0], h[1]):
+                # 💗 시계 분홍 다이아 — 개수를 안 따진다. 덮였거나 못 본 칸만 둔다.
+                if inv_gem_small(big, h[1], h[0])[0] not in ("dim", "?"):
+                    out.append((h[0], h[1], INV_GEM_ALL_EAT, h[3], h[4]))
+                    continue
             if h[2] in INV_QS_GEM_GRP:
                 k, why = inv_gem_small(big, h[1], h[0])
                 near = bool(stick and stick[0] == INV_GEM_EAT_GRP and abs(h[1] - stick[1]) < 14 * kx
