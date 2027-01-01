@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 76
+APP_VERSION_N = 77
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -2618,16 +2618,17 @@ BAG_FULL_IMG   = "bag_full_msg"
 BAG_FULL_BOX   = (178, 0, 368, 50)    # 546x307 창의 글 자리
 BAG_FULL_MATCH = 0.75
 BAG_FULL_TICK  = (15.0, 25.0)         # 본 것이 있으면 시작할 수 있나 보는 간격 (화면 스레드 · 가벼운 일만)
-BAG_FULL_EACH  = (4.5, 6.5)           # 🪶 **한 번에 한 클라만** 이 간격으로 찍는다 — 한 바퀴 약 90초 (코어 하나의 1% 밑)
+BAG_FULL_EVERY = (170.0, 190.0)       # 🪶 **3분마다 한 번** 16클라를 훑는다 (2027-01-02 사용자: *"4초도 많다 … 3분마다 보게 해"*)
+BAG_FULL_EACH  = (0.3, 0.6)           # 훑을 때 클라 사이 (한꺼번에 몰아 찍지 않게)
 #    🌙 **절전 화면**에는 빨간 글이 없다 (2027-01-02 사용자: *"자동전투중 이게 떠잇지만 그아래에 경험치나 아데나가
 #       안올라 사냥하는 시간이 지나도"* · *"이거에 대한 부하가 걸리면안된다"*) → 아데나·경험치 자리의 점이
 #       그대로인데 시간만 흐르면 멈춘 것. 📏 사냥 중인 15클라는 3분 사이 전부 바뀌었다 (아데나 29점·경험치 6점 이상).
 BAG_STALL_SEC  = 8 * 60               # 이만큼 그대로면 멈춘 것
-BAG_STALL_TICKS = 3                   # 그동안 시간 표시가 이만큼은 바뀌어야 (화면이 살아 있다)
+BAG_STALL_TICKS = 2                   # 그동안 시간 표시가 이만큼은 바뀌어야 (화면이 살아 있다)
 BAG_STALL_MANY = 4                    # 이만큼 넘게 한꺼번에 멈추면 가방이 아니다 (점검·끊김) → 안 돌린다
 BAG_STALL_AUTO = 25                   # 주황 '자동 전투 중' 글 점 (깜박인다 — 한 번이라도 보이면)
-BAG_STALL_HOLD = 150                  # 멈춘 것을 알아낸 뒤 이만큼 더 본다 (다른 클라도 같이 멈췄나)
-BAG_FULL_KEEP  = 300                  # 본 지 이만큼 지난 것은 버린다 (다시 보면 또 적힌다)
+BAG_STALL_HOLD = 200                  # 멈춘 것을 알아낸 뒤 이만큼 더 본다 (다른 클라도 같이 멈췄나)
+BAG_FULL_KEEP  = 420                  # 본 지 이만큼 지난 것은 버린다 (다시 보면 또 적힌다)
 BAG_FULL_GAP   = 2 * 3600             # 같은 슬롯은 아무리 빨라도 이만큼 지나야 또 한다
 BAG_FULL_CLEAR = 600                  # 정리 뒤 글이 이만큼 안 보여야 '풀렸다' → 다음에 차면 또 한 번
 BAG_FULL_FILE  = os.path.join(LOCAL_DATA, "bag_full.json")
@@ -58513,18 +58514,20 @@ class App(tk.Tk):
             self.after(int(random.uniform(*BAG_FULL_TICK) * 1000), self._bagfull_tick)
 
     def _bagfull_loop(self):
-        """🪶 한 번에 **한 클라만** 찍어 본다 (누르지 않는다). 작업이 도는 동안·꺼 두면 아무것도 안 찍는다."""
-        si = 0
+        """🪶 **3분마다** 16클라를 한 번 훑는다 (누르지 않는다). 작업이 도는 동안·꺼 두면 안 찍는다."""
+        time.sleep(random.uniform(30.0, 60.0))
         while True:
-            time.sleep(random.uniform(*BAG_FULL_EACH))
             try:
-                if self._bagfull_on() and not self._press_busy():
+                for si in range(SCHED_SLOTS):
+                    if not self._bagfull_on() or self._press_busy():
+                        break
                     self._bagfull_look(si)
-                    si = (si + 1) % SCHED_SLOTS
+                    time.sleep(random.uniform(*BAG_FULL_EACH))
             except Exception as e:
                 if time.time() - getattr(self, "_bagfull_err", 0) > 600:
                     self._bagfull_err = time.time()
                     click_log(f"[가방가득] ⚠ 확인 실패 {e!r}")
+            time.sleep(random.uniform(*BAG_FULL_EVERY))
 
     def _bagfull_look(self, si):
         wins = self._client_hwnds_by_slot() or []
