@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 71
+APP_VERSION_N = 72
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -1128,7 +1128,7 @@ INV_BOX_LAST_PAD = (1, 2)               # 상자 훑기 — 처음 내려온 칸
 #    → 안 느는 상자를 먼저 다 깐 뒤, 위 셋만 따로 한 번 더 훑는다. 아직 못 잰 종류는 '안 느는 쪽' 에 둔다.
 INV_BOX_GROW     = ("box_trophy", "chest_blue", "chest_gold5")
 DAYA_OFF_NUM     = "#ff4d4d"       # 💎 다야 판 — 용던고고가 꺼진 칸의 수량 숫자 (2026-12-31 사용자: *"숫자를 빨간색으로"*)
-INV_QTY_MAX      = ("box_lucky",)      # 수량 창에서 [Max] 를 먼저 누르는 상자 (2026-12-31 사용자: *"항상 맥스로"*)
+INV_QTY_MAX      = ("box_lucky", "box_newyear")      # 수량 창에서 [Max] 를 먼저 누르는 상자 (2026-12-31 사용자: *"항상 맥스로"*)
 INV_QTY_CANCEL_DX = -74                  # [취소] = [모두 확인] 가운데에서 왼쪽으로 (📏 #12 확인 304 · 취소 213~251)
 INV_AUTO_ON      = True
 INV_AUTO_BTN_BOX = (400, 258, 506, 296)  # 결과 창 오른쪽 아래 단추 (모두 확인 · 재사용 · 자동 사용 · 중지)
@@ -1157,7 +1157,11 @@ INV_ELX_TIP_BOX  = (150, 120, 400, 165)  # 이름표 '퓨어 엘릭서' — 📏
 #    가방 칸을 한 번 눌러 고르고 → 빠른 칸을 눌러 올리고 → 아래로 짧게 끌어 자동 사용을 켠다 (첫째 칸과 같은 방법).
 #    그 칸에 **남은 숫자가 있으면** 건드리지 않는다 · 가방에서 두 번 눌러 먹지 않는다
 INV_QS2_ON       = True
-INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4, "qs_cube": 10, "qs_grow": 4}
+INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4, "qs_cube": 10, "qs_grow": 4, "qs_firework": 5}
+# 🎆 **새해맞이 폭죽** → 아랫줄 **5번째** (2027-01-01 #02 녹화 — 다 써서 흐려진 주문서 자리에 올렸다)
+#    그 칸이 **비었거나 흐릴 때만** 올린다. 📏 흐린 칸 밝기 130 · 살아 있는 칸 224~241
+INV_QS_FIRE_GRP  = "qs_firework"
+INV_QS_FIRE_BR   = 190
 # 🧪 **성장의 물약(10%)** 도 빠른 칸 **4번째** (2026-12-09 사용자 #07 녹화 rec9: *"성장의물약 (10%)짜리는 기존에 아이템을
 #    다 사용햇기 때문에 이걸 넣어줬어 기존에 아이템이 있으면 아래에 배치하지말고 다 쓰면 배치해줘"* · *"빠른칸 4번째에
 #    성장의 비약인가가 있어 … 다 쓰면은 성장의물약을 넣어주고 기존께 계속 사용중이면은 냅두고"*)
@@ -1166,7 +1170,7 @@ INV_QS2_SLOT     = {"qs_glu": 3, "qs_alch": 4, "qs_cube": 10, "qs_grow": 4}
 #      그래서 **그 칸에 성장의 물약 그림이 살아 있나** 를 따로 본다 (가방 그림을 빠른 칸에 댄다 — 다이아몬드와 같은 방법).
 #    📏 rec9 — 올린 뒤 그 칸 그림 0.86~0.95 · 밝기 242~251 / 올리기 전(다 쓴 비약) 0.27~0.48 · 밝기 163 /
 #       다른 화면 800장 그 칸 최고 0.70
-INV_QS2_TPL_LIVE = ("qs_grow",)
+INV_QS2_TPL_LIVE = ("qs_grow", "qs_firework")
 INV_QS2_TPL_MIN  = 0.80
 INV_QS2_TPL_COL  = 70.0
 # 🎲 **수호자의 행운 큐브 (이벤트)** → 오른쪽 아래 빠른 칸 줄 **4번째** (2026-12-02 사용자 #01 녹화 rec5 ·
@@ -1195,6 +1199,9 @@ INV_COIN_ROW_Y  = 160                   # 누를 세로 (칸 가운데)
 INV_COIN_GREEN  = 15                    # 초록 점이 이 이상이면 명예 코인 칸 (546 창 기준 · 창 넓이만큼 늘린다)
 INV_COIN_TIP_MATCH = 0.85               # 이름표 '명예 코인 상자' · '명예'
 INV_COIN_TIP_WAIT  = 1.8
+INV_COIN27_BOX     = (150, 138, 345, 175)   # 2027 코인 네 개가 놓이는 자리
+INV_COIN27_TIP_BOX = (120, 118, 270, 158)   # 첫째 칸 위 이름표 '명예 코인'
+INV_COIN27_MATCH   = 0.93
 INV_COIN_CANCEL = (235, 234)            # [취소]
 #   🎁 2026-11-19 사용자 #16 — *"초이스 상자 … 세 장 카드가 나오면 맨 앞에 카드를 선택해서 확인"* ·
 #      *"맨 앞에 카드 선택하고 아래 맥스 누르고 확인"*
@@ -1333,10 +1340,22 @@ INV_JD_NAP   = (0.20, 0.36)        # 두 번 누른 뒤 칸을 보기까지
 INV_JD_SEE   = 1.8                 # 먹은 직후 빛나는 동안 다시 보일 때까지 기다리는 시간
 INV_JD_SAME  = 4                   # 이만큼 연달아 아무 변화가 없으면 그만 (충전 한도 등)
 INV_JD_MAX   = 20                  # 한 번에 최대 몇 번
-INV_GEM_FAST_NAP  = (0.16, 0.30)  # 두 번 누른 뒤 칸을 다시 보기까지 (전 0.30~0.55 · 2026-12-10 사용자: 좀 빨리 — 실수 없는 한도의 50~70%)
+# ⚡ **늘 먹는 것은 같은 길로 빨리** (2027-01-01 사용자: *"항상 먹는거는 좀 빨리 먹어줘 드래곤의다이아몬드나
+#    물약같은거는 빠르게 먹고 넘어가주라"* — 창을 3.5초 기다리던 길은 한 개 3~4초였다)
+#    🎲 *"기계처럼 후다다다닥 … 랜덤시간을 좀 확실히"* → 간격 폭을 넓게 · 가끔 멈칫. 🚫 폭을 좁히지 말 것.
+INV_FAST_GRPS  = (INV_JD_GRP, "holy_water", "xmas_water", "food_soup", "food_tteok", "bead_red", "bead_red2",
+                  "bead_gold", "bead_gold2", "potion_blue", "bottle_red")
+INV_FAST_WAITS = ("holy_water", "xmas_water", "food_soup")   # 재사용 대기가 있다 — 쉬어 가며 오래 기다린다
+INV_FAST_NAP   = (0.18, 0.55)          # 두 번 누른 뒤 칸을 보기까지 (매번 다르게)
+INV_FAST_HUH   = (0.10, (0.35, 1.10))  # 가끔 멈칫 (확률, 초)
+INV_FAST_WAIT_NAP  = (0.50, 1.20)      # 재사용 대기 — 안 먹어졌으면 이만큼 더
+INV_FAST_WAIT_SAME = 16                # 재사용 대기 — 이만큼 연달아 안 바뀌면 그만
+INV_FAST_MAX   = 30                    # 한 번에 최대 몇 번 (남으면 다시 훑어서 이어 먹는다)
+INV_GEM_FAST_NAP  = (0.14, 0.45)  # 두 번 누른 뒤 칸을 다시 보기까지 (전 0.30~0.55 · 2026-12-10 사용자: 좀 빨리 — 실수 없는 한도의 50~70%)
 INV_GEM_FAST_HUH  = (0.06, (0.25, 0.55))   # 가끔 멈칫 (확률, 초) — 사람처럼 (전 8% · 0.3~0.7)
 INV_GEM_AFTER_NAP = (0.9, 1.6)    # 연달아 먹은 뒤 다음 아이템까지 (2026-12-10 — 바로 다음 상자가 안 열렸다)
-INV_GEM_GLOW_NAP  = (0.38, 0.58)  # 먹은 칸이 빛나서 그림이 안 맞을 때 한 번 쉬고 다시 본다 (전 0.45~0.70)
+INV_GEM_GLOW_POLL = (0.07, 0.16)  # 먹은 칸이 빛나는 동안 이 간격으로 본다 (2027-01-01 — 빛이 걷히면 바로 다음)
+INV_GEM_GLOW_NAP  = (0.80, 1.15)  # 먹은 칸이 빛나서 그림이 안 맞을 때 한 번 쉬고 다시 본다 (전 0.45~0.70)
 #   📏 2026-12-10 실측 — 한 개에 약 2초 (#08 루비 9개 18.2초): 가방 전체 훑기(inv_find)가 한 번에 0.43초 ·
 #      빛남 때문에 두 번 훑는 일이 잦았다 → 이제 **그 칸 둘레만** 그 종류 그림으로 본다 (몇 ms) ·
 #      누르기 전에도 그 칸이 아직 그 다이아몬드인지 본다 (늦게 밀려 들어온 다른 물건을 두 번 누르지 않게)
@@ -8664,6 +8683,19 @@ def inv_qs_tpl_live(big, slot, grp):
         return (best >= INV_QS2_TPL_MIN and col <= INV_QS2_TPL_COL and br >= INV_QS_LIVE_BR), best, col, br
     except Exception:
         return None, -1.0, 999.0, -1.0
+
+
+def inv_qs_br(big, slot=1):
+    """빠른 칸 n번째 그림 자리의 밝기(95%) — 흐림·빈칸 ≈130 / 살아 있음 ≥220 (-1 = 못 봄)."""
+    import numpy as np
+    try:
+        kx, ky = _inv_k(big)
+        x = INV_QS[0] + INV_QS_STEP * (slot - 1)
+        y = INV_QS[1]
+        a = big[int((y - 12) * ky):int((y + 9) * ky), int((x - 12) * kx):int((x + 13) * kx)]
+        return float(np.percentile(a.max(axis=2), 95)) if a.size else -1.0
+    except Exception:
+        return -1.0
 
 
 def inv_qs_count(big, slot=1):
@@ -41716,6 +41748,19 @@ class App(tk.Tk):
                 cy, cx, g, v, col = hs[0]
                 if not self._inv_hand_wait(tag):
                     return "stop"
+                if g in INV_FAST_GRPS:
+                    _jr = self._inv_jd_eat(anc, tag, P, L, T, cx, cy, b, grab, grp=g)
+                    if _jr == "stop":
+                        return "stop"
+                    done += _jr[0]
+                    eat_n[0] += _jr[0]
+                    oks[g] = oks.get(g, 0) + _jr[0]
+                    fails[g] = 0 if _jr[0] else fails.get(g, 0) + 1
+                    if fails[g] >= 2 or (_jr[1] and g not in INV_FAST_WAITS):
+                        skip.add(g)
+                        click_log(f"[아이템정리] {tag} 🥇 {g} 는 **안 먹어진다** — 이 클라에서는 건너뛰고 다른 것을 한다")
+                    nap(random.uniform(*INV_GAP))
+                    continue
                 self._inv_last_grp = g
                 self._inv_multi = False
                 self._inv_dbl(L + cx, T + cy)
@@ -41856,6 +41901,13 @@ class App(tk.Tk):
                 elif _cl is None:
                     skip.add(_g2)
                     click_log(f"[아이템정리] {tag} 🎲 빠른 칸 큐브 자리를 못 봤다 — 이번엔 큐브를 건드리지 않는다")
+                continue
+            if _g2 == INV_QS_FIRE_GRP:
+                _fb = inv_qs_br(big, _sl)
+                if _fb < 0 or _fb >= INV_QS_FIRE_BR:
+                    skip.add(_g2)
+                    click_log(f"[아이템정리] {tag} 🎆 빠른 칸 {_sl}번째에 **쓰는 것이 있다** (밝기 {_fb:.0f}) "
+                              f"— 폭죽을 올리지 않는다")
                 continue
             if _sl not in _qs2_busy:
                 _c2 = inv_qs_count(big, _sl)
@@ -42135,18 +42187,18 @@ class App(tk.Tk):
                             done += 1
                         nap(random.uniform(*INV_GAP))
                         continue
-                    if g == INV_JD_GRP:
-                        # 🔋 충전석 — 창을 기다리지 않고 연달아
-                        _jr = self._inv_jd_eat(anc, tag, P, L, T, cx, cy, big, grab)
+                    if g in INV_FAST_GRPS:
+                        # ⚡ 충전석·성수·물약·스프·떡국 — 창을 기다리지 않고 연달아
+                        _jr = self._inv_jd_eat(anc, tag, P, L, T, cx, cy, big, grab, grp=g)
                         if _jr == "stop":
                             return done
                         done += _jr[0]
                         oks[g] = oks.get(g, 0) + _jr[0]
                         stick = None
                         fails[g] = 0 if _jr[0] else fails.get(g, 0) + 1
-                        if _jr[1] or fails[g] >= 2:
+                        if fails[g] >= 2 or (_jr[1] and g not in INV_FAST_WAITS):
                             skip.add(g)
-                            click_log(f"[아이템정리] {tag} ⏭ 충전석이 안 먹어진다 — 이 클라에서 더 누르지 않는다")
+                            click_log(f"[아이템정리] {tag} ⏭ {g} 가 안 먹어진다 — 이 클라에서 더 누르지 않는다")
                         nap(random.uniform(*INV_GAP))
                         continue
                     if g in (INV_GEM_EAT_GRP, INV_GEM_TEEN_EAT):
@@ -43824,16 +43876,20 @@ class App(tk.Tk):
         click_log(f"[아이템정리] 🚫 {tag} 가방을 다시 못 열었다 — 이 클라는 여기서 끝낸다 · 화면 {p}")
         return False
 
-    def _inv_jd_eat(self, anc, tag, P, L, T, cx, cy, big, grab):
-        """🔋 그 칸의 충전석을 없어질 때까지 연달아 먹는다 → (먹은 수, 안 먹어짐?) · 'stop'."""
+    def _inv_jd_eat(self, anc, tag, P, L, T, cx, cy, big, grab, grp=INV_JD_GRP):
+        """⚡ 그 칸의 먹는 것(충전석·성수·물약·스프·떡국 = grp)을 없어질 때까지 연달아 먹는다
+        → (먹은 수, 안 먹어짐?) · 'stop'. **누르기 직전마다 그 칸이 grp 인지 본다.**"""
         import numpy as np
         t0 = time.time()
         kx = big.shape[1] / float(INV_BASE_W)
         h = int(14 * kx)
+        nm = "🔋 충전석" if grp == INV_JD_GRP else f"⚡ {grp}"
+        waits = grp in INV_FAST_WAITS
+        lim = INV_FAST_WAIT_SAME if waits else INV_JD_SAME
 
         def here(b):
             return any(abs(o[1] - cx) < 14 * kx and abs(o[0] - cy) < 14 * kx
-                       for o in (inv_find(b, only={INV_JD_GRP}, near=(cy, cx)) or []))
+                       for o in (inv_find(b, only={grp}, near=(cy, cx)) or []))
 
         def diff(a, b):
             d = np.abs(a[cy - h:cy + h, cx - h:cx + h].astype(np.float32)
@@ -43843,26 +43899,26 @@ class App(tk.Tk):
             return d >= 6.0 or n >= 1.0
 
         before, n, same, stuck, why = big, 0, 0, False, "다 먹었다"
-        for _i in range(INV_JD_MAX):
+        for _i in range(INV_JD_MAX if grp == INV_JD_GRP else INV_FAST_MAX):
             if self._item_stop:
                 return "stop"
             if not self._inv_hand_wait(tag):
                 return "stop"
             self._inv_dbl(L + cx, T + cy)
-            nap(random.uniform(*INV_JD_NAP))
-            if random.random() < INV_GEM_FAST_HUH[0]:
-                nap(random.uniform(*INV_GEM_FAST_HUH[1]))      # 가끔 멈칫 (사람처럼)
+            nap(random.uniform(*INV_FAST_NAP))
+            if random.random() < INV_FAST_HUH[0]:
+                nap(random.uniform(*INV_FAST_HUH[1]))          # 가끔 멈칫 (사람처럼)
             changed, seen, b, t1 = False, False, None, time.time()
             while time.time() - t1 < INV_JD_SEE and not self._item_stop:
                 b = grab()
                 if b is None:
                     break
                 if inv_win_score(b, "inv_open", INV_TAB_BOX) < INV_WIN_MATCH:
-                    self._inv_last_grp, self._inv_multi = INV_JD_GRP, False
+                    self._inv_last_grp, self._inv_multi = grp, False
                     r = self._inv_after(anc, tag, P, before, cx, cy)      # 가방 위에 뜬 창 — 늘 하던 대로
                     if r == "stop":
                         return "stop"
-                    click_log(f"[아이템정리] {tag} 🔋 충전석을 먹다 창이 떴다 ({r}) — {n}개까지")
+                    click_log(f"[아이템정리] {tag} {nm} — 먹다가 창이 떴다 ({r}) · {n}개까지")
                     return (n, False)
                 changed = changed or diff(before, b)
                 if here(b):
@@ -43875,12 +43931,14 @@ class App(tk.Tk):
             else:
                 same += 1
             if not seen:
-                break                                           # 그 칸에 충전석이 없다 — 더 누르지 않는다
-            if same >= INV_JD_SAME:
-                stuck, why = True, f"{same}번 연달아 안 바뀐다 (충전 한도?)"
+                break                                           # 그 칸에 그것이 없다 — 더 누르지 않는다
+            if same >= lim:
+                stuck, why = True, f"{same}번 연달아 안 바뀐다 (재사용 대기·한도?)"
                 break
+            if not changed and waits:
+                nap(random.uniform(*INV_FAST_WAIT_NAP))         # 재사용 대기 — 조금 더 쉬고 다시
             before = b
-        click_log(f"[아이템정리] {tag} 🔋 충전석을 **연달아** 먹었다 — {n}번 · {time.time() - t0:.1f}초 · {why}")
+        click_log(f"[아이템정리] {tag} {nm} — **연달아** 먹었다 · {n}번 · {time.time() - t0:.1f}초 · {why}")
         return (n, stuck)
 
     def _inv_gem_eat_fast(self, anc, tag, P, L, T, cx, cy, big, grab, teen=False):
@@ -43965,9 +44023,12 @@ class App(tk.Tk):
                    and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
             if not hit:
                 # 📏 먹은 칸은 잠깐 빛난다(녹화 rec6) — 그림이 안 맞을 수 있다 → 한 번 쉬고 다시 본다
-                nap(random.uniform(*INV_GEM_GLOW_NAP))
-                b3 = grab()
-                if b3 is not None:
+                _t1, _gw = time.time(), random.uniform(*INV_GEM_GLOW_NAP)
+                while not hit and time.time() - _t1 < _gw and not self._item_stop:
+                    nap(random.uniform(*INV_GEM_GLOW_POLL))
+                    b3 = grab()
+                    if b3 is None:
+                        break
                     b = before = b3
                     hit = [x for x in (inv_find(b, only=_grp, near=(cy, cx)) or []) if x[2] in _grp
                            and abs(x[1] - cx) < 14 * kx and abs(x[0] - cy) < 14 * kx]
@@ -44529,9 +44590,42 @@ class App(tk.Tk):
                   f"모두 확인 ({v:.2f})")
         return "ok"
 
+    def _inv_coin27_pick(self, anc, tag, P, b):
+        """🪙 2027 코인 네 가지 선택 창(2027-01-01 #02) → **첫째 = 명예 코인** 을 누르고 이름표까지 본다.
+        → None(그 창이 아니다) · 'ok' · 'cancel' · 'stop'."""
+        if inv_win_score(b, "inv_choice", INV_CHOICE_BOX) < INV_WIN_MATCH:
+            return None              # 「원하는 보상을 선택해 주세요」 창에서만 (「보 상」 창의 코인 줄도 0.97 로 닮았다)
+        v, _x, _y, col = inv_tpl_find(b, "inv_coin27_row", INV_COIN27_BOX)
+        if v < INV_COIN27_MATCH or col > 20:
+            return None
+        if not self._inv_hand_wait(tag):
+            return "stop"
+        click_at(*P(INV_CHOICE_PICK))
+        t0, tv, b2 = time.time(), -1.0, None
+        while time.time() - t0 < INV_COIN_TIP_WAIT:
+            nap(random.uniform(0.08, 0.16))
+            b2 = grab_window(anc)
+            tv = inv_tpl_find(b2, "inv_coin27_tip", INV_COIN27_TIP_BOX)[0]
+            if tv >= INV_COIN_TIP_MATCH:
+                break
+        if tv < INV_COIN_TIP_MATCH:
+            p = self._inv_shot(b2 if b2 is not None else b, tag, "coin27")
+            click_log(f"[아이템정리] 🚫 {tag} 🪙 2027 코인 선택 — 누른 칸 이름이 '명예 코인' 으로 안 보인다 "
+                      f"({tv:.2f}) → **[취소]** · 화면 {p}")
+            if not self._inv_hand_wait(tag):
+                return "stop"
+            click_at(*P(INV_COIN_CANCEL))
+            nap(random.uniform(*INV_SHUT_NAP))
+            return "cancel"
+        click_log(f"[아이템정리] {tag} 🪙 2027 코인 선택 — **명예 코인** (창 {v:.2f} · 이름표 {tv:.2f})")
+        return "ok"
+
     def _inv_coin_pick(self, anc, tag, P, b):
         """🪙 명예 코인 Choice 창이면 **초록 테두리 칸**을 누르고 이름표까지 본다.
         → None(카드 Choice — 평소 길) · 'ok' · 'cancel'(취소하고 나왔다) · 'stop'."""
+        _r27 = self._inv_coin27_pick(anc, tag, P, b)
+        if _r27 is not None:
+            return _r27
         sl = inv_coin_slots(b)
         boxes = [x for x in sl if x[2] >= 6]
         last = getattr(self, "_inv_last_grp", None)
