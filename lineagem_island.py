@@ -2373,19 +2373,21 @@ def slots_in_dungeon(slots, keys=None, only=None, match=None):
        `self.after` 틱에서 부르지 말 것 (창이 멈춘다)."""
     out = {}
     try:
+        from concurrent.futures import ThreadPoolExecutor
         if keys is None:
             keys = [d["key"] for d in DUNGEONS[:4]] + [TOWN_KEY]
         thr = INSIDE_MATCH if match is None else match
-        for si, slot in enumerate(slots or []):
+        def one(item):
+            si, slot = item
             if not isinstance(slot, dict):
-                continue
+                return None
             anc = IslandApp._slot_anchor(slot)
             if not anc:
-                continue
+                return None
             _inf = {}
             sv = place_scores(keys, anc, _inf)
             if not sv:
-                continue
+                return None
             _g = _inf.get("green", -1)
             r = sorted(sv.items(), key=lambda kv: -kv[1])
             t, v = r[0]
@@ -2399,11 +2401,16 @@ def slots_in_dungeon(slots, keys=None, only=None, match=None):
                     _ok, _zv, _zg = inside_awake(_inf["big"])
                     _rec = slot_dun_get(si, fresh=INSIDE_AWAKE_FRESH) if _ok else None
                     if _rec and _rec[0] in keys and _rec[0] != TOWN_KEY and (not only or _rec[0] == only):
-                        out[si] = (_rec[0], 0.0, 0.0)
-                continue
+                        return (si, (_rec[0], 0.0, 0.0))
+                return None
             if only and t != only:
-                continue
-            out[si] = (t, float(v), float(rat))
+                return None
+            return (si, (t, float(v), float(rat)))
+
+        with ThreadPoolExecutor(max_workers=PLACE_SCAN_THREADS) as ex:
+            for got in ex.map(one, list(enumerate(slots or []))):
+                if got:
+                    out[got[0]] = got[1]
     except Exception:
         pass
     return out
@@ -2440,6 +2447,25 @@ def place_tm(cut, t):
     return v
 
 
+_PLACE_TPL = {}          # {파일: (고친 시각, 그림)} — 장소 그림을 클라마다 다시 읽지 않는다
+PLACE_SCAN_THREADS = 8    # 🧭 16클라를 이만큼씩 같이 본다 (한 줄로 보면 2초)
+
+
+def place_tpl(p):
+    """장소 그림 한 장 (없으면 None). 파일이 바뀌면 다시 읽는다."""
+    import cv2, numpy as np
+    try:
+        mt = os.path.getmtime(p)
+    except OSError:
+        return None
+    got = _PLACE_TPL.get(p)
+    if got and got[0] == mt:
+        return got[1]
+    t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+    _PLACE_TPL[p] = (mt, t)
+    return t
+
+
 def place_scores(keys, anchor, info=None):
     """🧭 **한 캡처로 여러 던전을 겨룬다** → `{던전: 점수}` (못 찍으면 `{}`).
 
@@ -2470,10 +2496,7 @@ def place_scores(keys, anchor, info=None):
         for key in keys:
             best, bn = -1.0, -1
             for n in range(PLACE_MAX):
-                p = place_img_path(key, n)
-                if not os.path.exists(p):
-                    continue
-                t = cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+                t = place_tpl(place_img_path(key, n))
                 if (t is None or cut.shape[0] < t.shape[0]
                         or cut.shape[1] < t.shape[1]):
                     continue

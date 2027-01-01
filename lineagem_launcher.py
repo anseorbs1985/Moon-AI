@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 73
+APP_VERSION_N = 74
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -692,6 +692,7 @@ NIGHT_INSIDE_TTL = 40
 #    16클라를 찍는 데 약 1.2초(백그라운드 스레드) — 30초마다면 한 코어의 4%.
 #    🚫 판이 안 보이거나(접힘·최소화) 작업이 도는 중이면 훑지 않는다 → 평소 부하 0.
 NIGHT_INSIDE_TICK = 30000
+NIGHT_INSIDE_TICK_MINI = 6000   # ⚡ 미니 판을 옆에 펼쳐 둔 동안은 6초마다 (2027-01-02 — 훑기가 2초→0.45초)
 MANY_MIN  = 2    # 다수결 — 같은 던전에 **이만큼은** 있어야 믿는다
 # 🧭 다수결에 **한 표**로 세는 기준 (2026-11-12). 예전에는 `PLACE_MATCH`(0.75)였는데
 #    **기린 마을이 악몽의섬 0.86** 으로 읽혀 표가 통째로 오염됐다 —
@@ -16457,6 +16458,7 @@ class App(tk.Tk):
             bg="#117864", fg="white", activebackground="#0e6251", 
             width=11, height=1, pady=5, command=self._night_win_toggle)
         self._night_wbtn.pack(anchor="n", pady=(4, 0))
+        self._night_wbtn.bind("<Enter>", lambda _e: self._night_scan_soon(), add="+")
         tk.Frame(_dun, height=3).pack()
 
         # 🚫 **키우지 않는다** — 클라 옆 빈 자리가 150px 남짓이라
@@ -22885,14 +22887,28 @@ class App(tk.Tk):
 
         🚫 안 보이면 즉시 빠진다 (부하 0). 작업이 도는 중에도 훑지 않는다.
         ⚠ 화면을 긁는 일은 `_night_scan_inside` 의 **백그라운드 스레드**가 한다."""
+        gap = NIGHT_INSIDE_TICK
         try:
-            if (self._night_panel_seen() and not self._is_busy()
-                    and not self._island_running()):
+            mini = self._night_detached()
+            if mini:
+                gap = NIGHT_INSIDE_TICK_MINI
+            # ⚡ 미니를 펼쳐 둔 동안은 섬 실행기가 돌아도 본다 (화면만 찍는다 — 누르지 않는다)
+            if self._night_panel_seen() and (
+                    (mini and not getattr(self, "_busy_task", None))
+                    or (not self._is_busy() and not self._island_running())):
                 self._night_scan_inside(quiet=True)
         except Exception:
             pass
         finally:
-            self.after(NIGHT_INSIDE_TICK, self._night_inside_tick)
+            self.after(gap, self._night_inside_tick)
+
+    def _night_scan_soon(self):
+        """⚡ 지금 바로 훑는다 (마우스를 올렸을 때 · 판을 다시 올렸을 때) — 방금 봤으면 안 본다."""
+        try:
+            if time.time() - getattr(self, "_night_inside_at", 0) > 2.0:
+                self._night_scan_inside(quiet=True)
+        except Exception:
+            pass
 
     def _night_scan_inside(self, quiet=False, then=None):
         """🧭 **지금 어느 슬롯이 던전 안인가** 를 훑어 버튼에 보여준다.
@@ -23102,10 +23118,17 @@ class App(tk.Tk):
             _m = 0.0
         if _m != getattr(self, "_night_sync_mtime", None):
             self._night_sync_mtime = _m
-        self.after(1000, self._night_sync_tick)
+        self._night_sync_arm()
+
+    def _night_sync_arm(self):
+        """1초 확인은 **하나만** 건다. 🚨 2027-01-02 — 다시 그릴 때마다 `after` 를 새로 걸어
+        30초마다 반복이 하나씩 늘었고(하루면 수천 개) 오래 켜 둘수록 화면이 느려졌다."""
+        if not getattr(self, "_night_sync_job", None):
+            self._night_sync_job = self.after(1000, self._night_sync_tick)
 
     def _night_sync_tick(self):
         """반복 파일이 바뀌었을 때만 슬롯 버튼을 다시 그린다."""
+        self._night_sync_job = None
         # 📅 완료 기록(island_done.json)이 바뀌었으면 — 지금 탭의 던전이 다 끝났나 본다.
         #    섬 실행기가 슬롯이 끝날 때마다 그 파일을 쓴다. 여기서는 **시각만** 본다.
         try:
@@ -23130,8 +23153,7 @@ class App(tk.Tk):
         if _m != getattr(self, "_night_sync_mtime", None):
             self._night_sync_mtime = _m
             self._refresh_night_btns()
-            return                      # _refresh_night_btns 가 다음 tick 을 건다
-        self.after(1000, self._night_sync_tick)
+        self._night_sync_arm()
 
     def _night_week_start(self):
         """런처가 켜지면 주간 자동 초기화 감시를 시작한다 (한 번만)."""
@@ -23733,16 +23755,32 @@ class App(tk.Tk):
                 #   🏝 **미니 판으로 연 것** — 실행이 끝나면 스스로 닫는다
                 self._night_by_mini = True
                 self._night_mini_ran = False
-                self._night_detach()
-                self.after(80, self._night_place_beside)
-                # 🧭 열자마자 '실행중' 을 다시 본다 (약 1초 · 백그라운드)
-                self.after(350, lambda: self._night_scan_inside(quiet=True))
+                # ⚡ 투명하게 떼고 → 옆 자리에 놓고 → 한 번에 보인다 (2027-01-02 — 제자리에 떴다가 옮겨 갔다)
+                self._night_detach(hidden=True)
+                self.after(30, self._night_show_beside)
+                self.after(600, lambda: self._night_alpha(1.0))   # 어떤 일이 있어도 보이게
+                self._night_scan_soon()          # 🧭 '실행중' 은 누르는 순간부터 본다
                 self.after(200, lambda: self.status.set(
                     "🏝 섬/던전 미니 판을 옆에 열었습니다 "
                     "(다시 누르거나 ✕ 로 닫으면 메인런처로 돌아갑니다)"))
         except Exception as e:
             self.status.set(f"🏝 슬롯판 열기 실패: {e}")
         self.after(140, self._night_wbtn_sync)
+
+    def _night_alpha(self, a):
+        p = getattr(self, "_night_panel", None)
+        try:
+            if p is not None and p.winfo_exists() and self._night_detached():
+                self.tk.call("wm", "attributes", p._w, "-alpha", a)
+        except Exception:
+            pass
+
+    def _night_show_beside(self):
+        """⚡ 투명한 판을 옆 자리에 놓고 바로 보인다."""
+        try:
+            self._night_place_beside()
+        finally:
+            self._night_alpha(1.0)
 
     def _night_wbtn_sync(self):
         """🏝 버튼 글자를 지금 상태에 맞춘다 (◀ 닫힘 · ▶ 열림)."""
@@ -23811,7 +23849,7 @@ class App(tk.Tk):
         except Exception as e:
             click_log(f"[슬롯판] ⚠ 자리잡기 실패 — {e}")
 
-    def _night_detach(self, x=None, y=None, front_only=False):
+    def _night_detach(self, x=None, y=None, front_only=False, hidden=False):
         """판을 독립 창으로 뗀다 — **보이던 그 자리에 그대로** 뜬다.
 
         (2026-09-30 사용자 지시) *"판을 떼면 그 자리에서 그대로 떼져야지, 왜 위로
@@ -23829,6 +23867,8 @@ class App(tk.Tk):
                 x, y = p.winfo_rootx(), p.winfo_rooty()
             x, y = int(x), int(y)
             self.tk.call("wm", "manage", p._w)
+            # 부르는 쪽이 자리를 잡고 보이겠다고 한 때만 투명하게 (아니면 늘 보이게)
+            self.tk.call("wm", "attributes", p._w, "-alpha", 0.0 if hidden else 1.0)
             self.tk.call("wm", "title", p._w, "🏝 슬롯판 (던전 4개)")
             self.tk.call("wm", "geometry", p._w, f"+{x}+{y}")
             # 테두리·제목줄 때문에 어긋난 만큼 보정 → 판 내용이 **원래 자리**에 남는다
@@ -23844,6 +23884,9 @@ class App(tk.Tk):
             self.tk.call("wm", "protocol", p._w, "WM_DELETE_WINDOW",
                          self.register(self._night_attach))
             p.bind("<Configure>", self._night_detach_moved, add="+")
+            if not getattr(self, "_night_map_bound", False):      # 최소화했다 올리면 바로 훑는다
+                self._night_map_bound = True
+                p.bind("<Map>", lambda e: e.widget is p and self._night_scan_soon(), add="+")
             # 🙋 사용자가 판을 **누르면(또는 포커스가 가면) 앞에 그대로 둔다**
             #    (2026-10-03: "내가 클릭해서 맨 앞으로 하면 앞으로 유지해줘야지")
             #    ⚠ Toplevel 에 건 bind 는 **자식 위젯 클릭에도 울린다** — 여기서는
