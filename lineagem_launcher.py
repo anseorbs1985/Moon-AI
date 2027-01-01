@@ -98,7 +98,7 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 74
+APP_VERSION_N = 75
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -2607,6 +2607,45 @@ def xreg_price(big, ten_ok=False):
 def xreg_min5(nm):
     """🔢 5개 미만이면 올리지 않는 아이템인가."""
     return any(nm.startswith(k) for k in XREG_MIN5)
+
+
+# 🎒 **가방 칸이 꽉 찬 클라는 그 슬롯만 아이템정리를 한 번** (2027-01-02 사용자: *"저러면 아이템정리를 저
+#    슬롯만 한번 해줘야해"* · #07 실제 화면). 알아보는 것 = 위쪽에 흐르는 빨간 글
+#    "소지품이 가득 차서 공격 및 스킬을 사용할 수 없습니다" (빨간 점만 남겨 맞춘다 — 바닥이 달라도 같다).
+#    ⚠ 무게만 넘친 것(빨간 80% 표시)은 보지 않는다 — 아이템정리로 안 가벼워진다.
+BAG_FULL_ON    = True
+BAG_FULL_IMG   = "bag_full_msg"
+BAG_FULL_BOX   = (178, 0, 368, 50)    # 546x307 창의 글 자리
+BAG_FULL_MATCH = 0.75
+BAG_FULL_TICK  = (35.0, 55.0)         # 이 간격으로 16클라를 찍어 본다 (누르지 않는다)
+BAG_FULL_KEEP  = 300                  # 본 지 이만큼 지난 것은 버린다 (다시 보면 또 적힌다)
+BAG_FULL_GAP   = 2 * 3600             # 같은 슬롯은 아무리 빨라도 이만큼 지나야 또 한다
+BAG_FULL_CLEAR = 600                  # 정리 뒤 글이 이만큼 안 보여야 '풀렸다' → 다음에 차면 또 한 번
+BAG_FULL_FILE  = os.path.join(LOCAL_DATA, "bag_full.json")
+
+
+def bag_full_score(big):
+    """🎒 '소지품이 가득 차서…' 빨간 글 점수 (-1 = 못 봄)."""
+    try:
+        import cv2
+        import numpy as np
+        t = cv2.imdecode(np.fromfile(os.path.join(IMG_DIR, BAG_FULL_IMG + ".png"), np.uint8),
+                         cv2.IMREAD_GRAYSCALE)
+        if t is None or big is None:
+            return -1.0
+        H, W = big.shape[:2]
+        if (W, H) != (546, 307):
+            if abs(W / float(H) - 546 / 307.0) > 0.05:
+                return -1.0
+            big = cv2.resize(big, (546, 307), interpolation=cv2.INTER_AREA)
+        x0, y0, x1, y1 = BAG_FULL_BOX
+        a = big[y0:y1, x0:x1].astype(int)
+        m = ((a[..., 2] >= 140) & (a[..., 1] <= 60) & (a[..., 0] <= 60)).astype(np.uint8) * 255
+        if int((m > 0).sum()) < 60:
+            return 0.0
+        return float(cv2.matchTemplate(m, t, cv2.TM_CCOEFF_NORMED).max())
+    except Exception:
+        return -1.0
 
 
 def xreg_cell_multi(big, cx, cy):
@@ -14024,6 +14063,7 @@ class App(tk.Tk):
         if not load_local().get("is_main"):                 # 📢 메인 🔄 신호 듣기 (로컬만)
             self.after(int(random.uniform(40, 70) * 1000), self._update_signal_tick)
         self.after(30000, self._claude_idle_minimize_tick)  # 3분 무입력 시 클로드 앱 최소화
+        self.after(45000, self._bagfull_tick)               # 🎒 가방이 꽉 찬 클라 → 그 슬롯만 아이템정리
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     def _on_close(self):
@@ -40057,6 +40097,16 @@ class App(tk.Tk):
             font=("맑은 고딕", 8), bg="#5d4c06", fg="white", width=18,
             command=self._group_copy_item).pack(side="left", padx=(8,0))
 
+        # 🎒 가방이 꽉 찬 클라를 스스로 정리 (끄고 켜기)
+        bf = tk.BooleanVar(value=bool(self.cfg.get("bag_full_on", True)))
+
+        def _bf():
+            self.cfg["bag_full_on"] = bool(bf.get())
+            save_cfg(self.cfg)
+            self.status.set("🎒 가방이 가득 차면 자동 정리 — " + ("켬" if bf.get() else "끔"))
+        tk.Checkbutton(parent, text="🎒 가방이 가득 차면 그 클라만 한 번 자동 정리", variable=bf,
+                       command=_bf, font=("맑은 고딕", 8, "bold"), fg="#7d6608").pack(anchor="w", padx=4)
+
         # 단축키 (연속클릭과 동일 방식 — ON/OFF + 키 지정)
         hk = tk.Frame(parent); hk.pack(pady=2)
         self._item_toggle_btn = tk.Button(hk, text="ON" if self._item_on else "OFF",
@@ -58371,6 +58421,105 @@ class App(tk.Tk):
             self._herox_hid = False
 
     # ── 💧 물약 0개 상시 감시 — 그 슬롯만 다시 돌린다 ─────────────────────
+    def _bagfull_state(self):
+        st = getattr(self, "_bagfull_st", None)
+        if st is None:
+            try:
+                st = json.load(io.open(BAG_FULL_FILE, encoding="utf-8")) or {}
+            except Exception:
+                st = {}
+            self._bagfull_st = st
+        return st
+
+    def _bagfull_save(self):
+        try:
+            os.makedirs(os.path.dirname(BAG_FULL_FILE), exist_ok=True)
+            with io.open(BAG_FULL_FILE, "w", encoding="utf-8") as f:
+                f.write(json.dumps(self._bagfull_state(), ensure_ascii=False))
+        except Exception:
+            pass
+
+    def _bagfull_tick(self):
+        """🎒 가방 칸이 꽉 찬 클라를 찾아 **그 슬롯만** 아이템정리 한 번. 보는 것은 스레드, 시작은 여기서."""
+        try:
+            if BAG_FULL_ON and self.cfg.get("bag_full_on", True):
+                self._bagfull_act()
+                if not getattr(self, "_bagfull_scanning", False):
+                    self._bagfull_scanning = True
+                    threading.Thread(target=self._bagfull_scan, daemon=True).start()
+        except Exception as e:
+            click_log(f"[가방가득] ⚠ {e!r}")
+        finally:
+            self.after(int(random.uniform(*BAG_FULL_TICK) * 1000), self._bagfull_tick)
+
+    def _bagfull_scan(self):
+        """16클라를 찍어 빨간 글이 있나 본다 (누르지 않는다)."""
+        try:
+            hit = getattr(self, "_bagfull_hit", None)
+            if hit is None:
+                hit = self._bagfull_hit = {}
+            st = self._bagfull_state()
+            dirty = False
+            for si, w in enumerate(self._client_hwnds_by_slot() or []):
+                if not w:
+                    continue
+                L, T, R, B = w[0], w[1], w[2], w[3]
+                v = bag_full_score(grab_window((L + (R - L) // 2, T + (B - T) // 2)))
+                if v < 0:
+                    continue
+                now = time.time()
+                e = st.get(str(si))
+                if v >= BAG_FULL_MATCH:
+                    if si not in hit:
+                        click_log(f"[가방가득] #{si + 1:02d} 🎒 '소지품이 가득 차서' 가 보인다 (일치 {v:.2f})")
+                    hit[si] = now
+                    if e:
+                        e["seen"] = now
+                        dirty = True
+                elif e and not e.get("armed") \
+                        and now - max(e.get("seen", 0), e.get("ran", 0)) >= BAG_FULL_CLEAR:
+                    e["armed"] = True
+                    hit.pop(si, None)
+                    dirty = True
+            if dirty:
+                self._bagfull_save()
+        except Exception as e:
+            click_log(f"[가방가득] ⚠ 확인 실패 {e!r}")
+        finally:
+            self._bagfull_scanning = False
+
+    def _bagfull_act(self):
+        """본 것이 있고 한가하면 그 슬롯 아이템정리를 시작한다 (■ 켜짐 · 화면 스레드에서)."""
+        hit = getattr(self, "_bagfull_hit", None) or {}
+        now = time.time()
+        for si in sorted(hit):
+            if now - hit.get(si, 0) > BAG_FULL_KEEP:
+                hit.pop(si, None)
+                continue
+            st = self._bagfull_state()
+            e = st.get(str(si))
+            if e and (not e.get("armed") or now - e.get("ran", 0) < BAG_FULL_GAP):
+                if now - e.get("told", 0) > 3600:
+                    e["told"] = now
+                    self._bagfull_save()
+                    click_log(f"[가방가득] #{si + 1:02d} 이미 한 번 정리했는데 아직 가득이다 — 또 돌리지 않는다 "
+                              f"(손으로 비워 주세요)")
+                    self.status.set(f"🎒 #{si + 1:02d} 가방이 아직 가득입니다 — 아이템정리로 안 비워져 손으로 비워야 합니다")
+                continue
+            if self._press_busy() or self._human_busy():
+                return                          # 다음 차례에
+            if self._subc_holds(si):
+                continue
+            click_log(f"[가방가득] #{si + 1:02d} ▶ 가방이 가득 — **이 슬롯만 아이템정리를 한 번** 한다")
+            self._send_behind_only()
+            if not self._test_go(f"아이템정리 #{si + 1:02d}", "_item_stop", self._run_item, si):
+                return
+            st[str(si)] = {"ran": now, "seen": now, "armed": False}
+            self._bagfull_save()
+            hit.pop(si, None)
+            self.status.set(f"🎒 #{si + 1:02d} 가방이 가득 차서 아이템정리를 합니다 — ■ 멈춤으로 멈춥니다")
+            return
+
     def _human_busy(self, sec=None):
         """✋ **사람이 지금 컴퓨터를 쓰는 중인가** → True 면 자동 작업을 미룬다.
 
