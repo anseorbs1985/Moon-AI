@@ -995,6 +995,72 @@ POT_PCT_W     = 546
 POT_PCT_CUT   = 330
 POT_PCT_DESTS = {"토요일_악몽의섬": ["악몽의섬", "해적섬", "테베라스사막", "아틀란티스", "티칼사원", "라스타바드"]}
 POT_PCT_FRESH = 40 * 60                            # 카드를 누른 뒤 이 시간 안의 물약 칸에만 쓴다
+# 💊 **한 번 누르면 묶음으로 바뀌는 물약 버튼** (2027-01-02 사용자: *"일일이 하나씩 전부다 수정할려니까 어렵네 한두번만
+#    클릭해서 하는 방법 … 각 슬롯별로 물약을 표기를 해주는거야 한줄로 … 네개나 세개씩 엮어서"*). 슬롯 [붙임] 옆.
+#    묶음 둘: 테아티(테베·아틀·티칼 · 해적섬도 여기를 따라간다) / 악라(악몽의섬·라바). 누를 때마다 다음 조합.
+POT_GROUP_A = ("테베라스사막", "아틀란티스", "티칼사원", "해적섬")
+POT_GROUP_B = ("악몽의섬", "라스타바드")
+POT_COMBOS  = ((48, 48), (48, 82), (82, 82))       # (테아티, 악라)
+POT_COLORS  = {(48, 48): "#7f8c8d", (48, 82): "#d35400", (82, 82): "#a93226"}
+
+
+def pot_base(key, slot):
+    """그 슬롯 **프리셋**의 물약 % → 48 · 82 · 0(이름에 없어 모름) · None(물약 칸이 없다 = '기본')."""
+    j = POT_PCT_CELL.get(key)
+    coords = (slot or {}).get("coords") or []
+    if j is None or j >= len(coords) or not coords[j]:
+        return None
+    nm = (slot or {}).get("name") or ""
+    return 82 if "82" in nm else (48 if "48" in nm else 0)
+
+
+def pot_now(key, slot):
+    """지금 그 슬롯이 실제로 쓸 물약 → (테아티 %, 악라 %) · '직접'(던전마다 섞임) · '빈칸' · None(안 누름).
+    % 가 0 이면 모름(프리셋대로)."""
+    if not any((slot or {}).get("coords") or []):
+        return u"빈칸"
+    base = pot_base(key, slot)
+    if base is None:
+        return None
+    m = (slot or {}).get("pot_pct") or {}
+    out = []
+    for grp in (POT_GROUP_A, POT_GROUP_B):
+        vals = {int(m.get(d) or base) for d in grp}
+        if len(vals) != 1:
+            return u"직접"
+        out.append(vals.pop())
+    return (out[0], out[1])
+
+
+def pot_text(now):
+    if now == u"빈칸":
+        return u"물약 —"
+    if now is None:
+        return u"물약 기본(안 누름)"
+    if now == u"직접":
+        return u"물약 직접 고름"
+    a, b = now
+    if not a or not b:
+        return u"물약 프리셋대로"
+    return u"테아티 %d · 악라 %d" % (a, b)
+
+
+def pot_next(now):
+    """다음 조합 — 묶음이 아닌 상태(직접·모름)에서는 첫 조합(전부 48)."""
+    if now in POT_COMBOS:
+        return POT_COMBOS[(POT_COMBOS.index(now) + 1) % len(POT_COMBOS)]
+    return POT_COMBOS[0]
+
+
+def pot_combo_map(key, slot, combo):
+    """그 조합을 `pot_pct` 로 → 프리셋과 똑같으면 빈 것(프리셋대로)."""
+    a, b = combo
+    base = pot_base(key, slot)
+    if a == base and b == base:
+        return {}
+    m = {d: a for d in POT_GROUP_A}
+    m.update({d: b for d in POT_GROUP_B})
+    return m
 
 
 def rasta_before_open(slot, anchor):
@@ -5368,6 +5434,9 @@ class IslandApp(tk.Tk):
         self._paste_marks[key] = []
         self._potion_lbls[key] = []
         self._scroll_lbls[key] = []
+        if not hasattr(self, "_pot_btns"):
+            self._pot_btns = {}
+        self._pot_btns[key] = []                  # 💊 슬롯별 물약 묶음 버튼
         if not hasattr(self, "_rep_btns"):
             self._rep_btns = {}
         self._rep_btns[key] = []
@@ -5417,6 +5486,7 @@ class IslandApp(tk.Tk):
                 self.cfg[k][x]["name"] = v.get().strip() or "미등록"
                 save_cfg(self.cfg)
                 self._match_now()      # 이름(고른 물약·층)이 바뀌면 바로 다시 맞춰본다
+                self._refresh_pot_btns(k)
             ne.bind("<FocusOut>", _sv_name); ne.bind("<Return>", _sv_name)
             # 타이핑할 때마다 즉시 저장 — Enter를 안 눌러도 복사에 반영되게
             nvv.trace_add("write", lambda *_a, f=_sv_name: f())
@@ -5498,6 +5568,11 @@ class IslandApp(tk.Tk):
                       command=lambda k=key, x=i: self._slot_copy(k, x)).pack(side="left", padx=(0, 1))
             tk.Button(r4, text="붙임", font=("맑은 고딕", 7), bg="#8e44ad", fg="white", width=2,
                       command=lambda k=key, x=i: self._slot_paste(k, x)).pack(side="left")
+            if POT_PCT_DESTS.get(key):             # 💊 물약 묶음 — 한 번 누르면 다음 조합
+                ptb = tk.Button(r4, font=("맑은 고딕", 7, "bold"), fg="white", pady=0,
+                                command=lambda k=key, x=i: self._cycle_pot(k, x))
+                ptb.pack(side="left", padx=(3, 0))
+                self._pot_btns[key].append(ptb)
             if key in CARD_KEYS and _has_mv:       # 🃏 — 머리줄에서 내려온 것 (위 설명)
                 cb2 = tk.Button(r4, font=("맑은 고딕", 7, "bold"), width=5,
                                 pady=0, command=lambda k=key, x=i: self._pick_card(k, x))
@@ -7659,6 +7734,11 @@ class IslandApp(tk.Tk):
             mn.add_separator()
             _pm = self.cfg[key][idx].get("pot_pct") or {}
             mn.add_command(label="💊 던전별 물약 — 안 고르면 프리셋대로", state="disabled")
+            _now = pot_now(key, self.cfg[key][idx])
+            if _now not in (None, u"빈칸"):
+                for _c in POT_COMBOS:
+                    mn.add_command(label=("● " if _now == _c else "   ") + u"⚡ 한 번에: " + pot_text(_c),
+                                   command=lambda c=_c: self._set_pot_combo(key, idx, c))
             for _d in POT_PCT_DESTS[key]:
                 _cur = _pm.get(_d)
                 sub = tk.Menu(mn, tearoff=0)
@@ -8031,6 +8111,7 @@ class IslandApp(tk.Tk):
             self._refresh_card_btns(key)
         except Exception:
             pass
+        self._refresh_pot_btns(key)
         # 그리드 셀 (좌표 개수)
         for i, sv in enumerate(self._cnt_vars.get(key, [])):
             if i >= len(slots): break
@@ -11873,10 +11954,46 @@ class IslandApp(tk.Tk):
         else:
             slot.pop("pot_pct", None)
         save_cfg(self.cfg)
+        self._refresh_pot_btns(key)
         _t = (u"%d%%" % int(v)) if int(v) in POT_PCT_X else u"프리셋대로"
         _all = u", ".join(u"%s %d%%" % (k, m[k]) for k in (POT_PCT_DESTS.get(key) or []) if k in m)
         self._status.set(u"💊 #%02d '%s' 갈 때 물약 = %s  (이 캐릭: %s)" % (idx + 1, dest, _t, _all or u"전부 프리셋대로"))
         self._rlog(u"💊 %s #%02d '%s' 물약 = %s (사용자)" % (key, idx + 1, dest, _t))
+
+    def _refresh_pot_btns(self, key):
+        """💊 슬롯마다 지금 쓸 물약을 한 줄로 적는다."""
+        slots = self.cfg.get(key, [])
+        for i, b in enumerate(getattr(self, "_pot_btns", {}).get(key, [])):
+            if i >= len(slots):
+                break
+            try:
+                now = pot_now(key, slots[i])
+                b.config(text=pot_text(now),
+                         bg=POT_COLORS.get(now, "#6c3483" if now == u"직접" else "#95a5a6"))
+            except Exception:
+                pass
+
+    def _cycle_pot(self, key, idx):
+        """💊 버튼 한 번 = 다음 묶음 (전부 48 → 악라만 82 → 전부 82)."""
+        now = pot_now(key, self.cfg[key][idx])
+        if now in (None, u"빈칸"):
+            self._status.set(u"💊 #%02d 는 물약 칸이 없는 프리셋이라 못 고릅니다 — 주홍이 48%% 프리셋을 먼저 눌러 주세요"
+                             % (idx + 1))
+            return
+        self._set_pot_combo(key, idx, pot_next(now))
+
+    def _set_pot_combo(self, key, idx, combo):
+        slot = self.cfg[key][idx]
+        m = pot_combo_map(key, slot, combo)
+        if m:
+            slot["pot_pct"] = m
+        else:
+            slot.pop("pot_pct", None)
+        save_cfg(self.cfg)
+        self._refresh_pot_btns(key)
+        self._status.set(u"💊 #%02d 물약 = %s  (테아티 = 테베·아틀·티칼·해적섬 · 악라 = 악몽의섬·라바)"
+                         % (idx + 1, pot_text(combo)))
+        self._rlog(u"💊 %s #%02d 물약 = %s (사용자)" % (key, idx + 1, pot_text(combo)))
 
     def _potion_keep_jh(self, key, targets):
         """💊 악몽의섬 물약 칸이 주홍이 줄이 아니면 주홍이로 맞춘다 (2026-11-28) → 고친 슬롯 수.
