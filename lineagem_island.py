@@ -13150,6 +13150,13 @@ class IslandApp(tk.Tk):
                         # 마우스가 멈출 때까지 기다렸다가 누른다 (웨이브 실행과 동일한 보호)
                         if not wait_mouse_idle(stop_fn, status_fn): break
                     self._rasta_step_note(key, si, slot, j, coords)   # 🩺 (웨이브와 한 쌍)
+                    # 🚨 **녹화·방향은 칸마다 다시 읽는다** (2027-01-02 사고 · 로컬 라바가 암살군왕에서 멈춤).
+                    #    칸6(카드)에서 악몽의섬 → 라스타바드로 되돌리면(`_swap_cells`) 27·30번 녹화가
+                    #    슬롯에 들어온다. 루프 앞에서 꺼낸 `slot.get("recs") or {}` 는 비어 있으면
+                    #    **딴 사전**이라 그것을 못 본다 → 걸음 없이 31번을 찾다가 멈췄다.
+                    #    🚫 루프 앞에서 꺼낸 것만 쓰는 것으로 되돌리지 말 것.
+                    recs = slot.get("recs") or {}
+                    dirs = slot.get("dirs") or []
                     d_ = dirs[j] if j < len(dirs) else None
                     if d_ and d_[0] == "⏺":   # 구버전 데이터 호환 — 이제 녹화는 별도 버튼
                         d_ = None
