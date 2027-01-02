@@ -2950,7 +2950,11 @@ CARD_GONE_GAP = (0.6, 0.9)
 # 🃏↔ **첫 화면에 없으면 목록을 옆으로 밀어 그림으로 찾는 카드** (2026-12-26 사용자: *"별이 꺼져있어도 그림으로 찾을순없어?"* ·
 #    *"카드만해"*). ⭐ 는 상관없다 (그림은 카드 제목 글자만 본다). 끝까지 밀어도 없으면 **그 슬롯만 중단** — 바꿔 타지 않는다.
 #    자물쇠까지 보이는 잠긴 카드는 예전처럼 '잠김'.  좌표는 전부 546x307 창 기준.
-CARD_SCROLL      = ("라스타바드",)
+#    🏴 2027-01-02 — **악몽의섬도 밀어 찾는다** (사용자: *"해적섬은 맨 나중에 해달라고 했는데 계속 악몽의섬이나 라바 앞에서
+#       실행된다"*). 📏 로컬 화면: 첫 화면이 오만·라스타바드·해적섬…이라 악몽의섬은 **둘째 화면**이었는데
+#       '첫 화면에 없다 = 다 쓴 카드' 로 보고 해적섬으로 갔다.
+CARD_SCROLL      = ("라스타바드", "악몽의섬")
+CARD_TIME_ROW    = (199, 214)      # 카드 밑 남은 시간 줄 (546x307 · '이용 시간 완료' 를 본다)
 CARD_SCROLL_MAX  = 5
 CARD_SCROLL_FROM = (452, 505)      # 미는 시작 x
 CARD_SCROLL_DIST = (245, 285)      # 미는 길이
@@ -3357,6 +3361,22 @@ def card_is_locked(big, cx):
         return False, -1.0
 
 
+def card_used_up(big, cx):
+    """⌛ 그 카드 밑 글이 빨간 **'이용 시간 완료'** 인가 (카드 가운데 x).
+    📏 저장된 카드 183장 — 완료 33장: 빨강 84↑·흰 32↓ / 남은 150장: 흰 58↑. (자물쇠로는 안 잡힌다)"""
+    try:
+        H, W = big.shape[:2]
+        kx, ky = W / 546.0, H / 307.0
+        a = big[int(CARD_TIME_ROW[0] * ky):int(CARD_TIME_ROW[1] * ky),
+                max(0, int(cx - 34 * kx)):min(W, int(cx + 34 * kx))].astype(int)
+        B, G, R = a[..., 0], a[..., 1], a[..., 2]
+        red = int(((R >= 110) & (G <= 60) & (B <= 60)).sum())
+        white = int(((B >= 150) & (G >= 150) & (R >= 150)).sum())
+        return red >= 60 * kx * ky and white < 45 * kx * ky
+    except Exception:
+        return False
+
+
 def card_open_one(name, anchor):
     """🔒 그 카드가 **지금 들어갈 수 있나** → (열림, 설명).
 
@@ -3407,6 +3427,8 @@ def card_open_one(name, anchor):
                 return False, _gn
             return None, u"화면에서 못 찾음 (최고 %.2f)" % max(best[0], 0)
         cx = bx0 + best[1][0] + best[2][0] // 2
+        if card_used_up(big, cx):
+            return False, u"이용 시간 완료"
         lk, lv = card_is_locked(big, cx)
         if lv < 0:
             return None, u"자물쇠를 못 쟀다"
@@ -3650,6 +3672,9 @@ def card_pick_open(names, anchor):
                 seen.append(u"%s 없음(%.2f)" % (nm, max(best[0], 0)))
                 continue
             cx = bx0 + best[1][0] + best[2][0] // 2
+            if card_used_up(big, cx):
+                seen.append(u"%s 🔒(이용 시간 완료)" % nm)
+                continue
             lk, lv = card_is_locked(big, cx)
             if lk:
                 seen.append(u"%s 🔒(%.2f)" % (nm, lv))
@@ -10751,6 +10776,33 @@ class IslandApp(tk.Tk):
                 return False
             cname, _w4 = card_pick_open(_ord4, anchor0)
             _why_c = _w4
+            # 🃏↔ **해적섬(맨 끝)으로 가기 전에, 첫 화면에 없는 악몽의섬은 목록을 옆으로 밀어 찾는다** (2027-01-02)
+            if _fonly and (not cname or cname in _fonly):
+                #   첫 화면 판정의 '흐림 → 🔒' 은 믿지 않는다 — 없는 자리의 헛점수(0.70)도 그렇게 나온다
+                for n6 in [n for n in _ord4 if n in CARD_SCROLL]:
+                    _s6, _n6 = self._card_seek(key, si, anchor0, n6)
+                    if _s6 is None:
+                        return False
+                    if _s6:
+                        _o6, _h6 = card_open_one(n6, anchor0)
+                    elif _n6:
+                        _o6, _h6 = False, u"%d번 밀어 끝까지 봐도 없다" % _n6
+                    else:
+                        _o6, _h6 = None, u"카드 목록을 못 봤다"
+                    if _o6 is None:
+                        _w4 = (_w4 or u"").replace(u"%s 🔒" % n6, u"%s 모름" % n6)
+                        _why_c = _w4
+                    if _o6 is True:
+                        cname, _w4 = n6, u"목록을 밀어 찾음 — %s 열림(%s)" % (n6, _h6)
+                        _why_c = _w4
+                        _sought = True
+                        break
+                    if not self._card_back(key, si, anchor0, _n6):     # 해적섬은 첫 화면에 있다
+                        return False
+                    if _o6 is False:
+                        _w4 = (_w4 or u"") + u" · %s 🔒(%s)" % (n6, _h6)
+                        _why_c = _w4
+                        self._rlog(u"[카드] %s #%02d 🏴 '%s' 는 %s → 이제 해적섬 차례" % (key, si + 1, n6, _h6))
             # 🏴⏬ 해적섬(맨 끝)은 **앞 카드가 🔒 잠긴 것을 봤을 때만** (못 봤으면 잠긴 줄 모른다)
             if cname and cname in _fonly and CARD_LAST_NEEDS_LOCK:
                 _prev = [n5 for n5 in _ord4 if n5 not in _fonly]
