@@ -13106,10 +13106,24 @@ class IslandApp(tk.Tk):
             if getattr(self, "_auto_run", False):
                 self.after(500, self.destroy)
             else:
-                def _restore():
-                    self.deiconify()
-                    self._send_behind_main()
-                self.after(0, _restore)
+                self.after(500, lambda: self._done_close(True))
+        except Exception:
+            pass
+
+    def _done_close(self, ok):
+        """🧹 손으로 연 창에서 실행이 끝났다 → 창을 닫아 런처만 남긴다
+        (2027-01-02 사용자: *"항상 작업이 완료되면은 런처만 남도록해줘"*).
+        ■ 로 멈췄거나 · 오류거나 · 다른 실행·물약 재실행이 남아 있으면 예전처럼 런처 바로 앞에 둔다."""
+        try:
+            if (ok and not self._stop_flag and not getattr(self, "_run_depth", 0)
+                    and not getattr(self, "_p0_busy", False)):
+                self.destroy()
+                return
+        except Exception:
+            pass
+        try:
+            self.deiconify()
+            self._send_behind_main()
         except Exception:
             pass
 
@@ -13162,6 +13176,7 @@ class IslandApp(tk.Tk):
 
     def _run(self, key, slot_idx=None, sel_list=None):
         self._slot_running = True
+        self._run_depth = getattr(self, "_run_depth", 0) + 1     # 🧹 겹쳐 도는 실행 수
         targets = []
         _run_err = False
         try:
@@ -13552,6 +13567,7 @@ class IslandApp(tk.Tk):
                     pass
             self._slot_running = False
             self._repeat_busy = False
+            self._run_depth = max(0, getattr(self, "_run_depth", 1) - 1)
             for btn in self._stop_btns.values():
                 btn.config(state="disabled")
             if sel_list:
@@ -13577,12 +13593,8 @@ class IslandApp(tk.Tk):
                 # 런처가 종료를 감지하고 대기열의 다음 던전을 이어서 실행한다
                 self.after(500, self.destroy)
             else:
-                # 끝나도 앞으로 튀어나오지 않고 '메인런처 바로 앞(클라 뒤)'에 대기 —
-                # 개별 실행을 이어서 누르려면 작업표시줄/클릭으로 올리면 된다
-                def _restore():
-                    self.deiconify()
-                    self._send_behind_main()
-                self.after(0, _restore)
+                # 🧹 2027-01-02 — 끝나면 창을 닫아 런처만 남긴다 (■·오류면 예전처럼 둔다)
+                self.after(1500, lambda ok=not _run_err: self._done_close(ok))
 
 
 class _PresetDotOverlay(tk.Toplevel):

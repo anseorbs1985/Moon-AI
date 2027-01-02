@@ -92,6 +92,8 @@
   🚫 `deiconify()`·`SetForegroundWindow`·`lift()` 로 되돌리지 말 것 (`_show_back_noactivate` · `_restore_back_quiet`).
   (**수요일**: 퍼플이 뜨면 퍼플 앞으로 · 재부팅 때 워치독도 뒤로 안 보냄 — 포커스 안 뺏음 · `WED_PURPLE_FRONT` · 2026-12-02 사용자 요청)
 - 🚫 **클로드 창을 자동으로 띄우거나 켜지 않는다.** 🚫 **폴더·문서(explorer)를 자동으로 열지 않는다** — 버튼으로만.
+- 🧹 **작업이 끝나면 런처만 남긴다** (2027-01-02 사용자) — 그 일을 시킨 보조 창과 손으로 연 섬/던전 창은 끝나면 닫는다
+  (■ · 오류 · 몇 초 만에 끝난 것은 둔다 · 런처 `_done_close_look` · 섬 `_done_close`). 새 창의 실행 버튼은 `tk.Button` 으로.
 - 창 단위 이벤트(`<Map>`·`<Configure>` 등)를 잡을 때는 `e.widget is self` 확인.
 - 🪟 **새 창(Toplevel)은 만든 바로 다음 줄에 `self._win_at_once(창)`** — 투명하게 다 그린 뒤 한 번에 · 세로바 바로 옆 (`_open_section_win` 은 스스로 함 · 2026-12-08 · 사용자: 모든 런처는 한번에 · 메인런처 바로 옆).
 - 바깥 창 핸들은 `int(win.wm_frame(), 16)` (`winfo_id()` 는 안쪽 창). `wm geometry` 는 테두리 기준, `winfo_root*` 는 안쪽 기준.

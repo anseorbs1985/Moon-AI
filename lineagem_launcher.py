@@ -98,7 +98,15 @@ UPDATE_SIGNAL_EVERY = (6.0, 10.0)   # 로컬이 신호를 보는 간격(초) —
 #    100 넘어가면 1.몇으로 표기해 줘 그래야지 업데이트 안 하는 놈들을 알지"*)
 #    화면에는 APP_VERSION_N / 100 (1 → 0.01 · 100 → 1.00 · 123 → 1.23).
 #    🟥 클로드: **런처 코드를 올릴 때마다 1 씩 올린다** (CLAUDE.md 배포 절차).
-APP_VERSION_N = 80
+APP_VERSION_N = 81
+# 🧹 **작업이 끝나면 런처만 남긴다** (2027-01-02 사용자: *"각성을 하거나 뭘 하거나 … 마무리되면은 섬/던전 미니 처럼 그냥 꺼줘
+#    항상 작업이 완료되면은 런처만 남도록해줘 아래에서 선택할때도 좀 그렇잖아"*). 그 일을 시킨 보조 창(각성·사냥·용던 …)을 닫는다.
+#    🚫 ■ 로 멈췄거나 오류면 안 닫는다 · 몇 초 만에 끝난 것(눌러보기·바로 그만둠)도 안 닫는다 (창의 안내를 봐야 한다).
+DONE_CLOSE_ON    = True
+DONE_CLOSE_MIN   = 6.0      # 이보다 짧게 끝난 일은 안 닫는다(초)
+DONE_CLOSE_IDLE  = 3.0      # 이만큼 조용하면 '끝났다'
+DONE_CLOSE_CLICK = 20.0     # 일이 시작되기 전 이 안에 버튼을 누른 창 = 그 일을 시킨 창
+DONE_CLOSE_KEEP  = ("_settings_win", "_accounts_win", "_keycfg_win")   # 글자·좌표를 넣는 창은 안 닫는다
 # 🟢 새 버전으로 처음 켜지면 **1시간 동안 초록 굵은 글씨** (2026-12-15 사용자: *"업데이트를 하고 나서 성공하면
 #    저 v0.01 을 1시간 동안 초록색으로 두꺼운 글씨로 해 줘 그래야지 안 받은 것들을 알지"*).
 #    '새 버전' = 이 컴퓨터에서 마지막으로 켜진 버전과 다를 때 (LOCAL_DATA/version_seen.json 에 버전·처음 켜진 시각).
@@ -14061,6 +14069,7 @@ class App(tk.Tk):
         self.after(int(random.uniform(*AUTOFILL_POLL) * 1000), self._autofill_tick)
         self.after(4000, self._bot_start_watcher)
         self.after(30000, self._subwin_autoclose_tick)   # 서브창 3분 무조작 자동닫기
+        self.after(5000, self._done_close_tick)          # 🧹 작업이 끝나면 그 창 닫기
         self.after(2000, self._queue_tick)               # 실행 대기열 순차 처리
         # 🟧 실행 버튼을 누르면 **돌고 있는 동안 그 버튼만** 다른 색 (2026-11-19 사용자 지시)
         try:
@@ -17757,6 +17766,65 @@ class App(tk.Tk):
             pass
         self.after(20000, self._subwin_autoclose_tick)
 
+    def _done_working(self):
+        """🧹 지금 도는 일이 있나 (변수·잠금 파일만 본다 · 캡처 없음). 모르면 '있다'."""
+        try:
+            return bool(self._press_busy() or getattr(self, "_awaken_busy", False)
+                        or getattr(self, "_ench_busy", False) or getattr(self, "_task_queue", None)
+                        or act_busy_names())
+        except Exception:
+            return True
+
+    def _done_mark(self, now, within):
+        """🧹 방금 버튼을 누른 보조 창을 '이 일을 시킨 창' 으로 적는다."""
+        keep = {getattr(self, a, None) for a in DONE_CLOSE_KEEP}
+        keep |= {st.get("pop") for st in getattr(self, "_grid_state", {}).values()}   # 좌표 등록 팝업
+        for w in self._section_wins():
+            if w not in keep and now - getattr(w, "_clicked_at", 0.0) <= within:
+                self._done_wins.add(w)
+
+    def _done_close_tick(self):
+        """🧹 1초마다 — 일이 끝나면 그 일을 시킨 창을 닫아 런처만 남긴다."""
+        try:
+            if DONE_CLOSE_ON:
+                self._done_close_look(time.time())
+        except Exception:
+            pass
+        self.after(1000, self._done_close_tick)
+
+    def _done_close_look(self, now):
+        q = len(getattr(self, "_task_queue", None) or [])
+        if self._done_working():
+            if not getattr(self, "_done_since", 0.0):           # 새로 시작
+                self._done_since, self._done_wins, self._done_skip = now, set(), False
+                self._done_mark(now, DONE_CLOSE_CLICK)
+            elif q > getattr(self, "_done_q", 0):               # 도는 중에 하나 더 예약했다
+                self._done_mark(now, 5.0)
+            self._done_q, self._done_idle = q, 0.0
+            return
+        if not getattr(self, "_done_since", 0.0):
+            return
+        if not getattr(self, "_done_idle", 0.0):
+            self._done_idle = now
+            return
+        if now - self._done_idle < DONE_CLOSE_IDLE:
+            return
+        ran = self._done_idle - self._done_since
+        wins, skip = self._done_wins, getattr(self, "_done_skip", False)
+        self._done_since, self._done_idle, self._done_wins = 0.0, 0.0, set()
+        if skip or ran < DONE_CLOSE_MIN:
+            return
+        closed = []
+        for w in wins:
+            try:
+                if w.winfo_exists():
+                    closed.append(w.title())
+                    self._close_subwin(w)
+            except Exception:
+                pass
+        if closed:
+            click_log("[창] 🧹 작업이 끝나 창을 닫았다 — %s (%.0f초 돌았다)" % (", ".join(closed), ran))
+
     def _add_drag_bar(self, win, attr, pos_key):
         """창 하단에 드래그 이동바 추가. 이동 후 위치를 cfg에 저장."""
         bar = tk.Frame(win, bg="#555", height=18, cursor="fleur")
@@ -17944,7 +18012,14 @@ class App(tk.Tk):
         for idx in ISLAND_WARM_IDX:
             reg = self._isl_warm_reg(idx)
             pid = int(reg.get("pid") or 0)
-            if pid and self._pid_alive(pid):
+            # 🚨 2027-01-02 — 번호만 보면 안 된다: 죽은 창의 번호를 윈도우가 다른 프로그램(svchost)에 다시 써서
+            #    악몽의섬 창이 하루 넘게 안 만들어졌다 → 적힌 코드 시각이 지금 파일과 다르면 죽은 것으로 본다.
+            try:
+                _same = abs(os.path.getmtime(os.path.join(BASE, "lineagem_island.py"))
+                            - float(reg.get("code_mtime") or 0)) < 0.5
+            except Exception:
+                _same = True
+            if pid and _same and self._pid_alive(pid):
                 continue
             if time.time() - at.get(idx, 0) < ISLAND_WARM_SPAWN_GAP:
                 continue
@@ -56014,6 +56089,12 @@ class App(tk.Tk):
     def _runbtn_press(self, e):
         """🟧 실행 버튼을 누른 순간 — 원래 색을 적어둔다 (칠하는 것은 작업이 시작된 걸 본 뒤)."""
         try:
+            _top = e.widget.winfo_toplevel()
+            if _top is not self:
+                _top._clicked_at = time.time()     # 🧹 끝나면 닫을 창을 고르려고
+        except Exception:
+            pass
+        try:
             w = e.widget
             t = str(w.cget("text"))
             if not any(k in t for k in RUNBTN_KEYS) or any(k in t for k in RUNBTN_SKIP):
@@ -56731,6 +56812,7 @@ class App(tk.Tk):
         try:
             fn(*args)
         except Exception as e:
+            self._done_skip = True       # 🧹 오류면 창을 그대로 둔다 (안내를 봐야 한다)
             # 🐞 **작업 스레드가 오류로 끝나면 반드시 남긴다** (2026-11-12).
             #    pythonw 라 콘솔이 없어, 예전에는 스레드가 **아무 흔적 없이** 죽었다
             #    (퀘스트 받기가 클라 하나만 하고 끝나던 것을 그래서 이틀 동안 몰랐다).
@@ -60884,6 +60966,7 @@ class App(tk.Tk):
     def _stop(self):
         # ⏹ **맨 먼저** 깃발을 세운다 — 기다리던 스레드가 즉시 깨어난다 (2026-11-03)
         nap_stop()
+        self._done_skip = True          # 🧹 ■ 로 멈춘 일은 창을 그대로 둔다
         # 🟥 누르던 일을 전부 막고 띄워 둔 실행기를 바로 끈다 (2026-12-05 — 깃발을 안 보는 길도 즉시)
         try:
             _blk = act_stop_all()
